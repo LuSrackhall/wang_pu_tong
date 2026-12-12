@@ -16,6 +16,9 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     required String productId,
     required StockDirection direction,
     required num qty,
+    required String operatorId,
+    required String authorizedBy,
+    required String authorizationCode,
     String? reason,
     String reference = '',
   }) async {
@@ -24,6 +27,9 @@ class StockController extends AsyncNotifier<List<StockItem>> {
       productId: productId,
       direction: direction,
       qty: qty,
+      operatorId: operatorId,
+      authorizedBy: authorizedBy,
+      authorizationCode: authorizationCode,
       reason: reason,
       reference: reference,
     );

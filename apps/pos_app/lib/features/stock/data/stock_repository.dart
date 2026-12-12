@@ -1,5 +1,17 @@
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
+import '../../checkout/domain/checkout_permissions.dart';
+
+/// 库存操作权限错误。
+final class StockPermissionException implements Exception {
+  StockPermissionException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// 库存操作方向。
 enum StockDirection {
   inbound('in', '入库'),
@@ -50,7 +62,8 @@ class StockRepository {
        _projectionStore = projectionStore,
        _storeId = storeId,
        _deviceId = deviceId,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now,
+       _permissions = CheckoutPermissions(eventStore);
 
   /// 从事件存储打开仓储，补齐本机的 store_id / device_id。
   factory StockRepository.open(
@@ -75,6 +88,7 @@ class StockRepository {
 
   final SqliteEventStore _eventStore;
   final SqliteProjectionStore _projectionStore;
+  final CheckoutPermissions _permissions;
   final String _storeId;
   final String _deviceId;
   final DateTime Function() _clock;
@@ -123,15 +137,31 @@ class StockRepository {
   /// 录入一条库存变动，追加 `stock.moved` 事件。
   ///
   /// 入库/出库数量必须大于 0；盘点数量是实盘数量，可为 0。
+  /// 所有变动都必须通过管理授权码校验并记录操作人；盘点还必须记录
+  /// 授权人，便于审计追溯。
   StockMovementRecord recordMovement({
     required String productId,
     required StockDirection direction,
     required num qty,
+    required String operatorId,
+    required String authorizedBy,
+    required String authorizationCode,
     String? reason,
     String reference = '',
   }) {
     _requireProduct(productId);
     _validateQuantity(direction, qty);
+    final String normalizedOperator = operatorId.trim();
+    if (normalizedOperator.isEmpty) {
+      throw ArgumentError('操作人不能为空');
+    }
+    final String normalizedAuthorizer = authorizedBy.trim();
+    if (direction == StockDirection.stocktake && normalizedAuthorizer.isEmpty) {
+      throw ArgumentError('盘点必须填写授权人');
+    }
+    if (!_permissions.verifyManagerPin(authorizationCode)) {
+      throw StockPermissionException('管理授权码不正确，操作未生效');
+    }
     final String movementId = newEventId();
     final String trimmedReason = reason?.trim() ?? '';
     _eventStore.appendNew(
@@ -145,6 +175,8 @@ class StockRepository {
         'qty': qty,
         'reason': trimmedReason.isEmpty ? direction.label : trimmedReason,
         'reference': reference.trim(),
+        'operator_id': normalizedOperator,
+        'authorized_by': normalizedAuthorizer,
       },
       now: _clock(),
     );

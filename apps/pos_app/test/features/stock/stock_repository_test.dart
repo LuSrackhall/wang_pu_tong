@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/stock/data/stock_repository.dart';
 
@@ -52,6 +53,10 @@ void main() {
         qty: 10,
         reason: '进货',
         reference: 'PO-1',
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
 
       final events = store.eventsForDevice('device-test');
@@ -63,6 +68,8 @@ void main() {
       expect(event.payload['qty'], 10);
       expect(event.payload['reason'], '进货');
       expect(event.payload['reference'], 'PO-1');
+      expect(event.payload['operator_id'], '店员');
+      expect(event.payload['authorized_by'], '店长');
 
       final item = stock.stockItem(product.productId)!;
       expect(item.quantity, 10);
@@ -76,6 +83,10 @@ void main() {
         productId: product.productId,
         direction: StockDirection.inbound,
         qty: 3,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
 
       final record = stock.recordMovement(
@@ -83,6 +94,10 @@ void main() {
         direction: StockDirection.outbound,
         qty: 5,
         reason: '销售出库',
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
 
       final events = store.eventsForDevice('device-test');
@@ -111,6 +126,10 @@ void main() {
         productId: product.productId,
         direction: StockDirection.inbound,
         qty: 10,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
 
       final first = stock.recordMovement(
@@ -118,6 +137,10 @@ void main() {
         direction: StockDirection.stocktake,
         qty: 7,
         reason: '月度盘点',
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
       expect(first.qty, 7);
       expect(first.delta, -3);
@@ -127,6 +150,10 @@ void main() {
         productId: product.productId,
         direction: StockDirection.stocktake,
         qty: 9,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
       expect(second.delta, 2);
       expect(stock.stockItem(product.productId)!.quantity, 9);
@@ -135,6 +162,10 @@ void main() {
         productId: product.productId,
         direction: StockDirection.stocktake,
         qty: 9,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
       expect(unchanged.delta, 0);
       expect(stock.stockItem(product.productId)!.quantity, 9);
@@ -149,21 +180,37 @@ void main() {
         productId: cola.productId,
         direction: StockDirection.inbound,
         qty: 10,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
       stock.recordMovement(
         productId: cola.productId,
         direction: StockDirection.outbound,
         qty: 3,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
       stock.recordMovement(
         productId: cola.productId,
         direction: StockDirection.stocktake,
         qty: 5,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
       stock.recordMovement(
         productId: sprite.productId,
         direction: StockDirection.outbound,
         qty: 4,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
 
       final items = stock.listStockItems();
@@ -193,6 +240,10 @@ void main() {
           productId: 'missing-product',
           direction: StockDirection.inbound,
           qty: 1,
+
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: CheckoutPermissions.defaultManagerPin,
         ),
         throwsArgumentError,
       );
@@ -201,6 +252,10 @@ void main() {
           productId: product.productId,
           direction: StockDirection.inbound,
           qty: 0,
+
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: CheckoutPermissions.defaultManagerPin,
         ),
         throwsArgumentError,
       );
@@ -209,6 +264,10 @@ void main() {
           productId: product.productId,
           direction: StockDirection.outbound,
           qty: -1,
+
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: CheckoutPermissions.defaultManagerPin,
         ),
         throwsArgumentError,
       );
@@ -217,10 +276,56 @@ void main() {
           productId: product.productId,
           direction: StockDirection.stocktake,
           qty: -1,
+
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: CheckoutPermissions.defaultManagerPin,
         ),
         throwsArgumentError,
       );
 
+      expect(
+        store
+            .eventsForDevice('device-test')
+            .where((event) => event.type == 'stock.moved'),
+        isEmpty,
+      );
+    });
+
+    test('授权码错误时拒绝操作且不写事件', () {
+      final product = createProduct();
+      expect(
+        () => stock.recordMovement(
+          productId: product.productId,
+          direction: StockDirection.inbound,
+          qty: 1,
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: '0000',
+        ),
+        throwsA(isA<StockPermissionException>()),
+      );
+      expect(
+        store
+            .eventsForDevice('device-test')
+            .where((event) => event.type == 'stock.moved'),
+        isEmpty,
+      );
+    });
+
+    test('盘点必须填写授权人', () {
+      final product = createProduct();
+      expect(
+        () => stock.recordMovement(
+          productId: product.productId,
+          direction: StockDirection.stocktake,
+          qty: 5,
+          operatorId: '店员',
+          authorizedBy: '',
+          authorizationCode: CheckoutPermissions.defaultManagerPin,
+        ),
+        throwsArgumentError,
+      );
       expect(
         store
             .eventsForDevice('device-test')
@@ -235,6 +340,10 @@ void main() {
         productId: product.productId,
         direction: StockDirection.inbound,
         qty: 1,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
       expect(record.reason, '入库');
       expect(record.reference, isEmpty);
@@ -270,11 +379,19 @@ void main() {
         productId: product.productId,
         direction: StockDirection.inbound,
         qty: 6,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
       firstStock.recordMovement(
         productId: product.productId,
         direction: StockDirection.outbound,
         qty: 2,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
       );
       firstDatabase.dispose();
 

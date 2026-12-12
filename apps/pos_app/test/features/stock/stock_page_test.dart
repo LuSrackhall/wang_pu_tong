@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/stock/data/stock_repository.dart';
 import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
@@ -64,11 +65,19 @@ void main() {
       productId: cola.productId,
       direction: StockDirection.inbound,
       qty: 10,
+
+      operatorId: '店员',
+      authorizedBy: '店长',
+      authorizationCode: CheckoutPermissions.defaultManagerPin,
     );
     stock.recordMovement(
       productId: sprite.productId,
       direction: StockDirection.outbound,
       qty: 3,
+
+      operatorId: '店员',
+      authorizedBy: '店长',
+      authorizationCode: CheckoutPermissions.defaultManagerPin,
     );
 
     await pumpStockPage(tester);
@@ -108,6 +117,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('stock-movement-fab')));
     await tester.pumpAndSettle();
     expect(find.text('录入库存变动'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('stock-operator-field')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey<String>('stock-direction-in')));
     await tester.enterText(
@@ -121,6 +134,12 @@ void main() {
     await tester.enterText(
       find.byKey(const ValueKey<String>('stock-reference-field')),
       'PO-1',
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('stock-pin-field')),
+      CheckoutPermissions.defaultManagerPin,
     );
     await tester.tap(find.byKey(const ValueKey<String>('stock-submit-button')));
     await tester.pumpAndSettle();
@@ -153,6 +172,12 @@ void main() {
     await tester.enterText(
       find.byKey(const ValueKey<String>('stock-qty-field')),
       '2',
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('stock-pin-field')),
+      CheckoutPermissions.defaultManagerPin,
     );
     await tester.tap(find.byKey(const ValueKey<String>('stock-submit-button')));
     await tester.pumpAndSettle();

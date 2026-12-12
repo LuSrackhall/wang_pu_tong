@@ -22,6 +22,11 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
   final TextEditingController _qtyController = TextEditingController();
   final TextEditingController _reasonController = TextEditingController();
   final TextEditingController _referenceController = TextEditingController();
+  final TextEditingController _operatorController = TextEditingController(
+    text: '店员',
+  );
+  final TextEditingController _authorizerController = TextEditingController();
+  final TextEditingController _pinController = TextEditingController();
   String? _productId;
   late StockDirection _direction;
   bool _submitting = false;
@@ -38,6 +43,9 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
     _qtyController.dispose();
     _reasonController.dispose();
     _referenceController.dispose();
+    _operatorController.dispose();
+    _authorizerController.dispose();
+    _pinController.dispose();
     super.dispose();
   }
 
@@ -163,6 +171,47 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
               border: OutlineInputBorder(),
             ),
           ),
+          const SizedBox(height: 16),
+          TextFormField(
+            key: const ValueKey<String>('stock-operator-field'),
+            controller: _operatorController,
+            decoration: const InputDecoration(
+              labelText: '操作人',
+              border: OutlineInputBorder(),
+            ),
+            validator: (String? value) =>
+                (value ?? '').trim().isEmpty ? '请填写操作人' : null,
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            key: const ValueKey<String>('stock-authorizer-field'),
+            controller: _authorizerController,
+            decoration: InputDecoration(
+              labelText: _direction == StockDirection.stocktake
+                  ? '授权人（盘点必填）'
+                  : '授权人（可选）',
+              border: const OutlineInputBorder(),
+            ),
+            validator: (String? value) {
+              if (_direction == StockDirection.stocktake &&
+                  (value ?? '').trim().isEmpty) {
+                return '盘点必须填写授权人';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            key: const ValueKey<String>('stock-pin-field'),
+            controller: _pinController,
+            decoration: const InputDecoration(
+              labelText: '管理授权码',
+              border: OutlineInputBorder(),
+            ),
+            obscureText: true,
+            validator: (String? value) =>
+                (value ?? '').trim().isEmpty ? '请填写管理授权码' : null,
+          ),
           const SizedBox(height: 24),
           FilledButton(
             key: const ValueKey<String>('stock-submit-button'),
@@ -211,6 +260,9 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
             productId: productId,
             direction: _direction,
             qty: num.parse(_qtyController.text.trim()),
+            operatorId: _operatorController.text,
+            authorizedBy: _authorizerController.text,
+            authorizationCode: _pinController.text,
             reason: _reasonController.text,
             reference: _referenceController.text,
           );

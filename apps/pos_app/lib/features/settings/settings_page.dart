@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/app_info.dart';
 import '../../app/device/device_info.dart';
 import '../../app/logging/app_logger.dart';
+import '../checkout/data/checkout_repository_provider.dart';
 
 /// 设置页：展示设备信息入口、诊断日志摘要与应用信息。
 class SettingsPage extends ConsumerWidget {
@@ -35,6 +36,20 @@ class SettingsPage extends ConsumerWidget {
           ),
           Card(
             child: ListTile(
+              key: const ValueKey<String>('settings-change-pin'),
+              leading: const Icon(Icons.password_outlined),
+              title: const Text('修改管理授权码'),
+              subtitle: const Text('用于改价、退货、盘点等敏感操作'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (BuildContext context) =>
+                    const _ChangeManagerPinDialog(),
+              ),
+            ),
+          ),
+          Card(
+            child: ListTile(
               leading: const Icon(Icons.bug_report_outlined),
               title: const Text('诊断日志'),
               subtitle: Text(
@@ -56,6 +71,136 @@ class SettingsPage extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 修改管理授权码对话框。
+class _ChangeManagerPinDialog extends ConsumerStatefulWidget {
+  const _ChangeManagerPinDialog();
+
+  @override
+  ConsumerState<_ChangeManagerPinDialog> createState() =>
+      _ChangeManagerPinDialogState();
+}
+
+class _ChangeManagerPinDialogState
+    extends ConsumerState<_ChangeManagerPinDialog> {
+  final TextEditingController _oldController = TextEditingController();
+  final TextEditingController _newController = TextEditingController();
+  final TextEditingController _confirmController = TextEditingController();
+  String? _errorText;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _oldController.dispose();
+    _newController.dispose();
+    _confirmController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final String oldPin = _oldController.text.trim();
+    final String newPin = _newController.text.trim();
+    final String confirm = _confirmController.text.trim();
+    if (newPin.isEmpty) {
+      setState(() => _errorText = '新授权码不能为空');
+      return;
+    }
+    if (newPin != confirm) {
+      setState(() => _errorText = '两次输入的新授权码不一致');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+    try {
+      final repository = await ref.read(checkoutRepositoryProvider.future);
+      if (!repository.verifyManagerPin(oldPin)) {
+        setState(() {
+          _saving = false;
+          _errorText = '旧授权码不正确';
+        });
+        return;
+      }
+      repository.setManagerPin(newPin);
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('管理授权码已更新')));
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _saving = false;
+        _errorText = '修改失败：$error';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('修改管理授权码'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          TextField(
+            key: const ValueKey<String>('change-pin-old'),
+            controller: _oldController,
+            decoration: const InputDecoration(
+              labelText: '旧授权码',
+              border: OutlineInputBorder(),
+            ),
+            obscureText: true,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey<String>('change-pin-new'),
+            controller: _newController,
+            decoration: const InputDecoration(
+              labelText: '新授权码',
+              border: OutlineInputBorder(),
+            ),
+            obscureText: true,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey<String>('change-pin-confirm'),
+            controller: _confirmController,
+            decoration: const InputDecoration(
+              labelText: '确认新授权码',
+              border: OutlineInputBorder(),
+            ),
+            obscureText: true,
+          ),
+          if (_errorText != null) ...<Widget>[
+            const SizedBox(height: 12),
+            Text(
+              _errorText!,
+              key: const ValueKey<String>('change-pin-error'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('change-pin-submit'),
+          onPressed: _saving ? null : _submit,
+          child: const Text('保存'),
+        ),
+      ],
     );
   }
 }

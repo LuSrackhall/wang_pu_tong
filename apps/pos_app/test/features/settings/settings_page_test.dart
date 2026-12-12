@@ -71,4 +71,79 @@ void main() {
     expect(find.text('Android'), findsOneWidget);
     expect(find.text('8'), findsOneWidget);
   });
+
+  testWidgets('设置页可修改管理授权码且旧码失效', (WidgetTester tester) async {
+    final AppLogger logger = AppLogger();
+    addTearDown(logger.dispose);
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    final productRepository = ProductRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+    final checkoutRepository = CheckoutRepository(
+      eventStore: store,
+      localStore: CheckoutLocalStore(store.database),
+      productRepository: productRepository,
+      permissions: CheckoutPermissions(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          deviceInfoProvider.overrideWithValue(
+            const DeviceInfo(
+              appVersion: '9.9.9',
+              platform: 'android',
+              osVersion: 'Android 14',
+              processorCount: 8,
+              dartVersion: 'Dart 3.14.3',
+            ),
+          ),
+          appLoggerProvider.overrideWithValue(logger),
+          productRepositoryProvider.overrideWith(
+            (Ref ref) async => productRepository,
+          ),
+          checkoutRepositoryProvider.overrideWith(
+            (Ref ref) async => checkoutRepository,
+          ),
+        ],
+        child: const WangPuTongApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('settings-change-pin')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('change-pin-old')),
+      CheckoutPermissions.defaultManagerPin,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('change-pin-new')),
+      '4321',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('change-pin-confirm')),
+      '4321',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('change-pin-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('管理授权码已更新'), findsOneWidget);
+    expect(checkoutRepository.verifyManagerPin('4321'), isTrue);
+    expect(
+      checkoutRepository.verifyManagerPin(
+        CheckoutPermissions.defaultManagerPin,
+      ),
+      isFalse,
+    );
+  });
 }

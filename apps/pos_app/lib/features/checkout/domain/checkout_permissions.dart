@@ -11,6 +11,8 @@ class CheckoutPermissions {
   static const String managerPinMetaKey = 'checkout.manager_pin';
 
   /// 未配置管理授权码时使用的初始值。
+  ///
+  /// 仅首次使用有效；部署后应通过设置页「修改管理授权码」立即更换。
   static const String defaultManagerPin = '8888';
 
   final SqliteEventStore _eventStore;
@@ -24,7 +26,9 @@ class CheckoutPermissions {
     return normalized.isNotEmpty && normalized == _managerPin;
   }
 
-  /// 修改管理授权码；后续设置页可接入。
+  /// 修改管理授权码。
+  ///
+  /// 设置页「修改管理授权码」会先校验旧授权码再调用本方法。
   void setManagerPin(String pin) {
     final normalized = pin.trim();
     if (normalized.isEmpty) {
