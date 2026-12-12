@@ -101,6 +101,16 @@ class SettingsPage extends ConsumerWidget {
           ),
           Card(
             child: ListTile(
+              key: const ValueKey<String>('settings-hardware'),
+              leading: const Icon(Icons.print_outlined),
+              title: const Text('Windows 外设'),
+              subtitle: const Text('扫码枪、小票打印机、钱箱与客显'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/hardware'),
+            ),
+          ),
+          Card(
+            child: ListTile(
               key: const ValueKey<String>('settings-change-pin'),
               leading: const Icon(Icons.password_outlined),
               title: const Text('修改管理授权码'),

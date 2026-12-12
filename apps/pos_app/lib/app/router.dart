@@ -12,6 +12,7 @@ import '../features/pairing/pairing_scan_page.dart';
 import '../features/products/products_page.dart';
 import '../features/reports/reports_page.dart';
 import '../features/settings/device_info_page.dart';
+import '../features/settings/hardware_page.dart';
 import '../features/settings/hub_role_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/shifts/shift_page.dart';
@@ -143,6 +144,12 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
                     name: 'appUpdate',
                     builder: (BuildContext context, GoRouterState state) =>
                         const UpdatePage(),
+                  ),
+                  GoRoute(
+                    path: 'hardware',
+                    name: 'hardware',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const HardwarePage(),
                   ),
                 ],
               ),
