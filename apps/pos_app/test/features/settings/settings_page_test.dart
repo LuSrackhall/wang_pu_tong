@@ -64,8 +64,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
     await tester.pumpAndSettle();
     expect(find.text('设备信息'), findsOneWidget);
+    expect(find.text('设备配对'), findsOneWidget);
     expect(find.text('诊断日志'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('关于'), 200);
     expect(find.text('关于'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('设备信息'), -200);
 
     await tester.tap(find.text('设备信息'));
     await tester.pumpAndSettle();
