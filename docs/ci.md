@@ -69,6 +69,7 @@
 ## Windows 安装包与自动更新
 
 - `build-windows.yml` 在 `windows-latest` 上执行 `flutter build windows --release`，并用 Inno Setup 6 生成按用户安装的 `wangputong-setup-<version>-x64.exe`（无需管理员权限），同时产出 `wangputong-windows-x64-portable-<version>.zip` 与 `SHA256SUMS-windows.txt`。
+- Windows 构建通过 reusable workflow 的 `source_sha` 使用触发 CI 的 head_sha，禁止使用默认分支 tip；`edge.yml` 的 Windows job 会传入 `${{ github.event.workflow_run.head_sha || github.sha }}`，静态检查见 `tools/ci/check-workflow-sha.sh`。
 - 安装包与便携包作为 `windows-dist` 产物上传，由 `edge.yml` 的发布 job 一并写入 edge Pre-release；`release.yml` 继续按标签提升同一批产物到 stable Release。
 - 构建时通过 `--dart-define=GC_APP_VERSION`、`--dart-define=GC_BUILD_COMMIT` 与 `--dart-define=GC_BUILD_TIMESTAMP=<utc 秒>` 固化版本、提交和构建时间，用于判断 edge 更新；应用内“设置 → 应用更新”默认使用 stable 渠道，可在 edge/stable 间切换、检查 GitHub Release、下载并校验 SHA-256 后静默启动安装包。
 - Windows 桌面适配包括：窗口尺寸/位置记忆、关闭进托盘、托盘菜单显示/退出、`Ctrl+Alt+P` 全局显示/隐藏，以及 `F1`～`F5` 切换收银/商品/库存/报表/设置页。

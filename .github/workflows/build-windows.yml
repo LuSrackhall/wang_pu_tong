@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: ""
+      source_sha:
+        description: "构建提交 SHA；为空时回退当前工作流 SHA"
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       channel:
@@ -28,12 +33,18 @@ on:
         required: false
         type: string
         default: ""
+      source_sha:
+        description: "构建提交 SHA；为空时回退当前工作流 SHA"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 env:
   DEFAULT_FLUTTER_VERSION: "3.35.7"
+  SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
 
 jobs:
   windows:
@@ -43,6 +54,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha || github.sha }}
 
       - name: Detect Flutter workspace and version
         id: detect
@@ -92,7 +105,7 @@ jobs:
             --build-name=${{ steps.detect.outputs.version }} `
             --build-number=${{ github.run_number }} `
             --dart-define=GC_APP_VERSION=${{ steps.detect.outputs.version }} `
-            --dart-define=GC_BUILD_COMMIT=${{ github.sha }} `
+            --dart-define=GC_BUILD_COMMIT=${{ inputs.source_sha || github.sha }} `
             --dart-define=GC_BUILD_TIMESTAMP=${{ steps.detect.outputs.build_timestamp }}
 
       - name: Install Inno Setup
@@ -123,12 +136,12 @@ jobs:
             }
           }
           if ((Get-ChildItem dist -Force | Measure-Object).Count -eq 0) {
-            "placeholder Windows artifact: Flutter workspace not bootstrapped yet (commit $env:GITHUB_SHA)." |
+            "placeholder Windows artifact: Flutter workspace not bootstrapped yet (commit $env:SOURCE_SHA)." |
               Set-Content -Path "dist/windows-placeholder.txt" -Encoding utf8
           }
           @(
             "旺铺通 Windows 构建信息",
-            "commit: $env:GITHUB_SHA",
+            "commit: $env:SOURCE_SHA",
             "channel: ${{ inputs.channel }}",
             "version: $version",
             "签名状态: unsigned（安装包未签名，仅用于内部/种子店测试，不能作为正式商店发布产物）",
