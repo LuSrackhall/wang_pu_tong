@@ -76,17 +76,14 @@ class UpdateController extends AsyncNotifier<UpdateViewState> {
       return;
     }
     state = AsyncData(
-      current.copyWith(
-        settings: UpdateSettings(channel: channel),
-        busy: true,
-        clearResult: true,
-        clearMessage: true,
-      ),
+      current.copyWith(busy: true, clearResult: true, clearMessage: true),
     );
     try {
       final UpdateService service = ref.read(updateServiceProvider);
+      final UpdateCheckResult result = await service.checkForUpdate(
+        channelOverride: channel,
+      );
       await service.setChannel(channel);
-      final UpdateCheckResult result = await service.checkForUpdate();
       state = AsyncData(
         UpdateViewState(
           settings: UpdateSettings(channel: channel),

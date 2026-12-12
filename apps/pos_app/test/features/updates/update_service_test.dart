@@ -272,6 +272,33 @@ void main() {
       expect(result.latest?.tagName, 'edge-20261206-0300-bbbbbbb');
     });
 
+    test('checkForUpdate channelOverride 按指定渠道选择且不写设置', () async {
+      final _MemorySettingsStore store = _MemorySettingsStore(
+        const UpdateSettings(channel: UpdateChannel.stable),
+      );
+      final _FakeReleaseSource source = _FakeReleaseSource(<ReleaseInfo>[
+        _release(
+          tag: 'edge-20261206-0300-bbbbbbb',
+          publishedAt: DateTime.utc(2026, 12, 6, 3),
+          prerelease: true,
+        ),
+        _release(tag: 'v0.2.0', publishedAt: DateTime.utc(2026, 12, 7)),
+      ]);
+      final UpdateService service = UpdateService(
+        source: source,
+        settingsStore: store,
+        currentVersion: '0.1.0+1',
+      );
+
+      final UpdateCheckResult result = await service.checkForUpdate(
+        channelOverride: UpdateChannel.edge,
+      );
+
+      expect(result.channel, UpdateChannel.edge);
+      expect(result.latest?.tagName, 'edge-20261206-0300-bbbbbbb');
+      expect((await store.read()).channel, UpdateChannel.stable);
+    });
+
     test('findInstallerAsset 优先选择 setup 安装包', () {
       final ReleaseInfo release = _release(
         tag: 'v0.2.0',

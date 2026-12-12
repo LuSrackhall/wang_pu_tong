@@ -85,6 +85,9 @@ class UpdateService {
   final String? _buildCommitSha;
   final Future<Directory> Function() _tempDirectoryProvider;
 
+  /// 当前应用版本（构建时通过 `GC_APP_VERSION` 注入）。
+  String get currentVersion => _currentVersion;
+
   /// 构建时通过 `--dart-define=GC_APP_VERSION=<版本号>` 写入的版本号。
   static String defaultCurrentVersion() {
     const String configured = String.fromEnvironment('GC_APP_VERSION');
@@ -115,12 +118,15 @@ class UpdateService {
     await _settingsStore.write(UpdateSettings(channel: channel));
   }
 
-  Future<UpdateCheckResult> checkForUpdate() async {
+  Future<UpdateCheckResult> checkForUpdate({
+    UpdateChannel? channelOverride,
+  }) async {
     final UpdateSettings settings = await _settingsStore.read();
+    final UpdateChannel channel = channelOverride ?? settings.channel;
     final List<ReleaseInfo> releases = await _source.fetchReleases();
-    final ReleaseInfo? latest = selectLatest(releases, settings.channel);
+    final ReleaseInfo? latest = selectLatest(releases, channel);
     return UpdateCheckResult(
-      channel: settings.channel,
+      channel: channel,
       currentVersion: _currentVersion,
       checkedAt: _clock().toUtc(),
       latest: latest,

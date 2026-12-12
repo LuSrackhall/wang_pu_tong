@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_app/features/updates/application/update_controller.dart';
+import 'package:pos_app/features/updates/application/update_service.dart';
 import 'package:pos_app/features/updates/data/github_release_source.dart';
 import 'package:pos_app/features/updates/data/update_settings_store.dart';
 import 'package:pos_app/features/updates/domain/release_info.dart';
@@ -16,6 +17,18 @@ class _FakeReleaseSource implements ReleaseSource {
 
   @override
   Future<List<ReleaseInfo>> fetchReleases() async => releases;
+
+  @override
+  Future<Map<String, String>> fetchChecksums(ReleaseInfo release) async {
+    return const <String, String>{};
+  }
+}
+
+class _ThrowingReleaseSource implements ReleaseSource {
+  @override
+  Future<List<ReleaseInfo>> fetchReleases() async {
+    throw const UpdateSourceException('网络错误');
+  }
 
   @override
   Future<Map<String, String>> fetchChecksums(ReleaseInfo release) async {
@@ -76,5 +89,52 @@ void main() {
       find.byKey(const ValueKey<String>('update-install-button')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('更新页展示构建注入的当前版本', (WidgetTester tester) async {
+    final UpdateService service = UpdateService(
+      source: _FakeReleaseSource(const <ReleaseInfo>[]),
+      settingsStore: _MemorySettingsStore(
+        const UpdateSettings(channel: UpdateChannel.stable),
+      ),
+      currentVersion: '0.2.0+42',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [updateServiceProvider.overrideWithValue(service)],
+        child: const MaterialApp(home: UpdatePage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('0.2.0+42'), findsOneWidget);
+    expect(find.textContaining('0.1.0+1'), findsNothing);
+  });
+
+  test('setChannel 检查失败时不写文件且保持旧渠道', () async {
+    final _MemorySettingsStore settingsStore = _MemorySettingsStore(
+      const UpdateSettings(channel: UpdateChannel.stable),
+    );
+    final UpdateService service = UpdateService(
+      source: _ThrowingReleaseSource(),
+      settingsStore: settingsStore,
+    );
+    final ProviderContainer container = ProviderContainer(
+      overrides: [updateServiceProvider.overrideWithValue(service)],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(updateControllerProvider.future);
+    await container
+        .read(updateControllerProvider.notifier)
+        .setChannel(UpdateChannel.edge);
+
+    expect((await settingsStore.read()).channel, UpdateChannel.stable);
+    final UpdateViewState? state = container
+        .read(updateControllerProvider)
+        .value;
+    expect(state?.settings.channel, UpdateChannel.stable);
+    expect(state?.message, contains('切换渠道失败'));
   });
 }

@@ -68,7 +68,10 @@ class _UpdateBody extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: <Widget>[
-              _VersionCard(state: state),
+              _VersionCard(
+                state: state,
+                currentVersion: ref.watch(updateServiceProvider).currentVersion,
+              ),
               const SizedBox(height: 12),
               _ChannelCard(state: state, controller: controller),
               const SizedBox(height: 12),
@@ -123,9 +126,10 @@ class _UpdateBody extends ConsumerWidget {
 }
 
 class _VersionCard extends StatelessWidget {
-  const _VersionCard({required this.state});
+  const _VersionCard({required this.state, required this.currentVersion});
 
   final UpdateViewState state;
+  final String currentVersion;
 
   @override
   Widget build(BuildContext context) {
@@ -135,7 +139,7 @@ class _VersionCard extends StatelessWidget {
         leading: const Icon(Icons.info_outline),
         title: const Text('当前版本'),
         subtitle: Text(
-          '${AppInfo.name} ${AppInfo.version}\n'
+          '${AppInfo.name} $currentVersion\n'
           '更新渠道：${state.settings.channel.label}',
         ),
         isThreeLine: true,
