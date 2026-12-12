@@ -27,6 +27,7 @@ export 'src/simulation/simulation_plan.dart';
 export 'src/simulation/simulation_report.dart';
 export 'src/simulation/simulation_scheduler.dart';
 export 'src/simulation/virtual_clock.dart';
+export 'src/sync/sync.dart';
 
 /// 事件账本核心库版本。
 const String ledgerCoreVersion = '0.1.0';

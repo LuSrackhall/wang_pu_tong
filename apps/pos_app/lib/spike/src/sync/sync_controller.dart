@@ -11,7 +11,7 @@ class SyncController extends ChangeNotifier {
   bool _busy = false;
   String _status = '同步服务未启动';
   String _addresses = '';
-  SyncResult? _lastResult;
+  SpikeSyncResult? _lastResult;
   Duration? _lastBenchmarkDuration;
   int _lastBenchmarkCount = 0;
 
@@ -23,7 +23,7 @@ class SyncController extends ChangeNotifier {
 
   String get addresses => _addresses;
 
-  SyncResult? get lastResult => _lastResult;
+  SpikeSyncResult? get lastResult => _lastResult;
 
   Duration? get lastBenchmarkDuration => _lastBenchmarkDuration;
 
