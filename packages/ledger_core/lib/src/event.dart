@@ -60,19 +60,15 @@ enum LedgerEventType {
 
 /// 事件类型不在本构建的已知类型表内。
 final class UnknownEventTypeException extends FormatException {
-  UnknownEventTypeException(String type)
-    : type = type,
-      super('unsupported event type: $type');
+  UnknownEventTypeException(this.type) : super('unsupported event type: $type');
 
   final String type;
 }
 
 /// 事件的 schema 版本高于本构建支持的版本。
 final class UnsupportedEventSchemaVersionException extends FormatException {
-  UnsupportedEventSchemaVersionException(int version, int supported)
-    : version = version,
-      supported = supported,
-      super(
+  UnsupportedEventSchemaVersionException(this.version, this.supported)
+    : super(
         'unsupported event schema_version $version (supported: 1..$supported)',
       );
 
