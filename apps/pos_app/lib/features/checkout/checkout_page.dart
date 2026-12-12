@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../products/product_formatters.dart';
+import '../returns/returns_page.dart';
 import 'application/checkout_controller.dart';
 import 'data/checkout_repository.dart';
 import 'data/checkout_repository_provider.dart';
@@ -61,6 +62,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       appBar: AppBar(
         title: const Text('收银'),
         actions: <Widget>[
+          IconButton(
+            key: const ValueKey<String>('checkout-returns'),
+            tooltip: '退货与冲正',
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(builder: (_) => const ReturnsPage()),
+            ),
+            icon: const Icon(Icons.assignment_return),
+          ),
           IconButton(
             key: const ValueKey<String>('checkout-refresh'),
             tooltip: '刷新',
