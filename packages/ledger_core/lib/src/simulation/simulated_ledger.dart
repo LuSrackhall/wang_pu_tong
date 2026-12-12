@@ -1,4 +1,5 @@
 import '../event.dart';
+import '../import_export/ledger_importer.dart';
 
 /// 设备 ID 到已见最大 seq 的版本向量。
 typedef VersionVector = Map<String, int>;
@@ -29,7 +30,7 @@ class LedgerConflict {
 ///
 /// 语义与 SQLite 事件存储保持一致：按 `event_id` 幂等去重、
 /// `(device_id, seq)` 唯一、只增不删。
-class SimulatedLedger {
+class SimulatedLedger implements ImportTarget {
   final Map<String, LedgerEvent> _eventsById = <String, LedgerEvent>{};
   final Map<String, String> _eventIdByDeviceSeq = <String, String>{};
   final Map<String, int> _maxSeqByDevice = <String, int>{};
@@ -77,6 +78,24 @@ class SimulatedLedger {
     }
     return inserted;
   }
+
+  @override
+  Set<String> existingEventIds(Iterable<String> eventIds) {
+    final existing = <String>{};
+    for (final eventId in eventIds) {
+      if (_eventsById.containsKey(eventId)) {
+        existing.add(eventId);
+      }
+    }
+    return existing;
+  }
+
+  @override
+  String? eventIdForSequence(String deviceId, int seq) =>
+      _eventIdByDeviceSeq['$deviceId\u0000$seq'];
+
+  @override
+  int appendImportedBatch(Iterable<LedgerEvent> events) => appendAll(events);
 
   /// 当前版本向量：每台设备已见最大 seq。
   VersionVector vector() {
