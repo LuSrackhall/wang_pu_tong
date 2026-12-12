@@ -6,6 +6,7 @@ analyzer:
     strict-inference: true
     strict-raw-types: true
   exclude:
+    - "worktrees/**"
     - "**/*.g.dart"
     - "**/*.freezed.dart"
     - "**/*.gr.dart"

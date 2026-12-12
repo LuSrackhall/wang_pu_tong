@@ -81,7 +81,7 @@ jobs:
         if: steps.detect.outputs.workspace == 'true'
         run: |
           if [ -f tools/simulator/pubspec.yaml ]; then
-            dart run tools/simulator --smoke
+            dart run simulator --smoke
           else
             echo "tools/simulator not present yet; skipped"
           fi

@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts/sim-failures
-          dart run tools/simulator \
+          dart run simulator \
             --long \
             --seed-random \
             --duration 3600 \
