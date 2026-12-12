@@ -1,25 +1,170 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ledger_core/ledger_core.dart';
 
-/// 商品资料页占位页，商品管理在后续任务中实现。
-class ProductsPage extends StatelessWidget {
+import 'application/product_catalog_controller.dart';
+import 'data/product_repository_provider.dart';
+import 'product_detail_page.dart';
+import 'product_editor_page.dart';
+import 'product_formatters.dart';
+
+/// 商品资料列表页：建档、查看、进入详情编辑与改价。
+class ProductsPage extends ConsumerWidget {
   const ProductsPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<List<ProductRecord>> products = ref.watch(
+      productCatalogProvider,
+    );
+
     return Scaffold(
-      appBar: AppBar(title: const Text('商品')),
-      body: const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(Icons.inventory_2_outlined, size: 64),
-              SizedBox(height: 16),
-              Text('商品资料功能将在后续任务中实现', style: TextStyle(fontSize: 18)),
-            ],
+      appBar: AppBar(
+        title: const Text('商品'),
+        actions: <Widget>[
+          IconButton(
+            key: const ValueKey<String>('product-refresh'),
+            tooltip: '刷新',
+            onPressed: () => ref.invalidate(productCatalogProvider),
+            icon: const Icon(Icons.refresh),
           ),
+        ],
+      ),
+      body: products.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (Object error, StackTrace stackTrace) => _ProductsErrorView(
+          message: '$error',
+          onRetry: () {
+            ref.invalidate(productRepositoryProvider);
+            ref.invalidate(productCatalogProvider);
+          },
+        ),
+        data: (List<ProductRecord> items) => items.isEmpty
+            ? const _ProductsEmptyView()
+            : ListView.builder(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                itemCount: items.length,
+                itemBuilder: (BuildContext context, int index) {
+                  final product = items[index];
+                  return Card(
+                    child: ListTile(
+                      key: ValueKey<String>(
+                        'product-tile-${product.productId}',
+                      ),
+                      onTap: () => _openDetail(context, product.productId),
+                      leading: CircleAvatar(
+                        child: Text(
+                          product.name.isEmpty
+                              ? '?'
+                              : product.name.substring(0, 1),
+                        ),
+                      ),
+                      title: Text(
+                        product.name.isEmpty ? '未命名商品' : product.name,
+                      ),
+                      subtitle: Text(
+                        'SKU ${product.sku}'
+                        '${product.category.isEmpty ? '' : ' · ${product.category}'}'
+                        '${product.unit.isEmpty ? '' : ' · ${product.unit}'}',
+                      ),
+                      trailing: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: <Widget>[
+                          Text(
+                            formatMoney(product.currentPrice),
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            product.active ? '在售' : '已停用',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: product.active
+                                      ? Theme.of(context).colorScheme.primary
+                                      : Theme.of(context).colorScheme.error,
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        key: const ValueKey<String>('product-create-fab'),
+        onPressed: () => _openCreate(context),
+        icon: const Icon(Icons.add),
+        label: const Text('新建商品'),
+      ),
+    );
+  }
+
+  Future<void> _openCreate(BuildContext context) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => const ProductEditorPage()),
+    );
+  }
+
+  Future<void> _openDetail(BuildContext context, String productId) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ProductDetailPage(productId: productId),
+      ),
+    );
+  }
+}
+
+class _ProductsEmptyView extends StatelessWidget {
+  const _ProductsEmptyView();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(Icons.inventory_2_outlined, size: 64),
+            const SizedBox(height: 16),
+            Text('暂无商品', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text(
+              '点击右下角“新建商品”开始建档',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProductsErrorView extends StatelessWidget {
+  const _ProductsErrorView({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(Icons.error_outline, size: 64),
+            const SizedBox(height: 16),
+            Text('商品数据加载失败', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text(message, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: onRetry, child: const Text('重试')),
+          ],
         ),
       ),
     );

@@ -2,11 +2,29 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/app/app.dart';
+import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/products/data/product_repository_provider.dart';
 
 void main() {
   testWidgets('底部导航覆盖收银、商品、库存、报表、设置', (WidgetTester tester) async {
-    await tester.pumpWidget(const ProviderScope(child: WangPuTongApp()));
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    final repository = ProductRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          productRepositoryProvider.overrideWith((Ref ref) async => repository),
+        ],
+        child: const WangPuTongApp(),
+      ),
+    );
     await tester.pumpAndSettle();
 
     const Map<String, String> destinations = <String, String>{

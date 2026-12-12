@@ -1,0 +1,259 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ledger_core/ledger_core.dart';
+
+import 'application/product_catalog_controller.dart';
+import 'data/product_repository.dart';
+import 'product_editor_page.dart';
+import 'product_formatters.dart';
+import 'widgets/price_change_dialog.dart';
+
+/// 商品详情页：资料、启停、改价与价格历史。
+class ProductDetailPage extends ConsumerWidget {
+  const ProductDetailPage({super.key, required this.productId});
+
+  final String productId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<ProductDetail?> detail = ref.watch(
+      productDetailProvider(productId),
+    );
+
+    return Scaffold(
+      appBar: AppBar(title: Text(detail.value?.product.name ?? '商品详情')),
+      body: detail.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (Object error, StackTrace stackTrace) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('商品详情加载失败：$error', textAlign: TextAlign.center),
+          ),
+        ),
+        data: (ProductDetail? value) => value == null
+            ? const Center(child: Text('商品不存在或已被移除'))
+            : _ProductDetailBody(detail: value),
+      ),
+    );
+  }
+}
+
+class _ProductDetailBody extends ConsumerWidget {
+  const _ProductDetailBody({required this.detail});
+
+  final ProductDetail detail;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ProductRecord product = detail.product;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        product.name.isEmpty ? '未命名商品' : product.name,
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                    ),
+                    Chip(
+                      label: Text(product.active ? '在售' : '已停用'),
+                      backgroundColor: product.active
+                          ? Theme.of(context).colorScheme.secondaryContainer
+                          : Theme.of(context).colorScheme.errorContainer,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _InfoRow(label: 'SKU', value: product.sku),
+                _InfoRow(
+                  label: '分类',
+                  value: product.category.isEmpty ? '未分类' : product.category,
+                ),
+                _InfoRow(
+                  label: '单位',
+                  value: product.unit.isEmpty ? '—' : product.unit,
+                ),
+                _InfoRow(
+                  label: '当前售价',
+                  value: formatMoney(product.currentPrice),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: <Widget>[
+            FilledButton.icon(
+              key: const ValueKey<String>('product-change-price'),
+              onPressed: () => _changePrice(context, ref),
+              icon: const Icon(Icons.price_change_outlined),
+              label: const Text('改价'),
+            ),
+            OutlinedButton.icon(
+              key: const ValueKey<String>('product-edit'),
+              onPressed: () => _editProduct(context),
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('编辑资料'),
+            ),
+            OutlinedButton.icon(
+              key: const ValueKey<String>('product-toggle-active'),
+              onPressed: () => _toggleActive(context, ref),
+              icon: Icon(
+                product.active
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+              ),
+              label: Text(product.active ? '停用商品' : '启用商品'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        Text('价格历史', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 4),
+        Text(
+          '每次改价都会保留旧价、新价、操作人与时间。',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        if (detail.priceHistory.isEmpty)
+          const Card(
+            child: ListTile(
+              leading: Icon(Icons.history),
+              title: Text('暂无改价记录'),
+            ),
+          )
+        else
+          for (final change in detail.priceHistory.reversed)
+            Card(
+              key: ValueKey<String>('price-history-${change.eventId}'),
+              child: ListTile(
+                leading: const Icon(Icons.history),
+                title: Text(
+                  '${formatMoney(change.oldPrice)} → ${formatMoney(change.newPrice)}',
+                ),
+                subtitle: Text(
+                  '${formatDateTime(change.occurredAt)} · '
+                  '操作人：${change.operatorId}',
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+
+  Future<void> _changePrice(BuildContext context, WidgetRef ref) async {
+    final request = await showPriceChangeDialog(
+      context,
+      product: detail.product,
+    );
+    if (request == null) {
+      return;
+    }
+    try {
+      await ref
+          .read(productCatalogProvider.notifier)
+          .changePrice(
+            productId: detail.product.productId,
+            newPrice: request.newPrice,
+            operatorId: request.operatorId,
+          );
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('改价成功')));
+      }
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('改价失败：$error')));
+      }
+    }
+  }
+
+  Future<void> _editProduct(BuildContext context) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ProductEditorPage(product: detail.product),
+      ),
+    );
+  }
+
+  Future<void> _toggleActive(BuildContext context, WidgetRef ref) async {
+    final bool nextActive = !detail.product.active;
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: Text(nextActive ? '启用商品' : '停用商品'),
+        content: Text(
+          nextActive
+              ? '启用后该商品会重新出现在收银选择中，是否继续？'
+              : '停用后该商品不可在收银中选择，历史数据会完整保留，是否继续？',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const ValueKey<String>('product-toggle-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(nextActive ? '确认启用' : '确认停用'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    try {
+      await ref
+          .read(productCatalogProvider.notifier)
+          .setActive(detail.product.productId, nextActive);
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('操作失败：$error')));
+      }
+    }
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          SizedBox(
+            width: 88,
+            child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+          ),
+          Expanded(
+            child: Text(value, style: Theme.of(context).textTheme.bodyLarge),
+          ),
+        ],
+      ),
+    );
+  }
+}
