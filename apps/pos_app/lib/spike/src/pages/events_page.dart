@@ -18,7 +18,7 @@ class EventsPage extends StatefulWidget {
 }
 
 class _EventsPageState extends State<EventsPage> {
-  List<StoredEvent> _events = const <StoredEvent>[];
+  List<LedgerEvent> _events = const <LedgerEvent>[];
   int _count = 0;
 
   @override
@@ -91,12 +91,17 @@ class _EventsPageState extends State<EventsPage> {
                       itemBuilder: (context, index) {
                         final event = _events[index];
                         final payload = event.payload;
-                        final barcode = payload['barcode'] as String?;
-                        final benchIndex = payload['index'];
+                        final value = payload['value'];
+                        final valueMap = value is Map
+                            ? value
+                            : const <String, Object?>{};
+                        final barcode = valueMap['barcode'] as String?;
+                        final benchIndex = valueMap['index'];
+                        final spikeKey = payload['key'] as String?;
                         return ListTile(
                           dense: true,
                           leading: Icon(
-                            event.type == 'spike.scan'
+                            spikeKey == 'spike.scan'
                                 ? Icons.qr_code
                                 : Icons.bolt,
                           ),

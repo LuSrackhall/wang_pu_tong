@@ -6,6 +6,10 @@ import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
+Map<String, Object?> _settingsPayload(String key, Object? value) {
+  return <String, Object?>{'key': key, 'value': value, 'operator_id': 'spike'};
+}
+
 void main() {
   late SqliteEventStore serverStore;
   late SqliteEventStore clientStore;
@@ -32,8 +36,10 @@ void main() {
       serverStore.appendNew(
         storeId: 'store-1',
         deviceId: 'server-device',
-        type: 'spike.bench',
-        payload: <String, Object?>{'index': index},
+        type: 'store.settings_updated',
+        payload: _settingsPayload('spike.bench', <String, Object?>{
+          'index': index,
+        }),
       );
     }
 
@@ -59,16 +65,20 @@ void main() {
       serverStore.appendNew(
         storeId: 'store-1',
         deviceId: 'server-device',
-        type: 'spike.scan',
-        payload: <String, Object?>{'index': index},
+        type: 'store.settings_updated',
+        payload: _settingsPayload('spike.scan', <String, Object?>{
+          'index': index,
+        }),
       );
     }
     for (var index = 0; index < 7; index++) {
       clientStore.appendNew(
         storeId: 'store-1',
         deviceId: 'client-device',
-        type: 'spike.scan',
-        payload: <String, Object?>{'index': index},
+        type: 'store.settings_updated',
+        payload: _settingsPayload('spike.scan', <String, Object?>{
+          'index': index,
+        }),
       );
     }
 
@@ -131,14 +141,16 @@ void main() {
     addTearDown(raw.close);
     await _handshake(raw);
 
-    final foreign = StoredEvent.create(
+    final foreign = LedgerEvent.create(
       storeId: 'other-store',
       deviceId: 'raw-client',
       seq: 1,
-      type: 'spike.scan',
-      payload: const <String, Object?>{'barcode': 'foreign'},
+      type: 'store.settings_updated',
+      payload: _settingsPayload('spike.scan', <String, Object?>{
+        'barcode': 'foreign',
+      }),
     );
-    raw.send(encodeEventsMessage(<StoredEvent>[foreign], type: 'push_events'));
+    raw.send(encodeEventsMessage(<LedgerEvent>[foreign], type: 'push_events'));
 
     final error = await raw.next();
     expect(error['type'], 'error');
@@ -155,34 +167,35 @@ void main() {
       addTearDown(raw.close);
       await _handshake(raw);
 
-      final futureEvent = StoredEvent.create(
+      final futureEvent = _rawEventJson(
         storeId: 'store-1',
         deviceId: 'raw-client',
         seq: 1,
         schemaVersion: supportedEventSchemaVersion + 1,
-        type: 'spike.scan',
-        payload: const <String, Object?>{'barcode': 'future'},
       );
-      raw.send(
-        encodeEventsMessage(<StoredEvent>[futureEvent], type: 'push_events'),
-      );
+      raw.send(<String, Object?>{
+        'type': 'push_events',
+        'events': <Map<String, Object?>>[futureEvent],
+      });
 
       final error = await raw.next();
       expect(error['type'], 'error');
       expect(error['code'], 'unsupported_schema_version');
-      expect(error['event_id'], futureEvent.eventId);
+      expect(error['event_id'], futureEvent['event_id']);
       expect(serverStore.count(), 0);
     },
   );
 
   test('client rejects foreign-store events pulled from server', () async {
     serverStore.append(
-      StoredEvent.create(
+      LedgerEvent.create(
         storeId: 'other-store',
         deviceId: 'server-device',
         seq: 1,
-        type: 'spike.scan',
-        payload: const <String, Object?>{'barcode': 'foreign'},
+        type: 'store.settings_updated',
+        payload: _settingsPayload('spike.scan', <String, Object?>{
+          'barcode': 'foreign',
+        }),
       ),
     );
     final port = await server.start(port: 0);
@@ -197,14 +210,13 @@ void main() {
   test(
     'client rejects unsupported schema version events pulled from server',
     () async {
-      serverStore.append(
-        StoredEvent.create(
+      _insertRawEvent(
+        serverStore.database,
+        _rawEventJson(
           storeId: 'store-1',
           deviceId: 'server-device',
           seq: 1,
           schemaVersion: supportedEventSchemaVersion + 1,
-          type: 'spike.scan',
-          payload: const <String, Object?>{'barcode': 'future'},
         ),
       );
       final port = await server.start(port: 0);
@@ -220,13 +232,15 @@ void main() {
   test(
     'received events use local received_at and keep origin occurred_at',
     () async {
-      final originals = <StoredEvent>[
+      final originals = <LedgerEvent>[
         for (var index = 0; index < 5; index++)
           serverStore.appendNew(
             storeId: 'store-1',
             deviceId: 'server-device',
-            type: 'spike.scan',
-            payload: <String, Object?>{'index': index},
+            type: 'store.settings_updated',
+            payload: _settingsPayload('spike.scan', <String, Object?>{
+              'index': index,
+            }),
           ),
       ];
       final before = DateTime.now().toUtc();
@@ -237,7 +251,7 @@ void main() {
       final after = DateTime.now().toUtc();
 
       expect(result.received, originals.length);
-      final receivedById = <String, StoredEvent>{
+      final receivedById = <String, LedgerEvent>{
         for (final event in clientStore.latest(limit: 10)) event.eventId: event,
       };
       for (final original in originals) {
@@ -259,6 +273,56 @@ void main() {
         );
       }
     },
+  );
+}
+
+Map<String, Object?> _rawEventJson({
+  required String storeId,
+  required String deviceId,
+  required int seq,
+  required int schemaVersion,
+}) {
+  final now = DateTime.now().toUtc();
+  return <String, Object?>{
+    'event_id': newEventId(),
+    'store_id': storeId,
+    'device_id': deviceId,
+    'seq': seq,
+    'type': 'store.settings_updated',
+    'schema_version': schemaVersion,
+    'hlc': <String, Object?>{
+      'physical': now.millisecondsSinceEpoch,
+      'logical': 0,
+      'device_id': deviceId,
+    },
+    'occurred_at': now.toIso8601String(),
+    'received_at': now.toIso8601String(),
+    'payload': _settingsPayload('spike.future', true),
+  };
+}
+
+void _insertRawEvent(Database db, Map<String, Object?> event) {
+  final hlc = event['hlc']! as Map<String, Object?>;
+  db.execute(
+    '''
+INSERT INTO events (
+  event_id, store_id, device_id, seq, type, schema_version,
+  hlc_physical, hlc_logical, occurred_at_ms, received_at_ms, payload_json
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+    <Object?>[
+      event['event_id'],
+      event['store_id'],
+      event['device_id'],
+      event['seq'],
+      event['type'],
+      event['schema_version'],
+      hlc['physical'],
+      hlc['logical'],
+      DateTime.parse(event['occurred_at']! as String).millisecondsSinceEpoch,
+      DateTime.parse(event['received_at']! as String).millisecondsSinceEpoch,
+      jsonEncode(event['payload']),
+    ],
   );
 }
 

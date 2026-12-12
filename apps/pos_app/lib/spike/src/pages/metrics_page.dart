@@ -102,10 +102,14 @@ class _MetricsPageState extends State<MetricsPage>
       widget.store.appendNew(
         storeId: widget.store.meta('store_id') ?? 'spike-store',
         deviceId: widget.deviceId,
-        type: 'spike.soak',
+        type: 'store.settings_updated',
         payload: <String, Object?>{
-          'index': _soakCount,
-          'device_label': _labelController.text.trim(),
+          'key': 'spike.soak',
+          'value': <String, Object?>{
+            'index': _soakCount,
+            'device_label': _labelController.text.trim(),
+          },
+          'operator_id': 'spike',
         },
       );
       if (mounted) {

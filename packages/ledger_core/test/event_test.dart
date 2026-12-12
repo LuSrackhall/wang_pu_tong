@@ -1,0 +1,464 @@
+import 'package:ledger_core/ledger_core.dart';
+import 'package:test/test.dart';
+
+void main() {
+  group('事件 ID', () {
+    test('newEventId 生成 UUIDv7 且大量生成不重复', () {
+      final ids = <String>{
+        for (var index = 0; index < 2000; index++) newEventId(),
+      };
+
+      expect(ids, hasLength(2000));
+      for (final id in ids) {
+        expect(isValidEventId(id), isTrue, reason: id);
+        expect(id[14], '7');
+      }
+    });
+
+    test('validateEventId 拒绝非 UUIDv7 与非法字符串', () {
+      expect(
+        () => validateEventId('123e4567-e89b-42d3-a456-426614174000'),
+        throwsFormatException,
+      );
+      expect(() => validateEventId('not-a-uuid'), throwsFormatException);
+      expect(() => validateEventId(''), throwsFormatException);
+    });
+  });
+
+  group('LedgerEvent 创建', () {
+    final now = DateTime.utc(2026, 1, 2, 3, 4, 5, 600);
+
+    test('自动填充 event_id、HLC 与时间戳', () {
+      final event = LedgerEvent.create(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        seq: 1,
+        type: 'shift.opened',
+        payload: _validPayloads['shift.opened']!,
+        now: now,
+      );
+
+      expect(isValidEventId(event.eventId), isTrue);
+      expect(event.hlc.physical, now.millisecondsSinceEpoch);
+      expect(event.hlc.logical, 0);
+      expect(event.hlc.deviceId, 'device-a');
+      expect(event.occurredAt, now);
+      expect(event.receivedAt, now);
+      expect(event.schemaVersion, 1);
+    });
+
+    test('拒绝空 store_id、空 device_id 与非正 seq', () {
+      Map<String, Object?> payload() => _validPayloads['shift.opened']!;
+      expect(
+        () => LedgerEvent.create(
+          storeId: ' ',
+          deviceId: 'device-a',
+          seq: 1,
+          type: 'shift.opened',
+          payload: payload(),
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => LedgerEvent.create(
+          storeId: 'store-1',
+          deviceId: '',
+          seq: 1,
+          type: 'shift.opened',
+          payload: payload(),
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => LedgerEvent.create(
+          storeId: 'store-1',
+          deviceId: 'device-a',
+          seq: 0,
+          type: 'shift.opened',
+          payload: payload(),
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('拒绝非法事件 ID', () {
+      expect(
+        () => LedgerEvent.create(
+          storeId: 'store-1',
+          deviceId: 'device-a',
+          seq: 1,
+          type: 'shift.opened',
+          payload: _validPayloads['shift.opened']!,
+          eventId: 'not-a-uuid',
+        ),
+        throwsFormatException,
+      );
+    });
+  });
+
+  group('payload schema', () {
+    test('第一版全部事件类型均有 schema 与版本', () {
+      expect(
+        EventSchemaRegistry.schemas.keys.toSet(),
+        LedgerEventType.values.toSet(),
+      );
+      for (final type in LedgerEventType.values) {
+        expect(type.schemaVersion, greaterThanOrEqualTo(1));
+        expect(type.category, isNotEmpty);
+        expect(EventSchemaRegistry.schemaFor(type).fields, isNotEmpty);
+      }
+    });
+
+    test('每种事件的合法 payload 都能通过校验', () {
+      for (final type in LedgerEventType.values) {
+        final payload = _validPayloads[type.wireName];
+        expect(payload, isNotNull, reason: type.wireName);
+        expect(
+          () => EventSchemaRegistry.validatePayload(type, payload!),
+          returnsNormally,
+          reason: type.wireName,
+        );
+      }
+    });
+
+    test('缺少任一必填字段时抛出 FormatException', () {
+      for (final type in LedgerEventType.values) {
+        final schema = EventSchemaRegistry.schemaFor(type);
+        final requiredField = schema.fields.entries
+            .firstWhere((entry) => entry.value.required)
+            .key;
+        final payload = Map<String, Object?>.from(
+          _validPayloads[type.wireName]!,
+        )..remove(requiredField);
+
+        expect(
+          () => EventSchemaRegistry.validatePayload(type, payload),
+          throwsFormatException,
+          reason: '${type.wireName} 缺少 $requiredField',
+        );
+      }
+    });
+
+    test('字段类型不符时抛出 FormatException', () {
+      expect(
+        () => LedgerEvent.create(
+          storeId: 'store-1',
+          deviceId: 'device-a',
+          seq: 1,
+          type: 'sale.committed',
+          payload: <String, Object?>{
+            ..._validPayloads['sale.committed']!,
+            'total': '11.0',
+          },
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('stock.moved 的 direction 只允许 in/out/adjust', () {
+      expect(
+        () => LedgerEvent.create(
+          storeId: 'store-1',
+          deviceId: 'device-a',
+          seq: 1,
+          type: 'stock.moved',
+          payload: <String, Object?>{
+            ..._validPayloads['stock.moved']!,
+            'direction': 'sideways',
+          },
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('sale.committed 的 lines 元素缺少嵌套字段时抛出 FormatException', () {
+      final payload = <String, Object?>{
+        ..._validPayloads['sale.committed']!,
+        'lines': <Object?>[
+          <String, Object?>{
+            'product_id': 'p1',
+            'sku': 'SKU-1',
+            'name': '牛奶',
+            'qty': 1,
+            'unit_price': 5.0,
+          },
+        ],
+      };
+
+      expect(
+        () => EventSchemaRegistry.validatePayload(
+          LedgerEventType.saleCommitted,
+          payload,
+        ),
+        throwsFormatException,
+      );
+    });
+  });
+
+  group('LedgerEvent 序列化', () {
+    final now = DateTime.utc(2026, 1, 2, 3, 4, 5, 600);
+
+    test('全部事件类型 JSON 往返一致', () {
+      for (final type in LedgerEventType.values) {
+        final event = LedgerEvent.create(
+          storeId: 'store-1',
+          deviceId: 'device-a',
+          seq: 7,
+          type: type.wireName,
+          payload: _validPayloads[type.wireName]!,
+          now: now,
+        );
+
+        final decoded = LedgerEvent.fromJson(event.toJson());
+
+        expect(decoded.eventId, event.eventId, reason: type.wireName);
+        expect(decoded.storeId, event.storeId);
+        expect(decoded.deviceId, event.deviceId);
+        expect(decoded.seq, event.seq);
+        expect(decoded.type, event.type);
+        expect(decoded.schemaVersion, event.schemaVersion);
+        expect(decoded.hlc, event.hlc);
+        expect(decoded.occurredAt, event.occurredAt);
+        expect(decoded.receivedAt, event.receivedAt);
+        expect(decoded.payload, equals(event.payload), reason: type.wireName);
+        expect(decoded.toJson(), equals(event.toJson()));
+      }
+    });
+
+    test('未知 payload 字段保留以支持向后兼容演进', () {
+      final payload = <String, Object?>{
+        ..._validPayloads['shift.opened']!,
+        'future_field': <String, Object?>{'nested': true},
+      };
+      final event = LedgerEvent.create(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        seq: 1,
+        type: 'shift.opened',
+        payload: payload,
+        now: now,
+      );
+
+      final decoded = LedgerEvent.fromJson(event.toJson());
+
+      expect(
+        decoded.payload['future_field'],
+        equals(<String, Object?>{'nested': true}),
+      );
+    });
+
+    test('未来 schema_version 被拒绝', () {
+      final event = LedgerEvent.create(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        seq: 1,
+        type: 'shift.opened',
+        payload: _validPayloads['shift.opened']!,
+        now: now,
+      );
+      final json = event.toJson()..['schema_version'] = 2;
+
+      expect(
+        () => LedgerEvent.fromJson(json),
+        throwsA(isA<UnsupportedEventSchemaVersionException>()),
+      );
+      expect(
+        () => LedgerEvent.create(
+          storeId: 'store-1',
+          deviceId: 'device-a',
+          seq: 1,
+          type: 'shift.opened',
+          payload: _validPayloads['shift.opened']!,
+          schemaVersion: 2,
+        ),
+        throwsA(isA<UnsupportedEventSchemaVersionException>()),
+      );
+    });
+
+    test('未知事件类型被拒绝', () {
+      final event = LedgerEvent.create(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        seq: 1,
+        type: 'shift.opened',
+        payload: _validPayloads['shift.opened']!,
+        now: now,
+      );
+      final json = event.toJson()..['type'] = 'unknown.event';
+
+      expect(
+        () => LedgerEvent.fromJson(json),
+        throwsA(isA<UnknownEventTypeException>()),
+      );
+    });
+
+    test('缺少信封字段或字段类型错误时抛出 FormatException', () {
+      final event = LedgerEvent.create(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        seq: 1,
+        type: 'shift.opened',
+        payload: _validPayloads['shift.opened']!,
+        now: now,
+      );
+
+      for (final key in <String>[
+        'event_id',
+        'store_id',
+        'device_id',
+        'seq',
+        'type',
+        'schema_version',
+        'hlc',
+        'occurred_at',
+        'received_at',
+        'payload',
+      ]) {
+        final json = Map<String, Object?>.from(event.toJson())..remove(key);
+        expect(
+          () => LedgerEvent.fromJson(json),
+          throwsFormatException,
+          reason: '缺少 $key',
+        );
+      }
+
+      final badSeq = event.toJson()..['seq'] = '1';
+      expect(() => LedgerEvent.fromJson(badSeq), throwsFormatException);
+
+      final badPayload = event.toJson()..['payload'] = <Object?>[];
+      expect(() => LedgerEvent.fromJson(badPayload), throwsFormatException);
+    });
+
+    test('copyWithReceivedAt 只替换入库时间', () {
+      final event = LedgerEvent.create(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        seq: 1,
+        type: 'shift.opened',
+        payload: _validPayloads['shift.opened']!,
+        now: now,
+      );
+      final receivedAt = now.add(const Duration(minutes: 5));
+      final copy = event.copyWithReceivedAt(receivedAt);
+
+      expect(copy.receivedAt, receivedAt);
+      expect(copy.occurredAt, event.occurredAt);
+      expect(copy.eventId, event.eventId);
+      expect(copy.payload, equals(event.payload));
+    });
+  });
+
+  group('DeviceSeqAllocator', () {
+    test('next 严格单调递增', () {
+      final allocator = DeviceSeqAllocator();
+
+      expect(allocator.next(), 1);
+      expect(allocator.next(), 2);
+      expect(allocator.next(), 3);
+      expect(allocator.lastSeq, 3);
+    });
+
+    test('observe 只会推进水位', () {
+      final allocator = DeviceSeqAllocator(lastSeq: 2);
+
+      allocator.observe(10);
+      expect(allocator.lastSeq, 10);
+      allocator.observe(4);
+      expect(allocator.lastSeq, 10);
+      expect(allocator.next(), 11);
+    });
+
+    test('初始值与 observe 参数必须非负/正数', () {
+      expect(() => DeviceSeqAllocator(lastSeq: -1), throwsArgumentError);
+      expect(() => DeviceSeqAllocator().observe(0), throwsArgumentError);
+    });
+  });
+}
+
+const Map<String, Map<String, Object?>> _validPayloads =
+    <String, Map<String, Object?>>{
+      'sale.committed': <String, Object?>{
+        'sale_id': 'sale-1',
+        'lines': <Object?>[
+          <String, Object?>{
+            'product_id': 'product-1',
+            'sku': 'SKU-1',
+            'name': '牛奶',
+            'qty': 2,
+            'unit_price': 5.5,
+            'discount': 0,
+          },
+        ],
+        'payments': <Object?>[
+          <String, Object?>{'method': 'cash', 'amount': 11.0},
+        ],
+        'total': 11.0,
+        'operator_id': 'operator-1',
+        'shift_id': 'shift-1',
+      },
+      'sale.voided': <String, Object?>{
+        'sale_id': 'sale-1',
+        'reason': 'customer-request',
+        'operator_id': 'operator-1',
+      },
+      'return.committed': <String, Object?>{
+        'return_id': 'return-1',
+        'original_sale_id': 'sale-1',
+        'lines': <Object?>[
+          <String, Object?>{
+            'product_id': 'product-1',
+            'sku': 'SKU-1',
+            'name': '牛奶',
+            'qty': 1,
+            'unit_price': 5.5,
+            'discount': 0,
+          },
+        ],
+        'refund_method': 'cash',
+        'operator_id': 'operator-1',
+      },
+      'stock.moved': <String, Object?>{
+        'movement_id': 'movement-1',
+        'product_id': 'product-1',
+        'direction': 'in',
+        'qty': 24,
+        'reason': 'restock',
+        'reference': 'po-1',
+      },
+      'product.created': <String, Object?>{
+        'product_id': 'product-1',
+        'sku': 'SKU-1',
+        'name': '牛奶',
+        'category': '乳制品',
+        'unit': '盒',
+        'initial_price': 5.5,
+      },
+      'product.updated': <String, Object?>{
+        'product_id': 'product-1',
+        'changed_fields': <String>['name', 'category'],
+        'old_values': <String, Object?>{'name': '旧名称'},
+      },
+      'price.changed': <String, Object?>{
+        'product_id': 'product-1',
+        'old_price': 5.5,
+        'new_price': 6.0,
+        'effective_at': '2026-01-02T00:00:00Z',
+        'operator_id': 'operator-1',
+      },
+      'shift.opened': <String, Object?>{
+        'shift_id': 'shift-1',
+        'operator_id': 'operator-1',
+        'opening_cash': 200.0,
+      },
+      'shift.closed': <String, Object?>{
+        'shift_id': 'shift-1',
+        'closing_cash': 880.0,
+        'expected_cash': 890.0,
+        'variance': -10.0,
+      },
+      'store.settings_updated': <String, Object?>{
+        'key': 'store.name',
+        'value': '旺铺通测试店',
+        'operator_id': 'operator-1',
+      },
+    };

@@ -1,0 +1,668 @@
+import 'dart:convert';
+
+import 'package:ledger_core/ledger_core.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+import 'event_store.dart';
+
+/// SQLite 投影物化存储。
+///
+/// 投影表全部是可丢弃、可重建的派生数据：事件账本永远是权威数据源。
+/// [rebuild] 从零重放全部事件；[restore] 优先从投影快照恢复并按版本向量
+/// 回放快照未覆盖的事件；[refresh] 在已构建的投影上增量回放新事件。
+class SqliteProjectionStore {
+  SqliteProjectionStore(this.eventStore) {
+    _ensureSchema();
+    _initialStock = _readInitialStock();
+  }
+
+  /// 投影在快照表中的名称。
+  static const String projectionName = 'ledger';
+
+  static const String _initialStockKey = 'projection.ledger.initial_stock';
+  static const String _appliedCountKey =
+      'projection.ledger.applied_event_count';
+  static const String _watermarkKey = 'projection.ledger.watermark';
+
+  final SqliteEventStore eventStore;
+
+  Database get database => eventStore.database;
+
+  Database get _db => eventStore.database;
+
+  LedgerProjection? _projection;
+  Map<String, num> _initialStock = <String, num>{};
+
+  /// 当前已构建的投影；未构建时抛出 [StateError]。
+  LedgerProjection get projection {
+    final current = _projection;
+    if (current == null) {
+      throw StateError(
+        'projection not built; call rebuild(), restore() or refresh() first',
+      );
+    }
+    return current;
+  }
+
+  bool get isBuilt => _projection != null;
+
+  /// 从事件账本全量重建投影，并写入投影表与快照。
+  LedgerProjection rebuild({Map<String, num>? initialStock}) {
+    if (initialStock != null) {
+      _initialStock = Map<String, num>.from(initialStock);
+      _writeMeta(
+        _initialStockKey,
+        jsonEncode(<String, Object?>{
+          for (final entry in _initialStock.entries) entry.key: entry.value,
+        }),
+      );
+    }
+    final projection = LedgerProjection(initialStock: _initialStock);
+    projection.applyAll(_readAllEvents());
+    _projection = projection;
+    _materialize();
+    _saveSnapshot(projection);
+    return projection;
+  }
+
+  /// 优先从最新投影快照恢复，并回放快照水位之后的事件。
+  ///
+  /// 没有快照时退化为 [rebuild]。
+  LedgerProjection restore() {
+    final record = eventStore.latestSnapshot(projectionName);
+    if (record == null) {
+      return rebuild();
+    }
+    final snapshot = LedgerProjectionSnapshot.fromJson(<String, Object?>{
+      'schema_version': record.schemaVersion,
+      'watermark': record.watermark.toJson(),
+      'vector': <String, Object?>{
+        for (final entry in record.vector.entries) entry.key: entry.value,
+      },
+      'applied_event_count': _readAppliedCount(),
+      'state': record.state,
+    });
+    if (snapshot.contentHash != record.contentHash) {
+      // 快照校验失败时退回全量事件回放，事件账本永远是权威。
+      return rebuild();
+    }
+    final projection = LedgerProjection.fromSnapshot(snapshot);
+    final tail = _readAllEventsAfterVector(record.vector);
+    if (tail.isNotEmpty) {
+      projection.catchUp(tail);
+    }
+    _projection = projection;
+    _materialize();
+    if (tail.isNotEmpty) {
+      _saveSnapshot(projection);
+    }
+    return projection;
+  }
+
+  /// 在已构建的投影上增量回放账本中的新事件。
+  LedgerProjection refresh() {
+    final current = _projection;
+    if (current == null) {
+      return restore();
+    }
+    final tail = _readAllEventsAfterVector(current.versionVector);
+    if (tail.isNotEmpty) {
+      current.catchUp(tail);
+      _materialize();
+      _saveSnapshot(current);
+    }
+    return current;
+  }
+
+  List<LedgerEvent> _readAllEvents({Hlc? after}) {
+    final events = <LedgerEvent>[];
+    var cursor = after;
+    const pageSize = 1000;
+    while (true) {
+      final page = eventStore.eventsByHlc(after: cursor, limit: pageSize);
+      events.addAll(page);
+      if (page.length < pageSize) {
+        break;
+      }
+      cursor = page.last.hlc;
+    }
+    return events;
+  }
+
+  /// 按版本向量分页读取快照未覆盖的事件。
+  ///
+  /// 每页把各设备的最大 seq 合并进游标，直到某页不足 pageSize 为止。
+  List<LedgerEvent> _readAllEventsAfterVector(VersionVector vector) {
+    final events = <LedgerEvent>[];
+    final cursor = <String, int>{...vector};
+    const pageSize = 1000;
+    while (true) {
+      final page = eventStore.eventsAfter(cursor, limit: pageSize);
+      events.addAll(page);
+      if (page.length < pageSize) {
+        break;
+      }
+      for (final event in page) {
+        final currentSeq = cursor[event.deviceId] ?? 0;
+        if (event.seq > currentSeq) {
+          cursor[event.deviceId] = event.seq;
+        }
+      }
+    }
+    return events;
+  }
+
+  void _saveSnapshot(LedgerProjection projection) {
+    final snapshot = projection.snapshot();
+    final watermark = snapshot.watermark;
+    if (watermark == null) {
+      return;
+    }
+    final snapshotId =
+        'ledger-${watermark.physical}-${watermark.logical}-${watermark.deviceId}';
+    eventStore.saveSnapshot(
+      snapshotId: snapshotId,
+      projection: projectionName,
+      watermark: watermark,
+      vector: snapshot.vector,
+      schemaVersion: snapshot.schemaVersion,
+      contentHash: snapshot.contentHash,
+      state: snapshot.state,
+    );
+  }
+
+  void _materialize() {
+    final projection = this.projection;
+    _db.execute('BEGIN IMMEDIATE');
+    try {
+      for (final table in _projectionTables) {
+        _db.execute('DELETE FROM $table');
+      }
+      for (final record in projection.products.products.values) {
+        _insertProduct(record);
+      }
+      for (final record in projection.products.allPriceChanges) {
+        _insertPriceChange(record);
+      }
+      for (final record in projection.products.allProductUpdates) {
+        _insertProductUpdate(record);
+      }
+      for (final record in projection.inventory.allMovements) {
+        _insertStockMovement(record);
+      }
+      for (final record in projection.sales.sales.values) {
+        _insertSale(record);
+      }
+      for (final record in projection.sales.returns.values) {
+        _insertReturn(record);
+      }
+      for (final record in projection.shifts.shifts.values) {
+        _insertShift(record);
+      }
+      _writeMeta(_appliedCountKey, '${projection.appliedEventCount}');
+      final watermark = projection.watermark;
+      if (watermark != null) {
+        _writeMeta(_watermarkKey, jsonEncode(watermark.toJson()));
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  void _insertProduct(ProductRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_products (
+  product_id, sku, name, category, unit, current_price, active,
+  created_event_id, created_at_ms,
+  last_hlc_physical, last_hlc_logical, last_hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.productId,
+        record.sku,
+        record.name,
+        record.category,
+        record.unit,
+        record.currentPrice,
+        record.active ? 1 : 0,
+        record.createdEventId,
+        record.createdAt.millisecondsSinceEpoch,
+        record.lastHlc?.physical,
+        record.lastHlc?.logical,
+        record.lastHlc?.deviceId,
+      ],
+    );
+  }
+
+  void _insertPriceChange(PriceChangeRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_price_history (
+  event_id, product_id, old_price, new_price, effective_at, operator_id,
+  occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.eventId,
+        record.productId,
+        record.oldPrice,
+        record.newPrice,
+        record.effectiveAt,
+        record.operatorId,
+        record.occurredAt.millisecondsSinceEpoch,
+        record.hlc.physical,
+        record.hlc.logical,
+        record.hlc.deviceId,
+      ],
+    );
+  }
+
+  void _insertProductUpdate(ProductUpdateRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_product_updates (
+  event_id, product_id, changed_fields_json, old_values_json,
+  new_values_json, occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.eventId,
+        record.productId,
+        jsonEncode(record.changedFields),
+        jsonEncode(record.oldValues),
+        jsonEncode(record.newValues),
+        record.occurredAt.millisecondsSinceEpoch,
+        record.hlc.physical,
+        record.hlc.logical,
+        record.hlc.deviceId,
+      ],
+    );
+  }
+
+  void _insertStockMovement(StockMovementRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_stock_movements (
+  event_id, movement_id, product_id, direction, qty, delta, reason, reference,
+  occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.eventId,
+        record.movementId,
+        record.productId,
+        record.direction,
+        record.qty,
+        record.delta,
+        record.reason,
+        record.reference,
+        record.occurredAt.millisecondsSinceEpoch,
+        record.hlc.physical,
+        record.hlc.logical,
+        record.hlc.deviceId,
+      ],
+    );
+  }
+
+  void _insertSale(SaleRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_sales (
+  event_id, sale_id, shift_id, operator_id, total, payments_json, lines_json,
+  voided, void_reason, void_operator_id, void_event_id, voided_at_ms,
+  occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.eventId,
+        record.saleId,
+        record.shiftId,
+        record.operatorId,
+        record.total,
+        jsonEncode(<Object?>[
+          for (final payment in record.payments) payment.toJson(),
+        ]),
+        jsonEncode(<Object?>[for (final line in record.lines) line.toJson()]),
+        record.voided ? 1 : 0,
+        record.voidReason,
+        record.voidOperatorId,
+        record.voidEventId,
+        record.voidedAt?.millisecondsSinceEpoch,
+        record.occurredAt.millisecondsSinceEpoch,
+        record.hlc.physical,
+        record.hlc.logical,
+        record.hlc.deviceId,
+      ],
+    );
+  }
+
+  void _insertReturn(ReturnRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_returns (
+  event_id, return_id, original_sale_id, refund_method, operator_id, total,
+  lines_json, occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.eventId,
+        record.returnId,
+        record.originalSaleId,
+        record.refundMethod,
+        record.operatorId,
+        record.total,
+        jsonEncode(<Object?>[for (final line in record.lines) line.toJson()]),
+        record.occurredAt.millisecondsSinceEpoch,
+        record.hlc.physical,
+        record.hlc.logical,
+        record.hlc.deviceId,
+      ],
+    );
+  }
+
+  void _insertShift(ShiftRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_shifts (
+  shift_id, operator_id, opening_cash, opened_at_ms, opened_event_id,
+  closed, closed_at_ms, closing_cash, reported_expected_cash,
+  reported_variance, closed_event_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.shiftId,
+        record.operatorId,
+        record.openingCash,
+        record.openedAt.millisecondsSinceEpoch,
+        record.openedEventId,
+        record.closed ? 1 : 0,
+        record.closedAt?.millisecondsSinceEpoch,
+        record.closingCash,
+        record.reportedExpectedCash,
+        record.reportedVariance,
+        record.closedEventId,
+      ],
+    );
+  }
+
+  /// 查询单个商品当前投影库存。
+  ///
+  /// 库存永远由投影流水求和得到：初始库存 + Σ(入库 − 出库 + 盘点差额)。
+  num stockFor(String productId) {
+    final rows = _db.select(
+      '''
+SELECT COALESCE(SUM(delta), 0) AS total
+FROM projection_stock_movements WHERE product_id = ?
+''',
+      <Object?>[productId],
+    );
+    final delta = rows.first['total'] as num;
+    return (_initialStock[productId] ?? 0) + delta;
+  }
+
+  /// 全部商品的当前投影库存。
+  Map<String, num> stockLevels() {
+    final levels = Map<String, num>.from(_initialStock);
+    final rows = _db.select('''
+SELECT product_id, COALESCE(SUM(delta), 0) AS total
+FROM projection_stock_movements GROUP BY product_id
+''');
+    for (final row in rows) {
+      final productId = row['product_id'] as String;
+      levels[productId] = (levels[productId] ?? 0) + (row['total'] as num);
+    }
+    return levels;
+  }
+
+  /// 商品投影行；不存在返回 null。
+  Map<String, Object?>? productRow(String productId) {
+    final rows = _db.select(
+      'SELECT * FROM projection_products WHERE product_id = ?',
+      <Object?>[productId],
+    );
+    return rows.isEmpty ? null : Map<String, Object?>.from(rows.first);
+  }
+
+  /// 价格历史，按 HLC 升序。
+  List<Map<String, Object?>> priceHistory(String productId) {
+    final rows = _db.select(
+      '''
+SELECT * FROM projection_price_history WHERE product_id = ?
+ORDER BY hlc_physical ASC, hlc_logical ASC, hlc_device_id ASC
+''',
+      <Object?>[productId],
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 库存流水，按 HLC 升序。
+  List<Map<String, Object?>> stockMovements(String productId) {
+    final rows = _db.select(
+      '''
+SELECT * FROM projection_stock_movements WHERE product_id = ?
+ORDER BY hlc_physical ASC, hlc_logical ASC, hlc_device_id ASC
+''',
+      <Object?>[productId],
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 投影后的收银单行，按 HLC 升序。
+  List<Map<String, Object?>> salesRows() {
+    final rows = _db.select('''
+SELECT * FROM projection_sales
+ORDER BY hlc_physical ASC, hlc_logical ASC, hlc_device_id ASC
+''');
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 投影后的班次行。
+  List<Map<String, Object?>> shiftRows() {
+    final rows = _db.select(
+      'SELECT * FROM projection_shifts ORDER BY opened_at_ms ASC',
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  int _readAppliedCount() {
+    final rows = _db.select(
+      'SELECT value FROM projection_meta WHERE key = ?',
+      <Object?>[_appliedCountKey],
+    );
+    if (rows.isEmpty) {
+      return 0;
+    }
+    return int.tryParse(rows.first['value'] as String) ?? 0;
+  }
+
+  /// 已应用事件的最大 HLC 水位；投影未建立时返回 null。
+  Hlc? get watermark {
+    final rows = _db.select(
+      'SELECT value FROM projection_meta WHERE key = ?',
+      <Object?>[_watermarkKey],
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    final decoded = jsonDecode(rows.first['value'] as String);
+    if (decoded is! Map) {
+      return null;
+    }
+    return Hlc.fromJson(Map<String, Object?>.from(decoded));
+  }
+
+  Map<String, num> _readInitialStock() {
+    final rows = _db.select(
+      'SELECT value FROM projection_meta WHERE key = ?',
+      <Object?>[_initialStockKey],
+    );
+    if (rows.isEmpty) {
+      return <String, num>{};
+    }
+    final decoded = jsonDecode(rows.first['value'] as String);
+    if (decoded is! Map) {
+      return <String, num>{};
+    }
+    return <String, num>{
+      for (final entry in decoded.entries)
+        if (entry.value is num) entry.key.toString(): entry.value as num,
+    };
+  }
+
+  void _writeMeta(String key, String value) {
+    _db.execute(
+      '''
+INSERT INTO projection_meta (key, value) VALUES (?, ?)
+ON CONFLICT (key) DO UPDATE SET value = excluded.value
+''',
+      <Object?>[key, value],
+    );
+  }
+
+  void _ensureSchema() {
+    for (final statement in _schemaStatements) {
+      _db.execute(statement);
+    }
+  }
+
+  static const List<String> _projectionTables = <String>[
+    'projection_products',
+    'projection_price_history',
+    'projection_product_updates',
+    'projection_stock_movements',
+    'projection_sales',
+    'projection_returns',
+    'projection_shifts',
+  ];
+
+  static const List<String> _schemaStatements = <String>[
+    '''
+CREATE TABLE IF NOT EXISTS projection_meta (
+  key TEXT NOT NULL PRIMARY KEY,
+  value TEXT NOT NULL
+) WITHOUT ROWID
+''',
+    '''
+CREATE TABLE IF NOT EXISTS projection_products (
+  product_id TEXT NOT NULL PRIMARY KEY,
+  sku TEXT NOT NULL,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  current_price REAL NOT NULL,
+  active INTEGER NOT NULL,
+  created_event_id TEXT NOT NULL,
+  created_at_ms INTEGER NOT NULL,
+  last_hlc_physical INTEGER,
+  last_hlc_logical INTEGER,
+  last_hlc_device_id TEXT
+) WITHOUT ROWID
+''',
+    '''
+CREATE TABLE IF NOT EXISTS projection_price_history (
+  event_id TEXT NOT NULL PRIMARY KEY,
+  product_id TEXT NOT NULL,
+  old_price REAL NOT NULL,
+  new_price REAL NOT NULL,
+  effective_at TEXT NOT NULL,
+  operator_id TEXT NOT NULL,
+  occurred_at_ms INTEGER NOT NULL,
+  hlc_physical INTEGER NOT NULL,
+  hlc_logical INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL
+) WITHOUT ROWID
+''',
+    'CREATE INDEX IF NOT EXISTS idx_projection_price_history_product ON projection_price_history (product_id, hlc_physical, hlc_logical, hlc_device_id)',
+    '''
+CREATE TABLE IF NOT EXISTS projection_product_updates (
+  event_id TEXT NOT NULL PRIMARY KEY,
+  product_id TEXT NOT NULL,
+  changed_fields_json TEXT NOT NULL,
+  old_values_json TEXT NOT NULL,
+  new_values_json TEXT NOT NULL,
+  occurred_at_ms INTEGER NOT NULL,
+  hlc_physical INTEGER NOT NULL,
+  hlc_logical INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL
+) WITHOUT ROWID
+''',
+    '''
+CREATE TABLE IF NOT EXISTS projection_stock_movements (
+  event_id TEXT NOT NULL PRIMARY KEY,
+  movement_id TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  direction TEXT NOT NULL,
+  qty REAL NOT NULL,
+  delta REAL NOT NULL,
+  reason TEXT NOT NULL,
+  reference TEXT NOT NULL,
+  occurred_at_ms INTEGER NOT NULL,
+  hlc_physical INTEGER NOT NULL,
+  hlc_logical INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL
+) WITHOUT ROWID
+''',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_movements_product ON projection_stock_movements (product_id, hlc_physical, hlc_logical, hlc_device_id)',
+    '''
+CREATE TABLE IF NOT EXISTS projection_sales (
+  event_id TEXT NOT NULL PRIMARY KEY,
+  sale_id TEXT NOT NULL,
+  shift_id TEXT NOT NULL,
+  operator_id TEXT NOT NULL,
+  total REAL NOT NULL,
+  payments_json TEXT NOT NULL,
+  lines_json TEXT NOT NULL,
+  voided INTEGER NOT NULL,
+  void_reason TEXT,
+  void_operator_id TEXT,
+  void_event_id TEXT,
+  voided_at_ms INTEGER,
+  occurred_at_ms INTEGER NOT NULL,
+  hlc_physical INTEGER NOT NULL,
+  hlc_logical INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL
+) WITHOUT ROWID
+''',
+    '''
+CREATE TABLE IF NOT EXISTS projection_returns (
+  event_id TEXT NOT NULL PRIMARY KEY,
+  return_id TEXT NOT NULL,
+  original_sale_id TEXT NOT NULL,
+  refund_method TEXT NOT NULL,
+  operator_id TEXT NOT NULL,
+  total REAL NOT NULL,
+  lines_json TEXT NOT NULL,
+  occurred_at_ms INTEGER NOT NULL,
+  hlc_physical INTEGER NOT NULL,
+  hlc_logical INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL
+) WITHOUT ROWID
+''',
+    '''
+CREATE TABLE IF NOT EXISTS projection_shifts (
+  shift_id TEXT NOT NULL PRIMARY KEY,
+  operator_id TEXT NOT NULL,
+  opening_cash REAL NOT NULL,
+  opened_at_ms INTEGER NOT NULL,
+  opened_event_id TEXT NOT NULL,
+  closed INTEGER NOT NULL,
+  closed_at_ms INTEGER,
+  closing_cash REAL,
+  reported_expected_cash REAL,
+  reported_variance REAL,
+  closed_event_id TEXT
+) WITHOUT ROWID
+''',
+  ];
+}

@@ -6,10 +6,12 @@ class SyncHello {
     required this.storeId,
     required this.deviceId,
     required this.vector,
+    this.hlcWatermark,
   });
 
   factory SyncHello.fromJson(Map<String, Object?> json) {
     final rawVector = json['vector']! as Map<String, Object?>;
+    final rawWatermark = json['hlc_watermark'];
     return SyncHello(
       storeId: json['store_id'] as String,
       deviceId: json['device_id'] as String,
@@ -17,18 +19,23 @@ class SyncHello {
         for (final entry in rawVector.entries)
           entry.key: (entry.value as num).toInt(),
       },
+      hlcWatermark: rawWatermark is Map
+          ? Hlc.fromJson(Map<String, Object?>.from(rawWatermark))
+          : null,
     );
   }
 
   final String storeId;
   final String deviceId;
   final VersionVector vector;
+  final Hlc? hlcWatermark;
 
   Map<String, Object?> toJson(String type) => <String, Object?>{
     'type': type,
     'store_id': storeId,
     'device_id': deviceId,
     'vector': vector,
+    if (hlcWatermark != null) 'hlc_watermark': hlcWatermark!.toJson(),
   };
 }
 
@@ -56,7 +63,7 @@ class SyncResult {
 }
 
 Map<String, Object?> encodeEventsMessage(
-  List<StoredEvent> events, {
+  List<LedgerEvent> events, {
   String type = 'events',
 }) {
   return <String, Object?>{
@@ -65,20 +72,57 @@ Map<String, Object?> encodeEventsMessage(
   };
 }
 
-List<StoredEvent> decodeEventsMessage(Map<String, Object?> message) {
-  final rawEvents = message['events']! as List<Object?>;
-  return rawEvents
-      .map((raw) => StoredEvent.fromJson(raw! as Map<String, Object?>))
-      .toList(growable: false);
+Map<String, Object?> encodeEventJsonMessage(
+  List<Map<String, Object?>> events, {
+  String type = 'events',
+}) {
+  return <String, Object?>{'type': type, 'events': events};
+}
+
+/// 按线路原始 JSON 解码事件列表，不做 schema 校验。
+List<Map<String, Object?>> decodeEventJsonList(Map<String, Object?> message) {
+  final rawEvents = message['events'];
+  if (rawEvents is! List) {
+    throw const FormatException('events message must contain a list');
+  }
+  return <Map<String, Object?>>[
+    for (final raw in rawEvents)
+      if (raw is Map)
+        Map<String, Object?>.from(raw)
+      else
+        throw const FormatException('event entry must be a map'),
+  ];
+}
+
+List<LedgerEvent> decodeEventsMessage(Map<String, Object?> message) {
+  return decodeEventJsonList(
+    message,
+  ).map(LedgerEvent.fromJson).toList(growable: false);
 }
 
 /// Returns why [event] must be rejected from a store whose id is [storeId],
 /// or null when the event may be accepted.
-String? eventRejectionCode(StoredEvent event, {required String storeId}) {
+String? eventRejectionCode(LedgerEvent event, {required String storeId}) {
   if (event.storeId != storeId) {
     return 'foreign_store';
   }
-  if (event.schemaVersion > supportedEventSchemaVersion) {
+  if (!EventSchemaRegistry.isSupportedSchemaVersion(event.schemaVersion)) {
+    return 'unsupported_schema_version';
+  }
+  return null;
+}
+
+/// [eventRejectionCode] 的线路 JSON 版本，可在完整解析领域对象之前调用。
+String? eventRejectionCodeForJson(
+  Map<String, Object?> json, {
+  required String storeId,
+}) {
+  if (json['store_id'] != storeId) {
+    return 'foreign_store';
+  }
+  final schemaVersion = json['schema_version'];
+  if (schemaVersion is! int ||
+      !EventSchemaRegistry.isSupportedSchemaVersion(schemaVersion)) {
     return 'unsupported_schema_version';
   }
   return null;

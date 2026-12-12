@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:ledger_core/ledger_core.dart';
+
 import '../event_store.dart';
 import 'sync_protocol.dart';
 
@@ -40,6 +42,7 @@ class SpikeSyncClient {
             storeId: _store.meta('store_id') ?? 'spike-store',
             deviceId: _store.meta('device_id') ?? 'client',
             vector: _store.currentVector(),
+            hlcWatermark: _store.currentHlcWatermark(),
           ).toJson('hello'),
         ),
       );
@@ -69,15 +72,27 @@ class SpikeSyncClient {
         final message = await channel.next(timeout: timeout);
         switch (message['type']) {
           case 'events':
-            final events = decodeEventsMessage(message);
-            for (final event in events) {
-              final code = eventRejectionCode(event, storeId: localStoreId);
+            final rawEvents = decodeEventJsonList(message);
+            for (final raw in rawEvents) {
+              final code = eventRejectionCodeForJson(
+                raw,
+                storeId: localStoreId,
+              );
               if (code != null) {
                 throw SyncException(
-                  'rejected remote event ${event.eventId}: $code '
-                  '(store ${event.storeId}, schema ${event.schemaVersion})',
+                  'rejected remote event ${raw['event_id']}: $code '
+                  '(store ${raw['store_id']}, '
+                  'schema ${raw['schema_version']})',
                 );
               }
+            }
+            final List<LedgerEvent> events;
+            try {
+              events = rawEvents
+                  .map(LedgerEvent.fromJson)
+                  .toList(growable: false);
+            } on FormatException catch (error) {
+              throw SyncException('malformed remote event: $error');
             }
             received += _store.appendBatch(events, assignLocalReceivedAt: true);
           case 'events_done':

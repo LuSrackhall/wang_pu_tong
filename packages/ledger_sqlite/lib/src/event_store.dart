@@ -5,7 +5,7 @@ import 'package:sqlite3/sqlite3.dart';
 import 'event.dart';
 import 'migrations.dart';
 
-/// Result of a single append, including the time spent inside SQLite.
+/// 单次 append 的结果，包含是否实际写入以及 SQLite 内耗时。
 class AppendOutcome {
   const AppendOutcome({required this.inserted, required this.elapsedMicros});
 
@@ -13,11 +13,59 @@ class AppendOutcome {
   final int elapsedMicros;
 }
 
-/// Append-only event store backed by SQLite.
+/// 一条导入批次记录，用于导入报告与人工核对。
+class ImportBatchRecord {
+  const ImportBatchRecord({
+    required this.batchId,
+    required this.source,
+    required this.importedAt,
+    required this.eventCount,
+    required this.duplicateCount,
+    required this.contentHash,
+  });
+
+  final String batchId;
+  final String source;
+  final DateTime importedAt;
+  final int eventCount;
+  final int duplicateCount;
+  final String? contentHash;
+}
+
+/// 一条投影快照记录。
 ///
-/// Events are never updated or deleted. Duplicate `event_id` values are
-/// ignored, which makes import and sync idempotent; `(device_id, seq)` is
-/// unique to detect duplicated or missing sequence numbers.
+/// 快照仅用于加速恢复，事件账本始终是权威数据源。
+class SnapshotRecord {
+  const SnapshotRecord({
+    required this.snapshotId,
+    required this.projection,
+    required this.watermark,
+    required this.vector,
+    required this.schemaVersion,
+    required this.contentHash,
+    required this.state,
+    required this.createdAt,
+  });
+
+  final String snapshotId;
+  final String projection;
+
+  /// 生成快照时已见的最大 HLC。
+  final Hlc watermark;
+
+  /// 生成快照时的版本向量。
+  final VersionVector vector;
+
+  final int schemaVersion;
+  final String contentHash;
+  final Map<String, Object?> state;
+  final DateTime createdAt;
+}
+
+/// 基于 SQLite 的 append-only 事件存储。
+///
+/// 事件只增不删不改。重复 `event_id` 写入会被幂等忽略，使导入与同步可以
+/// 安全重试；`(device_id, seq)` 唯一约束用于发现重复或缺失的序列号。
 class SqliteEventStore {
   SqliteEventStore(this._db) {
     migrateLedgerDatabase(_db);
@@ -27,9 +75,45 @@ class SqliteEventStore {
 
   Database get database => _db;
 
-  /// Inserts [event] if its id is unknown. Returns whether a row was written.
-  AppendOutcome append(StoredEvent event) {
+  /// 写入单个事件；若 `event_id` 已存在则忽略并返回 `inserted=false`。
+  AppendOutcome append(DomainEvent event) {
     final stopwatch = Stopwatch()..start();
+    final inserted = _insert(event);
+    stopwatch.stop();
+    return AppendOutcome(
+      inserted: inserted,
+      elapsedMicros: stopwatch.elapsedMicroseconds,
+    );
+  }
+
+  /// 在单个事务内批量写入事件，返回实际插入的行数。
+  ///
+  /// 当 [assignLocalReceivedAt] 为 true 时，整批事件统一使用本次入库时间作为
+  /// `received_at`，这是同步/导入接收方必须保留的本地观测时间。
+  int appendBatch(
+    Iterable<DomainEvent> events, {
+    bool assignLocalReceivedAt = false,
+  }) {
+    final batchReceivedAt = assignLocalReceivedAt
+        ? DateTime.now().toUtc()
+        : null;
+    var inserted = 0;
+    _db.execute('BEGIN IMMEDIATE');
+    try {
+      for (final event in events) {
+        if (_insert(event, receivedAt: batchReceivedAt)) {
+          inserted++;
+        }
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+    return inserted;
+  }
+
+  bool _insert(DomainEvent event, {DateTime? receivedAt}) {
     _db.execute(
       '''
 INSERT INTO events (
@@ -48,49 +132,14 @@ ON CONFLICT (event_id) DO NOTHING
         event.hlc.physical,
         event.hlc.logical,
         event.occurredAt.millisecondsSinceEpoch,
-        event.receivedAt.millisecondsSinceEpoch,
+        (receivedAt ?? event.receivedAt).millisecondsSinceEpoch,
         jsonEncode(event.payload),
       ],
     );
-    stopwatch.stop();
-    return AppendOutcome(
-      inserted: _db.updatedRows > 0,
-      elapsedMicros: stopwatch.elapsedMicroseconds,
-    );
+    return _db.updatedRows > 0;
   }
 
-  /// Appends a batch in one transaction and returns the inserted row count.
-  ///
-  /// When [assignLocalReceivedAt] is true, every event's `receivedAt` is
-  /// replaced with the local ingestion time of this batch (one timestamp for
-  /// the whole batch), which is what sync/import receivers must persist.
-  int appendBatch(
-    Iterable<StoredEvent> events, {
-    bool assignLocalReceivedAt = false,
-  }) {
-    final batchReceivedAt = assignLocalReceivedAt
-        ? DateTime.now().toUtc()
-        : null;
-    var inserted = 0;
-    _db.execute('BEGIN IMMEDIATE');
-    try {
-      for (final original in events) {
-        final event = batchReceivedAt == null
-            ? original
-            : original.copyWithReceivedAt(batchReceivedAt);
-        if (append(event).inserted) {
-          inserted++;
-        }
-      }
-      _db.execute('COMMIT');
-    } catch (_) {
-      _db.execute('ROLLBACK');
-      rethrow;
-    }
-    return inserted;
-  }
-
-  /// Allocates the next per-device sequence number.
+  /// 分配指定设备的下一序号（已存储的最大 seq + 1）。
   int nextSeq(String deviceId) {
     final rows = _db.select(
       'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM events WHERE device_id = ?',
@@ -99,67 +148,66 @@ ON CONFLICT (event_id) DO NOTHING
     return (rows.first['max_seq'] as int) + 1;
   }
 
-  /// Creates and appends an event using the next local sequence number.
+  /// 使用下一本地序号创建并追加一个事件。
   ///
-  /// [now] is only meant for deterministic tests; production callers omit it.
-  StoredEvent appendNew({
+  /// [now] 仅用于确定性测试；生产调用应省略。
+  LedgerEvent appendNew({
     required String storeId,
     required String deviceId,
     required String type,
     required Map<String, Object?> payload,
-    int schemaVersion = 1,
+    int? schemaVersion,
     DateTime? now,
   }) {
     final base = now ?? DateTime.now();
     final previous = _latestHlc(deviceId);
-    final event = StoredEvent.create(
+    final event = LedgerEvent.create(
       storeId: storeId,
       deviceId: deviceId,
       seq: nextSeq(deviceId),
       type: type,
+      payload: payload,
       schemaVersion: schemaVersion,
       hlc: Hlc.now(deviceId: deviceId, previous: previous, now: base),
       now: base,
-      payload: payload,
     );
     append(event);
     return event;
   }
 
-  /// Creates and appends [count] locally originated events with consecutive
-  /// sequence numbers and strictly increasing HLC values.
+  /// 创建并追加 [count] 条本地事件，序号连续、HLC 严格递增。
   int appendNewBatch({
     required String storeId,
     required String deviceId,
     required int count,
     required String type,
     required Map<String, Object?> Function(int index) payloadBuilder,
-    int schemaVersion = 1,
+    int? schemaVersion,
   }) {
     final base = DateTime.now();
     final startSeq = nextSeq(deviceId);
     var previous = _latestHlc(deviceId);
-    final events = <StoredEvent>[];
+    final events = <LedgerEvent>[];
     for (var index = 0; index < count; index++) {
       final hlc = Hlc.now(deviceId: deviceId, previous: previous, now: base);
       previous = hlc;
       events.add(
-        StoredEvent.create(
+        LedgerEvent.create(
           storeId: storeId,
           deviceId: deviceId,
           seq: startSeq + index,
           type: type,
+          payload: payloadBuilder(index),
           schemaVersion: schemaVersion,
           hlc: hlc,
           now: base,
-          payload: payloadBuilder(index),
         ),
       );
     }
     return appendBatch(events);
   }
 
-  /// Highest HLC currently stored for [deviceId], if any.
+  /// 指定设备已存储的最大 HLC，若该设备尚无事件则返回 null。
   Hlc? _latestHlc(String deviceId) {
     final rows = _db.select(
       '''
@@ -181,6 +229,7 @@ LIMIT 1
     );
   }
 
+  /// 当前版本向量：每台设备已存储的最大 seq。
   VersionVector currentVector() {
     final rows = _db.select(
       'SELECT device_id, MAX(seq) AS max_seq FROM events GROUP BY device_id',
@@ -190,11 +239,45 @@ LIMIT 1
     };
   }
 
-  /// Events not covered by [vector], ordered by device and sequence.
+  /// 全库已见的 HLC 水位，用于同步握手。
+  Hlc? currentHlcWatermark() {
+    final rows = _db.select('''
+SELECT hlc_physical, hlc_logical, device_id FROM events
+ORDER BY hlc_physical DESC, hlc_logical DESC, device_id DESC
+LIMIT 1
+''');
+    if (rows.isEmpty) {
+      return null;
+    }
+    final row = rows.first;
+    return Hlc(
+      physical: row['hlc_physical'] as int,
+      logical: row['hlc_logical'] as int,
+      deviceId: row['device_id'] as String,
+    );
+  }
+
+  /// 返回版本向量未覆盖的事件，按设备与 seq 升序排列。
   ///
-  /// Devices absent from the vector are considered fully unseen, so all of
-  /// their events are returned.
-  List<StoredEvent> eventsAfter(VersionVector vector, {int limit = 500}) {
+  /// 未出现在向量中的设备视为完全未见，会返回其全部事件。
+  List<LedgerEvent> eventsAfter(VersionVector vector, {int limit = 500}) {
+    final rows = _selectEventRows(vector, limit);
+    return rows.map(_eventFromRow).toList(growable: false);
+  }
+
+  /// [eventsAfter] 的原始 JSON 版本，供同步服务转发。
+  ///
+  /// 与 [eventsAfter] 不同，本方法不解析领域对象，因此也能转发当前构建
+  /// 尚不支持的事件版本（接收方会按协议拒绝）。
+  List<Map<String, Object?>> eventsAfterJson(
+    VersionVector vector, {
+    int limit = 500,
+  }) {
+    final rows = _selectEventRows(vector, limit);
+    return rows.map(_eventToJson).toList(growable: false);
+  }
+
+  ResultSet _selectEventRows(VersionVector vector, int limit) {
     final clauses = <String>[];
     final parameters = <Object?>[];
     if (vector.isNotEmpty) {
@@ -210,9 +293,53 @@ LIMIT 1
     }
     final where = clauses.isEmpty ? '' : 'WHERE ${clauses.join(' OR ')}';
     parameters.add(limit);
-    final rows = _db.select(
+    return _db.select(
       'SELECT * FROM events $where ORDER BY device_id ASC, seq ASC LIMIT ?',
       parameters,
+    );
+  }
+
+  /// 按 HLC 升序返回 [after] 之后的事件；[after] 为空时从头返回。
+  List<LedgerEvent> eventsByHlc({Hlc? after, int limit = 500}) {
+    final List<Object?> parameters;
+    final String where;
+    if (after == null) {
+      where = '';
+      parameters = <Object?>[];
+    } else {
+      where =
+          'WHERE (hlc_physical > ? OR '
+          '(hlc_physical = ? AND hlc_logical > ?) OR '
+          '(hlc_physical = ? AND hlc_logical = ? AND device_id > ?))';
+      parameters = <Object?>[
+        after.physical,
+        after.physical,
+        after.logical,
+        after.physical,
+        after.logical,
+        after.deviceId,
+      ];
+    }
+    parameters.add(limit);
+    final rows = _db.select('''
+SELECT * FROM events $where
+ORDER BY hlc_physical ASC, hlc_logical ASC, device_id ASC LIMIT ?
+''', parameters);
+    return rows.map(_eventFromRow).toList(growable: false);
+  }
+
+  /// 按设备返回 seq 大于 [afterSeq] 的事件。
+  List<LedgerEvent> eventsForDevice(
+    String deviceId, {
+    int afterSeq = 0,
+    int limit = 500,
+  }) {
+    final rows = _db.select(
+      '''
+SELECT * FROM events WHERE device_id = ? AND seq > ?
+ORDER BY seq ASC LIMIT ?
+''',
+      <Object?>[deviceId, afterSeq, limit],
     );
     return rows.map(_eventFromRow).toList(growable: false);
   }
@@ -222,9 +349,13 @@ LIMIT 1
     return rows.first['total'] as int;
   }
 
-  List<StoredEvent> latest({int limit = 100}) {
+  List<LedgerEvent> latest({int limit = 100}) {
     final rows = _db.select(
-      'SELECT * FROM events ORDER BY received_at_ms DESC LIMIT ?',
+      '''
+SELECT * FROM events
+ORDER BY received_at_ms DESC, hlc_physical DESC, hlc_logical DESC
+LIMIT ?
+''',
       <Object?>[limit],
     );
     return rows.map(_eventFromRow).toList(growable: false);
@@ -248,55 +379,175 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value
     );
   }
 
-  void recordImportBatch({
+  /// 记录一次导入批次；同一 `batch_id` 重复记录会被幂等忽略。
+  bool recordImportBatch({
     required String batchId,
     required String source,
     required int eventCount,
     required int duplicateCount,
     String? contentHash,
+    DateTime? importedAt,
   }) {
     _db.execute(
       '''
 INSERT INTO import_batches (
   batch_id, source, imported_at_ms, event_count, duplicate_count, content_hash
 ) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT (batch_id) DO NOTHING
 ''',
       <Object?>[
         batchId,
         source,
-        DateTime.now().millisecondsSinceEpoch,
+        (importedAt ?? DateTime.now()).millisecondsSinceEpoch,
         eventCount,
         duplicateCount,
         contentHash,
       ],
     );
+    return _db.updatedRows > 0;
+  }
+
+  ImportBatchRecord? importBatch(String batchId) {
+    final rows = _db.select(
+      'SELECT * FROM import_batches WHERE batch_id = ?',
+      <Object?>[batchId],
+    );
+    return rows.isEmpty ? null : _importBatchFromRow(rows.first);
+  }
+
+  List<ImportBatchRecord> importBatches({int limit = 50}) {
+    final rows = _db.select(
+      'SELECT * FROM import_batches ORDER BY imported_at_ms DESC LIMIT ?',
+      <Object?>[limit],
+    );
+    return rows.map(_importBatchFromRow).toList(growable: false);
+  }
+
+  /// 保存一条投影快照；同一 `snapshot_id` 重复保存会用最新内容替换旧快照。
+  bool saveSnapshot({
+    required String snapshotId,
+    required String projection,
+    required Hlc watermark,
+    required VersionVector vector,
+    required int schemaVersion,
+    required String contentHash,
+    required Map<String, Object?> state,
+    DateTime? createdAt,
+  }) {
+    _db.execute(
+      '''
+INSERT INTO snapshots (
+  snapshot_id, projection, hlc_physical, hlc_logical, hlc_device_id,
+  vector_json, schema_version, content_hash, state_json, created_at_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (snapshot_id) DO UPDATE SET
+  projection = excluded.projection,
+  hlc_physical = excluded.hlc_physical,
+  hlc_logical = excluded.hlc_logical,
+  hlc_device_id = excluded.hlc_device_id,
+  vector_json = excluded.vector_json,
+  schema_version = excluded.schema_version,
+  content_hash = excluded.content_hash,
+  state_json = excluded.state_json,
+  created_at_ms = excluded.created_at_ms
+''',
+      <Object?>[
+        snapshotId,
+        projection,
+        watermark.physical,
+        watermark.logical,
+        watermark.deviceId,
+        jsonEncode(vector),
+        schemaVersion,
+        contentHash,
+        jsonEncode(state),
+        (createdAt ?? DateTime.now()).millisecondsSinceEpoch,
+      ],
+    );
+    return _db.updatedRows > 0;
+  }
+
+  /// 返回指定投影按 HLC 水位最新的快照。
+  SnapshotRecord? latestSnapshot(String projection) {
+    final rows = _db.select(
+      '''
+SELECT * FROM snapshots WHERE projection = ?
+ORDER BY hlc_physical DESC, hlc_logical DESC, hlc_device_id DESC,
+         created_at_ms DESC
+LIMIT 1
+''',
+      <Object?>[projection],
+    );
+    return rows.isEmpty ? null : _snapshotFromRow(rows.first);
   }
 
   void close() => _db.dispose();
 
-  StoredEvent _eventFromRow(Row row) {
-    return StoredEvent(
-      eventId: row['event_id'] as String,
-      storeId: row['store_id'] as String,
-      deviceId: row['device_id'] as String,
-      seq: row['seq'] as int,
-      type: row['type'] as String,
-      schemaVersion: row['schema_version'] as int,
-      hlc: Hlc(
-        physical: row['hlc_physical'] as int,
-        logical: row['hlc_logical'] as int,
-        deviceId: row['device_id'] as String,
-      ),
-      occurredAt: DateTime.fromMillisecondsSinceEpoch(
+  LedgerEvent _eventFromRow(Row row) => LedgerEvent.fromJson(_eventToJson(row));
+
+  Map<String, Object?> _eventToJson(Row row) {
+    return <String, Object?>{
+      'event_id': row['event_id'] as String,
+      'store_id': row['store_id'] as String,
+      'device_id': row['device_id'] as String,
+      'seq': row['seq'] as int,
+      'type': row['type'] as String,
+      'schema_version': row['schema_version'] as int,
+      'hlc': <String, Object?>{
+        'physical': row['hlc_physical'] as int,
+        'logical': row['hlc_logical'] as int,
+        'device_id': row['device_id'] as String,
+      },
+      'occurred_at': DateTime.fromMillisecondsSinceEpoch(
         row['occurred_at_ms'] as int,
         isUtc: true,
-      ),
-      receivedAt: DateTime.fromMillisecondsSinceEpoch(
+      ).toIso8601String(),
+      'received_at': DateTime.fromMillisecondsSinceEpoch(
         row['received_at_ms'] as int,
         isUtc: true,
+      ).toIso8601String(),
+      'payload': jsonDecode(row['payload_json'] as String),
+    };
+  }
+
+  ImportBatchRecord _importBatchFromRow(Row row) {
+    return ImportBatchRecord(
+      batchId: row['batch_id'] as String,
+      source: row['source'] as String,
+      importedAt: DateTime.fromMillisecondsSinceEpoch(
+        row['imported_at_ms'] as int,
+        isUtc: true,
       ),
-      payload:
-          jsonDecode(row['payload_json'] as String) as Map<String, Object?>,
+      eventCount: row['event_count'] as int,
+      duplicateCount: row['duplicate_count'] as int,
+      contentHash: row['content_hash'] as String?,
+    );
+  }
+
+  SnapshotRecord _snapshotFromRow(Row row) {
+    final vectorJson =
+        jsonDecode(row['vector_json'] as String) as Map<String, Object?>;
+    return SnapshotRecord(
+      snapshotId: row['snapshot_id'] as String,
+      projection: row['projection'] as String,
+      watermark: Hlc(
+        physical: row['hlc_physical'] as int,
+        logical: row['hlc_logical'] as int,
+        deviceId: row['hlc_device_id'] as String,
+      ),
+      vector: <String, int>{
+        for (final entry in vectorJson.entries)
+          entry.key: (entry.value as num).toInt(),
+      },
+      schemaVersion: row['schema_version'] as int,
+      contentHash: row['content_hash'] as String,
+      state: Map<String, Object?>.from(
+        jsonDecode(row['state_json'] as String) as Map,
+      ),
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        row['created_at_ms'] as int,
+        isUtc: true,
+      ),
     );
   }
 }
