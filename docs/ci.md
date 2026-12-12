@@ -24,7 +24,7 @@
 
 必须在 GitHub 仓库 **Settings → Branches → Branch protection rules** 为 `main` 配置以下规则：
 
-- 勾选 **Require a pull request before merging**（至少 1 个审批）。
+- 勾选 **Require a pull request before merging**（单人维护阶段 required approvals 设为 0，待有第二位维护者后再提高）。
 - 勾选 **Require status checks to pass before merging**，并将以下检查设为 **required**：
   - `CI / Ubuntu`
   - `CI / Windows`
@@ -41,7 +41,7 @@
 
 - **Required reviewers**：至少 1 人 — stable 发布必须人工审批（对应 ADR-0002 的渠道门禁）。
 - **Deployment branches and tags**：仅允许 `v*` 标签（或保护 main 分支）。
-- 建议开启 **Prevent self-review**，并保持不允许管理员绕过审批。
+- **Prevent self-review**：单人维护阶段保持关闭（否则自己无法批准 stable 发布），有第二位维护者后开启。
 
 `release.yml` 的发布 job 声明了 `environment: stable`，因此每次 stable 发布都会等待上述审批后才执行。
 
