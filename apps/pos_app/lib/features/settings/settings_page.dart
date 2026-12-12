@@ -46,6 +46,16 @@ class SettingsPage extends ConsumerWidget {
           ),
           Card(
             child: ListTile(
+              key: const ValueKey<String>('settings-pairing'),
+              leading: const Icon(Icons.qr_code_2_outlined),
+              title: const Text('设备配对'),
+              subtitle: const Text('二维码配对、局域网发现与手动 IP'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/pairing'),
+            ),
+          ),
+          Card(
+            child: ListTile(
               key: const ValueKey<String>('settings-backup'),
               leading: const Icon(Icons.backup_outlined),
               title: const Text('备份与恢复'),

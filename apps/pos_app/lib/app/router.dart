@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import '../features/backup/backup_page.dart';
 import '../features/checkout/checkout_page.dart';
 import '../features/inventory/inventory_page.dart';
+import '../features/pairing/pairing_page.dart';
+import '../features/pairing/pairing_scan_page.dart';
 import '../features/products/products_page.dart';
 import '../features/reports/reports_page.dart';
 import '../features/settings/device_info_page.dart';
@@ -97,6 +99,20 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
                     name: 'backup',
                     builder: (BuildContext context, GoRouterState state) =>
                         const BackupPage(),
+                  ),
+                  GoRoute(
+                    path: 'pairing',
+                    name: 'pairing',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const PairingPage(),
+                    routes: <RouteBase>[
+                      GoRoute(
+                        path: 'scan',
+                        name: 'pairingScan',
+                        builder: (BuildContext context, GoRouterState state) =>
+                            const PairingScanPage(),
+                      ),
+                    ],
                   ),
                 ],
               ),
