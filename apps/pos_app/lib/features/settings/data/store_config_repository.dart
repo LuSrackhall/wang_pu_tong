@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:ledger_core/ledger_core.dart';
@@ -26,6 +27,12 @@ class StoreConfigRepository {
   final String deviceId;
 
   final DateTime Function() _clock;
+
+  final StreamController<StoreConfig> _changes =
+      StreamController<StoreConfig>.broadcast();
+
+  /// 配置保存成功后的变更流，供后台同步服务跟随角色切换。
+  Stream<StoreConfig> get changes => _changes.stream;
 
   /// 读取配置；不存在或不可用时创建默认单机档配置并落盘。
   Future<StoreConfig> load() async {
@@ -63,5 +70,6 @@ class StoreConfigRepository {
       throw ArgumentError.value(config.deviceId, 'config.deviceId', '与当前设备不匹配');
     }
     await _localStore.write(jsonEncode(config.toJson()));
+    _changes.add(config);
   }
 }
