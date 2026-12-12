@@ -82,8 +82,8 @@ void main() {
       expect(text, contains('旺铺通'));
       expect(text, contains('矿泉水'));
       expect(text, contains('6901234567890'));
-      expect(text, contains('合计: ¥5.00'));
-      expect(text, contains('支付: cash ¥5.00'));
+      expect(text, contains('合计: ￥5.00'));
+      expect(text, contains('支付: 现金 ￥5.00'));
       expect(text, contains('谢谢惠顾'));
       expect(bytes.sublist(bytes.length - 4), <int>[
         0x1D,
@@ -108,6 +108,57 @@ void main() {
       expect(text, contains('打印测试页'));
       expect(text, contains('打印机: XP-58'));
       expect(text, contains('中文字符测试'));
+      expect(text, contains('数字符号测试：0123456789 ￥'));
+    });
+
+    test('多支付方式输出本地化标签与全角人民币符号', () {
+      final _RecordingTextEncoder encoder = _RecordingTextEncoder();
+      final EscPosReceiptFormatter formatter = EscPosReceiptFormatter(
+        paperWidth: PaperWidth.mm58,
+        textEncoder: encoder,
+      );
+      final Uint8List bytes = formatter.format(
+        ReceiptDocument(
+          saleId: 'sale-002',
+          storeId: 'store-001',
+          operatorId: 'op-001',
+          lines: const <ReceiptLine>[
+            ReceiptLine(
+              name: '矿泉水',
+              sku: '6901234567890',
+              qty: 2,
+              unitPrice: 5,
+              total: 10,
+            ),
+          ],
+          payments: const <CheckoutPayment>[
+            CheckoutPayment(method: PaymentMethods.cash, amount: 5),
+            CheckoutPayment(method: PaymentMethods.wechat, amount: 3),
+            CheckoutPayment(method: PaymentMethods.bankCard, amount: 2),
+          ],
+          total: 10,
+          createdAt: DateTime(2026, 12, 13, 9, 30),
+        ),
+      );
+      expect(bytes, isNotEmpty);
+
+      final String text = encoder.lines.join();
+      expect(text, contains('支付: 现金 ￥5.00'));
+      expect(text, contains('支付: 微信 ￥3.00'));
+      expect(text, contains('支付: 银行卡 ￥2.00'));
+      expect(text, contains('合计: ￥10.00'));
+      expect(text, isNot(contains('cash')));
+      expect(text, isNot(contains('wechat')));
     });
   });
+}
+
+class _RecordingTextEncoder implements EscPosTextEncoder {
+  final List<String> lines = <String>[];
+
+  @override
+  Uint8List encode(String text) {
+    lines.add(text);
+    return Uint8List.fromList(utf8.encode(text));
+  }
 }

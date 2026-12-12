@@ -47,7 +47,9 @@ class EscPosReceiptFormatter {
       ..line('合计: ${_money(document.total)}')
       ..bold(false);
     for (final CheckoutPayment payment in document.payments) {
-      builder.line('支付: ${payment.method} ${_money(payment.amount)}');
+      builder.line(
+        '支付: ${PaymentMethods.label(payment.method)} ${_money(payment.amount)}',
+      );
     }
     builder
       ..line(_separator())
@@ -75,7 +77,7 @@ class EscPosReceiptFormatter {
       ..line('纸宽: ${paperWidth.label}')
       ..line(_separator())
       ..line('中文字符测试：旺铺通离线收银')
-      ..line('数字符号测试：0123456789 ¥')
+      ..line('数字符号测试：0123456789 ￥')
       ..line(_separator())
       ..line('ESC/POS 打印链路正常。')
       ..feed(3)
@@ -85,7 +87,7 @@ class EscPosReceiptFormatter {
 
   String _separator() => List<String>.filled(paperWidth.columns, '-').join();
 
-  String _money(num value) => '¥${value.toStringAsFixed(2)}';
+  String _money(num value) => '￥${value.toStringAsFixed(2)}';
 
   String _quantity(num value) {
     if (value is int || value == value.roundToDouble()) {
