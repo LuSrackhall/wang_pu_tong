@@ -8,13 +8,13 @@ import '../event_store.dart';
 import 'sync_protocol.dart';
 
 /// Raised when a spike sync session cannot complete.
-class SyncException implements Exception {
-  SyncException(this.message);
+class SpikeSyncException implements Exception {
+  SpikeSyncException(this.message);
 
   final String message;
 
   @override
-  String toString() => 'SyncException: $message';
+  String toString() => 'SpikeSyncException: $message';
 }
 
 /// WebSocket sync client used by the Phase 0 spike.
@@ -25,7 +25,7 @@ class SpikeSyncClient {
   final SqliteEventStore _store;
   final int batchSize;
 
-  Future<SyncResult> sync({
+  Future<SpikeSyncResult> sync({
     required String host,
     int port = 8765,
     Duration timeout = const Duration(seconds: 30),
@@ -38,7 +38,7 @@ class SpikeSyncClient {
     try {
       socket.add(
         jsonEncode(
-          SyncHello(
+          SpikeSyncHello(
             storeId: _store.meta('store_id') ?? 'spike-store',
             deviceId: _store.meta('device_id') ?? 'client',
             vector: _store.currentVector(),
@@ -48,20 +48,20 @@ class SpikeSyncClient {
       );
       final serverHelloMessage = await channel.next(timeout: timeout);
       if (serverHelloMessage['type'] == 'error') {
-        throw SyncException(
+        throw SpikeSyncException(
           'server rejected sync: ${serverHelloMessage['code']}: '
           '${serverHelloMessage['message']}',
         );
       }
       if (serverHelloMessage['type'] != 'hello') {
-        throw SyncException(
+        throw SpikeSyncException(
           'expected hello, got ${serverHelloMessage['type']}',
         );
       }
-      final serverHello = SyncHello.fromJson(serverHelloMessage);
+      final serverHello = SpikeSyncHello.fromJson(serverHelloMessage);
       final localStoreId = _store.meta('store_id') ?? 'spike-store';
       if (serverHello.storeId != localStoreId) {
-        throw SyncException(
+        throw SpikeSyncException(
           'store mismatch: local $localStoreId, remote ${serverHello.storeId}',
         );
       }
@@ -79,7 +79,7 @@ class SpikeSyncClient {
                 storeId: localStoreId,
               );
               if (code != null) {
-                throw SyncException(
+                throw SpikeSyncException(
                   'rejected remote event ${raw['event_id']}: $code '
                   '(store ${raw['store_id']}, '
                   'schema ${raw['schema_version']})',
@@ -92,13 +92,15 @@ class SpikeSyncClient {
                   .map(LedgerEvent.fromJson)
                   .toList(growable: false);
             } on FormatException catch (error) {
-              throw SyncException('malformed remote event: $error');
+              throw SpikeSyncException('malformed remote event: $error');
             }
             received += _store.appendBatch(events, assignLocalReceivedAt: true);
           case 'events_done':
             break pullLoop;
           default:
-            throw SyncException('unexpected pull message ${message['type']}');
+            throw SpikeSyncException(
+              'unexpected pull message ${message['type']}',
+            );
         }
       }
 
@@ -127,10 +129,10 @@ class SpikeSyncClient {
 
       final ack = await channel.next(timeout: timeout);
       if (ack['type'] != 'ack') {
-        throw SyncException('expected ack, got ${ack['type']}');
+        throw SpikeSyncException('expected ack, got ${ack['type']}');
       }
       stopwatch.stop();
-      return SyncResult(
+      return SpikeSyncResult(
         sent: sent,
         received: received,
         duplicates: (ack['duplicates'] as num?)?.toInt() ?? 0,
@@ -154,7 +156,7 @@ class _JsonChannel {
         _deliver(jsonDecode(raw) as Map<String, Object?>);
       },
       onError: (Object error, StackTrace stackTrace) => _fail(error),
-      onDone: () => _fail(SyncException('connection closed by peer')),
+      onDone: () => _fail(SpikeSyncException('connection closed by peer')),
     );
   }
 
@@ -173,7 +175,7 @@ class _JsonChannel {
     return completer.future.timeout(
       timeout,
       onTimeout: () =>
-          throw SyncException('timed out waiting for sync message'),
+          throw SpikeSyncException('timed out waiting for sync message'),
     );
   }
 
