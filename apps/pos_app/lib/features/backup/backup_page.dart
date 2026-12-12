@@ -1,6 +1,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
 import 'application/backup_controller.dart';
@@ -177,6 +178,16 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                   ],
                 ],
               ),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              key: const ValueKey<String>('backup-host-recovery-entry'),
+              leading: const Icon(Icons.settings_backup_restore_outlined),
+              title: const Text('店主机备份与换机恢复'),
+              subtitle: const Text('店主机全量备份、换机恢复与终端接管'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/backup/host-recovery'),
             ),
           ),
           if (_errorText != null)
