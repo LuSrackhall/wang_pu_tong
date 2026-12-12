@@ -4,5 +4,8 @@
 /// 不依赖 Flutter。
 library;
 
+export 'src/event.dart';
+export 'src/hlc.dart';
+
 /// 事件账本核心库版本。
 const String ledgerCoreVersion = '0.1.0';

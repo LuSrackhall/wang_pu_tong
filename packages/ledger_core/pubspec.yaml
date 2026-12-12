@@ -7,5 +7,8 @@ resolution: workspace
 environment:
   sdk: ^3.9.0
 
+dependencies:
+  uuid: ^4.5.0
+
 dev_dependencies:
   test: ^1.25.0
