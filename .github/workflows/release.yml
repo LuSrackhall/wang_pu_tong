@@ -22,7 +22,7 @@ jobs:
   release:
     name: Release / Promote
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     # 预发布标签（v*-rc.* / v*-beta.*）走 beta 环境，正式 v* 走 stable 环境；
     # stable 环境需配置 Required reviewers 做人工审批。
     environment: ${{ ((github.event_name == 'workflow_dispatch' && contains(github.event.inputs.tag, '-')) || (github.event_name == 'push' && contains(github.ref_name, '-'))) && 'beta' || 'stable' }}
@@ -83,11 +83,8 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           short="$(git rev-parse --short=7 "${TAG}^{commit}")"
-          edge_tag="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -- "-${short}$" | head -n1 || true)"
-          if [ -z "$edge_tag" ]; then
-            echo "::error::未找到 commit ${short} 对应的 edge Pre-release；stable 必须从已验证的 edge 产物提升，不允许重新编译或使用占位产物"
-            exit 1
-          fi
+          edge_tag="$(bash tools/release/wait-for-edge-release.sh "$short" 20 30)"
+          echo "found edge release: $edge_tag"
           if ! gh release download "$edge_tag" --pattern '*' --dir dist --repo "$GITHUB_REPOSITORY"; then
             echo "::error::下载 edge 产物失败：$edge_tag"
             exit 1

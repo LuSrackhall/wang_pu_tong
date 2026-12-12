@@ -38,8 +38,18 @@ Edge 只监听 `CI` 的 `workflow_run` 完成事件，且仅在 `conclusion == '
 | `feat!:` / `BREAKING CHANGE:` | 1.0.0 前按 `bump-minor-pre-major` 升 minor |
 | `chore:` / `docs:` / `ci:` / `test:` / `refactor:` | 不单独产生版本 |
 
-- 版本 PR 的 CI：默认 `GITHUB_TOKEN` 创建的 PR 不会触发新的 workflow，因此必须配置仓库 Secret `RELEASE_PLEASE_TOKEN`（细粒度 PAT，具备 `contents: write` 与 `pull-requests: write`）；否则版本 PR 需人工手动触发检查后才能合并（分支保护要求 `CI / Ubuntu`、`CI / Windows`）。
+- 版本 PR 的 CI：默认 `GITHUB_TOKEN` 创建的 PR 不会触发新的 workflow，因此必须配置仓库 Secret `RELEASE_PLEASE_TOKEN`（细粒度 PAT，具备 `contents: write` 与 `pull-requests: write`）。该 PAT 是自动发布链路的硬性前提，同时解决两个问题：版本 PR 的 CI 触发，以及 release-please 创建的 `v*` tag 触发 `release.yml`（`GITHUB_TOKEN` 创建的 tag 不会触发新 workflow）。`release-please.yml` 在缺少该 Secret 时会直接报错退出。
 - 仓库设置：**Settings → Actions → General → Workflow permissions** 勾选 *Allow GitHub Actions to create and approve pull requests*。
+
+### 无 PAT 的手动发布
+
+若暂未配置 `RELEASE_PLEASE_TOKEN`，可手动合并版本 PR（CI 需手动触发），然后执行：
+
+```bash
+gh workflow run release.yml --repo <owner>/<repo> -f tag=vX.Y.Z
+```
+
+`workflow_dispatch` 路径与 tag 触发复用同一套提升与校验逻辑（等待同 commit 的 edge 产物、严格校验 SHA256、stable Environment 审批）。
 
 ## 签名 Secrets
 
@@ -74,7 +84,7 @@ Windows 签名为后续任务（Windows 构建与安装包）范围，预留 Sec
 4. **stable 审批**：`release.yml` 的 release job 位于 `stable` Environment，等待 Required reviewer 审批。
 5. **提升产物**：按标签指向的 commit 找到 `edge-<YYYYMMDD-HHMM>-<short sha>`，下载全部资产并校验 `SHA256SUMS`；缺失 edge 产物时 workflow 直接失败，不会重新编译或使用占位产物。
 6. **版本一致性**：`release.yml` 校验标签 `vX.Y.Z` 与 `apps/pos_app/pubspec.yaml` 的 `version` 完全一致，防止漏合版本 PR。
-7. **发布**：校验后的同名产物上传到 `vX.Y.Z` GitHub Release；Release notes 来自 Release Please 生成的 changelog（手工创建 Release 时自动生成）。同 tag 的已有 Release 会以 `--clobber` 更新资产。
+7. **发布**：校验后的同名产物上传到 `vX.Y.Z` GitHub Release；stable Release 默认由 `gh release create --generate-notes` 按提交生成变更说明，release-please 的 `CHANGELOG.md` 仅用于版本 PR/人工参考。同 tag 的已有 Release 会以 `--clobber` 更新资产。
 8. **分发**：Android/鸿蒙 AAB/HAP 上传对应商店按比例放量；Windows zip 推送到自动更新通道。
 
 ## 分阶段放量
