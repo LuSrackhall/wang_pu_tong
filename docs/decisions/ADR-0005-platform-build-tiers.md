@@ -19,7 +19,7 @@
    - `build-harmony.yml`：由 `workflow_run` 在 `ci.yml` 成功后启动，在 Ubuntu runner 安装华为命令行工具 + CPF-Flutter，构建 `ohos-arm64` HAP，非 required check。
 3. **按版本（commit SHA）追踪**：两个异步 workflow 的 concurrency 组都包含 `head_sha`，不因新提交取消旧构建；每次运行天然绑定一个 commit，失败可按版本依次处理，不要求一次修完全部历史版本。
 4. **异步不是放弃**：Apple/鸿蒙的构建失败必须记录并在后续迭代中修复；平台功能验收（真机运行、扫码、外设）仍按 ADR-0004 的验收计划执行，不因异步而降低交付标准。
-5. **发布渠道**：`edge.yml` 仍只发布 Android APK/AAB 与 Windows 安装包；Apple/鸿蒙产物先作为 CI artifact，待签名、真机验收与商店流程就绪后再进入发布流程。
+5. **发布渠道**：`edge.yml` 负责 Android APK/AAB 与 Windows 安装包；`attach-platform-artifacts.yml` 在 Apple/鸿蒙异步构建成功后，把 `apple-builds-unsigned-<sha>.zip`、`harmonyos-hap-unsigned-<sha>.zip` 附加到同一 `edge-<sha>` Release。iOS `.app` 与 HAP 未签名，只能作为开发/QA 产物；待签名、真机验收与商店流程就绪后再进入正式发布。
 
 ## 理由
 
@@ -33,6 +33,7 @@
 - 异步 workflow 可能长期漂移或积累失败版本；需要定期巡检（建议每周查看 `build-apple` / `build-harmony` 最近运行）。
 - `build-harmony.yml` 依赖第三方 `ErBWs/setup-ohos` 与 CPF-Flutter 社区工具链；需固定版本并在升级时回归验证。若第三方 action 不可用，退化为手动下载官方命令行工具（需华为账号）或暂缓鸿蒙 CI。
 - 构建通过不代表真机可用：HarmonyOS 相机扫码、SQLite FFI、签名与 HAP 安装仍需真机验收。
+- 每个 edge Release 会多出 Apple/鸿蒙未签名产物；建议定期清理旧 edge Release（保留最近 10 个），stable Release 永久保留。
 - macOS runner 排队可能较久，但不阻塞任何 PR。
 
 ## 验证方式
