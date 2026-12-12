@@ -69,8 +69,8 @@ jobs:
             flutter create --platforms ohos .
           fi
 
-      - name: Build HAP (release, ohos-arm64)
-        run: cd apps/pos_app && flutter build hap --release --target-platform ohos-arm64
+      - name: Build HAP (release, ohos-arm64, unsigned)
+        run: cd apps/pos_app && flutter build hap --release --target-platform ohos-arm64 --no-codesign
 
       - name: Upload HarmonyOS HAP
         uses: actions/upload-artifact@v4
