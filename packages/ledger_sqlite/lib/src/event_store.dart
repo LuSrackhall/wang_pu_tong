@@ -60,11 +60,24 @@ ON CONFLICT (event_id) DO NOTHING
   }
 
   /// Appends a batch in one transaction and returns the inserted row count.
-  int appendBatch(Iterable<StoredEvent> events) {
+  ///
+  /// When [assignLocalReceivedAt] is true, every event's `receivedAt` is
+  /// replaced with the local ingestion time of this batch (one timestamp for
+  /// the whole batch), which is what sync/import receivers must persist.
+  int appendBatch(
+    Iterable<StoredEvent> events, {
+    bool assignLocalReceivedAt = false,
+  }) {
+    final batchReceivedAt = assignLocalReceivedAt
+        ? DateTime.now().toUtc()
+        : null;
     var inserted = 0;
     _db.execute('BEGIN IMMEDIATE');
     try {
-      for (final event in events) {
+      for (final original in events) {
+        final event = batchReceivedAt == null
+            ? original
+            : original.copyWithReceivedAt(batchReceivedAt);
         if (append(event).inserted) {
           inserted++;
         }
@@ -87,23 +100,85 @@ ON CONFLICT (event_id) DO NOTHING
   }
 
   /// Creates and appends an event using the next local sequence number.
+  ///
+  /// [now] is only meant for deterministic tests; production callers omit it.
   StoredEvent appendNew({
     required String storeId,
     required String deviceId,
     required String type,
     required Map<String, Object?> payload,
     int schemaVersion = 1,
+    DateTime? now,
   }) {
+    final base = now ?? DateTime.now();
+    final previous = _latestHlc(deviceId);
     final event = StoredEvent.create(
       storeId: storeId,
       deviceId: deviceId,
       seq: nextSeq(deviceId),
       type: type,
       schemaVersion: schemaVersion,
+      hlc: Hlc.now(deviceId: deviceId, previous: previous, now: base),
+      now: base,
       payload: payload,
     );
     append(event);
     return event;
+  }
+
+  /// Creates and appends [count] locally originated events with consecutive
+  /// sequence numbers and strictly increasing HLC values.
+  int appendNewBatch({
+    required String storeId,
+    required String deviceId,
+    required int count,
+    required String type,
+    required Map<String, Object?> Function(int index) payloadBuilder,
+    int schemaVersion = 1,
+  }) {
+    final base = DateTime.now();
+    final startSeq = nextSeq(deviceId);
+    var previous = _latestHlc(deviceId);
+    final events = <StoredEvent>[];
+    for (var index = 0; index < count; index++) {
+      final hlc = Hlc.now(deviceId: deviceId, previous: previous, now: base);
+      previous = hlc;
+      events.add(
+        StoredEvent.create(
+          storeId: storeId,
+          deviceId: deviceId,
+          seq: startSeq + index,
+          type: type,
+          schemaVersion: schemaVersion,
+          hlc: hlc,
+          now: base,
+          payload: payloadBuilder(index),
+        ),
+      );
+    }
+    return appendBatch(events);
+  }
+
+  /// Highest HLC currently stored for [deviceId], if any.
+  Hlc? _latestHlc(String deviceId) {
+    final rows = _db.select(
+      '''
+SELECT hlc_physical, hlc_logical FROM events
+WHERE device_id = ?
+ORDER BY hlc_physical DESC, hlc_logical DESC
+LIMIT 1
+''',
+      <Object?>[deviceId],
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    final row = rows.first;
+    return Hlc(
+      physical: row['hlc_physical'] as int,
+      logical: row['hlc_logical'] as int,
+      deviceId: deviceId,
+    );
   }
 
   VersionVector currentVector() {

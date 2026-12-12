@@ -119,6 +119,38 @@ void main() {
     expect(store.count(), 50);
   });
 
+  test('appendNew keeps HLC strictly increasing within one millisecond', () {
+    final base = DateTime.utc(2026, 1, 1, 12, 0, 0, 500);
+    StoredEvent appendAt(DateTime now, String barcode) => store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'spike.scan',
+      payload: <String, Object?>{'barcode': barcode},
+      now: now,
+    );
+
+    final first = appendAt(base, 'barcode-a');
+    final second = appendAt(base, 'barcode-b');
+    final third = appendAt(base, 'barcode-c');
+
+    expect(first.hlc.physical, base.millisecondsSinceEpoch);
+    expect(second.hlc.physical, base.millisecondsSinceEpoch);
+    expect(third.hlc.physical, base.millisecondsSinceEpoch);
+    expect(
+      <int>[first.hlc.logical, second.hlc.logical, third.hlc.logical],
+      <int>[0, 1, 2],
+    );
+    expect(first.hlc.compareTo(second.hlc), lessThan(0));
+    expect(second.hlc.compareTo(third.hlc), lessThan(0));
+
+    final afterTick = appendAt(
+      base.add(const Duration(milliseconds: 1)),
+      'barcode-d',
+    );
+    expect(afterTick.hlc.physical, base.millisecondsSinceEpoch + 1);
+    expect(afterTick.hlc.logical, 0);
+  });
+
   test('metadata round-trips', () {
     store.setMeta('device_id', 'device-a');
     store.setMeta('device_id', 'device-b');

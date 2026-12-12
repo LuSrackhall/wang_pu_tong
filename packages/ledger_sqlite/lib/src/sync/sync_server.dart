@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../event.dart';
 import '../event_store.dart';
 import 'sync_protocol.dart';
 
@@ -69,6 +70,7 @@ class SpikeSyncServer {
   Future<void> _handleSocket(WebSocket socket) async {
     var pushedAccepted = 0;
     var pushedDuplicates = 0;
+    final localStoreId = _store.meta('store_id') ?? '';
     try {
       await for (final raw in socket) {
         if (raw is! String) {
@@ -78,10 +80,25 @@ class SpikeSyncServer {
         switch (message['type']) {
           case 'hello':
             final hello = SyncHello.fromJson(message);
+            if (hello.storeId != localStoreId) {
+              socket.add(
+                jsonEncode(<String, Object?>{
+                  'type': 'error',
+                  'code': 'store_mismatch',
+                  'message':
+                      'store mismatch: expected $localStoreId, '
+                      'received ${hello.storeId}',
+                  'expected_store_id': localStoreId,
+                  'received_store_id': hello.storeId,
+                }),
+              );
+              await socket.close();
+              return;
+            }
             socket.add(
               jsonEncode(
                 SyncHello(
-                  storeId: _store.meta('store_id') ?? hello.storeId,
+                  storeId: localStoreId,
                   deviceId: _store.meta('device_id') ?? 'server',
                   vector: _store.currentVector(),
                 ).toJson('hello'),
@@ -114,7 +131,31 @@ class SpikeSyncServer {
             );
           case 'push_events':
             final events = decodeEventsMessage(message);
-            final inserted = _store.appendBatch(events);
+            for (final event in events) {
+              final code = eventRejectionCode(event, storeId: localStoreId);
+              if (code != null) {
+                final reason = code == 'foreign_store'
+                    ? 'event ${event.eventId} belongs to store '
+                          '${event.storeId}, expected $localStoreId'
+                    : 'event ${event.eventId} uses unsupported schema '
+                          'version ${event.schemaVersion} '
+                          '(supported: $supportedEventSchemaVersion)';
+                socket.add(
+                  jsonEncode(<String, Object?>{
+                    'type': 'error',
+                    'code': code,
+                    'event_id': event.eventId,
+                    'message': reason,
+                  }),
+                );
+                await socket.close();
+                return;
+              }
+            }
+            final inserted = _store.appendBatch(
+              events,
+              assignLocalReceivedAt: true,
+            );
             pushedAccepted += inserted;
             pushedDuplicates += events.length - inserted;
           case 'push_done':

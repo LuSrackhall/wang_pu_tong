@@ -87,19 +87,17 @@ class SyncController extends ChangeNotifier {
     try {
       final storeId = _store.meta('store_id') ?? 'spike-store';
       final deviceId = _store.meta('device_id') ?? 'unknown-device';
-      final startSeq = _store.nextSeq(deviceId);
-      final events = <StoredEvent>[
-        for (var index = 0; index < count; index++)
-          StoredEvent.create(
-            storeId: storeId,
-            deviceId: deviceId,
-            seq: startSeq + index,
-            type: 'spike.bench',
-            payload: <String, Object?>{'index': index, 'source': 'benchmark'},
-          ),
-      ];
       final stopwatch = Stopwatch()..start();
-      final inserted = _store.appendBatch(events);
+      final inserted = _store.appendNewBatch(
+        storeId: storeId,
+        deviceId: deviceId,
+        count: count,
+        type: 'spike.bench',
+        payloadBuilder: (index) => <String, Object?>{
+          'index': index,
+          'source': 'benchmark',
+        },
+      );
       stopwatch.stop();
       _lastBenchmarkDuration = stopwatch.elapsed;
       _lastBenchmarkCount = inserted;

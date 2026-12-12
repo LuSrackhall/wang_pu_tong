@@ -2,6 +2,9 @@ import 'package:uuid/uuid.dart';
 
 const Uuid _uuid = Uuid();
 
+/// Highest event schema version this ledger build understands.
+const int supportedEventSchemaVersion = 1;
+
 /// Generates a UUIDv7 event identifier (time-ordered).
 String newEventId() => _uuid.v7();
 
@@ -14,8 +17,8 @@ class Hlc implements Comparable<Hlc> {
     required this.deviceId,
   });
 
-  factory Hlc.now({required String deviceId, Hlc? previous}) {
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
+  factory Hlc.now({required String deviceId, Hlc? previous, DateTime? now}) {
+    final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
     if (previous == null || nowMs > previous.physical) {
       return Hlc(physical: nowMs, logical: 0, deviceId: deviceId);
     }
@@ -86,8 +89,9 @@ class StoredEvent {
     int schemaVersion = 1,
     String? eventId,
     DateTime? occurredAt,
+    DateTime? now,
   }) {
-    final now = DateTime.now().toUtc();
+    final timestamp = (now ?? DateTime.now()).toUtc();
     return StoredEvent(
       eventId: eventId ?? newEventId(),
       storeId: storeId,
@@ -95,9 +99,9 @@ class StoredEvent {
       seq: seq,
       type: type,
       schemaVersion: schemaVersion,
-      hlc: hlc ?? Hlc.now(deviceId: deviceId),
-      occurredAt: occurredAt ?? now,
-      receivedAt: now,
+      hlc: hlc ?? Hlc.now(deviceId: deviceId, now: now),
+      occurredAt: occurredAt ?? timestamp,
+      receivedAt: timestamp,
       payload: payload,
     );
   }
@@ -127,6 +131,22 @@ class StoredEvent {
   final DateTime occurredAt;
   final DateTime receivedAt;
   final Map<String, Object?> payload;
+
+  /// Copy of this event with only [receivedAt] replaced.
+  StoredEvent copyWithReceivedAt(DateTime receivedAt) {
+    return StoredEvent(
+      eventId: eventId,
+      storeId: storeId,
+      deviceId: deviceId,
+      seq: seq,
+      type: type,
+      schemaVersion: schemaVersion,
+      hlc: hlc,
+      occurredAt: occurredAt,
+      receivedAt: receivedAt,
+      payload: payload,
+    );
+  }
 
   Map<String, Object?> toJson() => <String, Object?>{
     'event_id': eventId,

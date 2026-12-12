@@ -44,6 +44,12 @@ class SpikeSyncClient {
         ),
       );
       final serverHelloMessage = await channel.next(timeout: timeout);
+      if (serverHelloMessage['type'] == 'error') {
+        throw SyncException(
+          'server rejected sync: ${serverHelloMessage['code']}: '
+          '${serverHelloMessage['message']}',
+        );
+      }
       if (serverHelloMessage['type'] != 'hello') {
         throw SyncException(
           'expected hello, got ${serverHelloMessage['type']}',
@@ -64,7 +70,16 @@ class SpikeSyncClient {
         switch (message['type']) {
           case 'events':
             final events = decodeEventsMessage(message);
-            received += _store.appendBatch(events);
+            for (final event in events) {
+              final code = eventRejectionCode(event, storeId: localStoreId);
+              if (code != null) {
+                throw SyncException(
+                  'rejected remote event ${event.eventId}: $code '
+                  '(store ${event.storeId}, schema ${event.schemaVersion})',
+                );
+              }
+            }
+            received += _store.appendBatch(events, assignLocalReceivedAt: true);
           case 'events_done':
             break pullLoop;
           default:

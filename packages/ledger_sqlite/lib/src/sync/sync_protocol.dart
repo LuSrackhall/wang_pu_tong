@@ -71,3 +71,15 @@ List<StoredEvent> decodeEventsMessage(Map<String, Object?> message) {
       .map((raw) => StoredEvent.fromJson(raw! as Map<String, Object?>))
       .toList(growable: false);
 }
+
+/// Returns why [event] must be rejected from a store whose id is [storeId],
+/// or null when the event may be accepted.
+String? eventRejectionCode(StoredEvent event, {required String storeId}) {
+  if (event.storeId != storeId) {
+    return 'foreign_store';
+  }
+  if (event.schemaVersion > supportedEventSchemaVersion) {
+    return 'unsupported_schema_version';
+  }
+  return null;
+}
