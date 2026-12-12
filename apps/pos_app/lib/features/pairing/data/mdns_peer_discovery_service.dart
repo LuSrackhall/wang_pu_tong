@@ -46,6 +46,7 @@ class MdnsPeerDiscoveryService implements PeerDiscoveryService {
   PeerAnnouncement Function()? _buildAnnouncement;
   String _storeId = '';
   String _deviceId = '';
+  StoreRole _role = StoreRole.terminal;
   bool _started = false;
 
   @override
@@ -56,18 +57,21 @@ class MdnsPeerDiscoveryService implements PeerDiscoveryService {
     required DeviceIdentity identity,
     required String storeId,
     required List<String> addresses,
+    StoreRole role = StoreRole.terminal,
   }) async {
-    if (_started) {
-      return;
-    }
-    _started = true;
     _storeId = storeId;
     _deviceId = identity.deviceId;
+    _role = role;
     _buildAnnouncement = () => PeerAnnouncement.fromIdentity(
       identity,
       storeId: storeId,
       addresses: addresses,
+      role: _role,
     );
+    if (_started) {
+      return;
+    }
+    _started = true;
     await _startBeacon();
     _startMdnsBrowse();
   }
@@ -196,6 +200,8 @@ class MdnsPeerDiscoveryService implements PeerDiscoveryService {
               addresses: record.addresses,
               source: PeerDiscoverySource.mdns,
               lastSeenAt: DateTime.now().toUtc(),
+              publicKey: record.publicKey,
+              role: record.role,
             ),
           );
         }

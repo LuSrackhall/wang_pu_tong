@@ -66,6 +66,16 @@ class SettingsPage extends ConsumerWidget {
           ),
           Card(
             child: ListTile(
+              key: const ValueKey<String>('settings-hub'),
+              leading: const Icon(Icons.dns_outlined),
+              title: const Text('店主机角色'),
+              subtitle: const Text('店主机模式、终端发现与连接'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/hub'),
+            ),
+          ),
+          Card(
+            child: ListTile(
               key: const ValueKey<String>('settings-backup'),
               leading: const Icon(Icons.backup_outlined),
               title: const Text('备份与恢复'),

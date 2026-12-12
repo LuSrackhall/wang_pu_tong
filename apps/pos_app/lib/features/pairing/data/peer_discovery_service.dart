@@ -10,10 +10,14 @@ abstract class PeerDiscoveryService {
   Stream<DiscoveredPeer> get peers;
 
   /// 开始发现；`addresses` 为本机可被对端尝试的 `host:port` 列表。
+  ///
+  /// [role] 决定本机在局域网广播中的角色；店主机档下店主机应传
+  /// [StoreRole.storeHost]，终端保持默认值即可。
   Future<void> start({
     required DeviceIdentity identity,
     required String storeId,
     required List<String> addresses,
+    StoreRole role = StoreRole.terminal,
   });
 
   /// 停止发现并释放资源。
@@ -32,6 +36,7 @@ class NoopPeerDiscoveryService implements PeerDiscoveryService {
     required DeviceIdentity identity,
     required String storeId,
     required List<String> addresses,
+    StoreRole role = StoreRole.terminal,
   }) async {}
 
   @override
