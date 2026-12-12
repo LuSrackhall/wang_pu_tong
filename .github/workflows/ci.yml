@@ -83,6 +83,19 @@ jobs:
             echo "packages/ledger_core not present yet; skipped"
           fi
 
+      - name: Test ledger_sqlite
+        if: steps.detect.outputs.workspace == 'true'
+        run: |
+          if [ -f packages/ledger_sqlite/pubspec.yaml ]; then
+            dart test packages/ledger_sqlite
+          else
+            echo "packages/ledger_sqlite not present yet; skipped"
+          fi
+
+      - name: Test Flutter app
+        if: steps.detect.outputs.workspace == 'true'
+        run: cd apps/pos_app && flutter test
+
       - name: Simulator smoke
         if: steps.detect.outputs.workspace == 'true'
         run: |
