@@ -232,6 +232,96 @@ void main() {
       expect(localStore.activeDraft()!.draftId, draft.draftId);
     });
 
+    test('仅修改支付方式/操作人/班次的重复提交被拒绝且账本保持原值', () {
+      final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct();
+      final draft = harness.draftWith(product, qty: 2);
+
+      final first = harness.checkoutRepository.commitSale(
+        draft: draft,
+        operatorId: 'op1',
+        payments: const <CheckoutPayment>[
+          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        ],
+        shiftId: 'shift-1',
+      );
+      expect(first.duplicate, isFalse);
+
+      // 模拟崩溃：已提交的草稿仍留在本地。
+      harness.checkoutRepository.saveDraft(draft);
+
+      expect(
+        () => harness.checkoutRepository.commitSale(
+          draft: draft,
+          operatorId: 'op2',
+          payments: const <CheckoutPayment>[
+            CheckoutPayment(method: PaymentMethods.wechat, amount: 7),
+          ],
+          shiftId: 'shift-2',
+        ),
+        throwsA(
+          predicate<CheckoutException>(
+            (CheckoutException error) => error.message.contains('不一致'),
+          ),
+        ),
+      );
+
+      final saleEvents = harness.store
+          .eventsForDevice('device-test')
+          .where((LedgerEvent event) => event.type == 'sale.committed')
+          .toList();
+      expect(saleEvents, hasLength(1));
+      final payload = saleEvents.single.payload;
+      expect(payload['operator_id'], 'op1');
+      expect(payload['shift_id'], 'shift-1');
+      final payments = payload['payments']! as List<Object?>;
+      final payment = payments.single! as Map<String, Object?>;
+      expect(payment['method'], PaymentMethods.cash);
+      expect(payment['amount'], 7);
+      final localStore = CheckoutLocalStore(harness.store.database);
+      expect(localStore.activeDraft()!.draftId, draft.draftId);
+    });
+
+    test('仅拆分支付组成不同也拒绝重复提交', () {
+      final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct();
+      final draft = harness.draftWith(product, qty: 2);
+
+      harness.checkoutRepository.commitSale(
+        draft: draft,
+        operatorId: 'op1',
+        payments: const <CheckoutPayment>[
+          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        ],
+        shiftId: 'shift-1',
+      );
+      harness.checkoutRepository.saveDraft(draft);
+
+      expect(
+        () => harness.checkoutRepository.commitSale(
+          draft: draft,
+          operatorId: 'op1',
+          payments: const <CheckoutPayment>[
+            CheckoutPayment(method: PaymentMethods.cash, amount: 3),
+            CheckoutPayment(method: PaymentMethods.wechat, amount: 4),
+          ],
+          shiftId: 'shift-1',
+        ),
+        throwsA(
+          predicate<CheckoutException>(
+            (CheckoutException error) => error.message.contains('不一致'),
+          ),
+        ),
+      );
+
+      final saleEvents = harness.store
+          .eventsForDevice('device-test')
+          .where((LedgerEvent event) => event.type == 'sale.committed');
+      expect(saleEvents, hasLength(1));
+    });
+
     test('事务失败回滚后草稿保留且无提交标记', () {
       final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
       addTearDown(harness.store.database.dispose);

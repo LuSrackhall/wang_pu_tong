@@ -233,7 +233,12 @@ class CheckoutRepository {
       createdAt: _clock(),
     );
 
-    final fingerprint = _draftFingerprint(draft);
+    final fingerprint = _draftFingerprint(
+      draft: draft,
+      operatorId: operator,
+      payments: payments,
+      shiftId: shift,
+    );
     final existingEventId = _localStore.committedEventId(draft.saleId);
     if (existingEventId != null) {
       final String? existingFingerprint = _localStore.committedFingerprint(
@@ -313,8 +318,14 @@ class CheckoutRepository {
   }
 
   /// 草稿内容稳定指纹：行标识（缺失时用草稿内位置）、商品、数量、单价、
-  /// 折扣排序后 JSON，再加总额。用于识别「已提交后又编辑」的草稿。
-  static String _draftFingerprint(CartDraft draft) {
+  /// 折扣排序后 JSON，再加总额、支付方式/金额、操作人与班次。
+  /// 用于识别「已提交后又编辑」的草稿。
+  static String _draftFingerprint({
+    required CartDraft draft,
+    required String operatorId,
+    required List<CheckoutPayment> payments,
+    required String shiftId,
+  }) {
     final List<String> lines = <String>[
       for (var index = 0; index < draft.lines.length; index++)
         jsonEncode(<String, Object?>{
@@ -325,6 +336,16 @@ class CheckoutRepository {
           'discount': draft.lines[index].discount,
         }),
     ]..sort();
-    return jsonEncode(<String, Object?>{'lines': lines, 'total': draft.total});
+    return jsonEncode(<String, Object?>{
+      'version': 2,
+      'lines': lines,
+      'total': draft.total,
+      'operator_id': operatorId.trim(),
+      'shift_id': shiftId.trim(),
+      'payments': <Object?>[
+        for (final payment in payments)
+          <String, Object?>{'method': payment.method, 'amount': payment.amount},
+      ],
+    });
   }
 }
