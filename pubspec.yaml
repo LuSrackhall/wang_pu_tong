@@ -1,0 +1,15 @@
+name: wang_pu_tong
+description: 旺铺通（离线优先收银系统）Dart pub workspace 根包。
+publish_to: none
+
+environment:
+  sdk: ^3.9.0
+
+workspace:
+  - apps/pos_app
+  - packages/ledger_core
+  - packages/ledger_sqlite
+  - tools/simulator
+
+dev_dependencies:
+  flutter_lints: ^6.0.0

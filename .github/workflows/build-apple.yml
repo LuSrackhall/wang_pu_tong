@@ -1,0 +1,94 @@
+name: Build Apple
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-apple-${{ github.event.workflow_run.head_branch || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DEFAULT_FLUTTER_VERSION: "3.35.7"
+
+jobs:
+  apple:
+    name: Build Apple / macOS
+    # 独立异步 workflow：只在 CI 成功（或手动触发）后执行，不属于 required check，不阻塞 PR
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Detect Flutter workspace
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f apps/pos_app/pubspec.yaml ]; then
+            echo "workspace=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "workspace=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Apple placeholder::Flutter workspace not bootstrapped yet; skipping Apple builds."
+          fi
+          version="$DEFAULT_FLUTTER_VERSION"
+          if [ -f .fvmrc ]; then
+            parsed="$(python3 -c 'import json, pathlib; data = json.loads(pathlib.Path(".fvmrc").read_text(encoding="utf-8")); print(data.get("flutter", "") if isinstance(data, dict) else "")')"
+            if [ -n "$parsed" ]; then
+              version="$parsed"
+            fi
+          fi
+          echo "flutter_version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Flutter
+        if: steps.detect.outputs.workspace == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ steps.detect.outputs.flutter_version }}
+          cache: true
+          pub-cache: true
+
+      - name: Install dependencies
+        if: steps.detect.outputs.workspace == 'true'
+        run: flutter pub get
+
+      - name: Build iOS (no codesign)
+        if: steps.detect.outputs.workspace == 'true'
+        run: cd apps/pos_app && flutter build ios --release --no-codesign
+
+      - name: Build macOS
+        if: steps.detect.outputs.workspace == 'true'
+        run: cd apps/pos_app && flutter build macos --release
+
+      - name: Upload Apple builds
+        if: steps.detect.outputs.workspace == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-builds
+          path: |
+            apps/pos_app/build/ios/iphoneos/*.app
+            apps/pos_app/build/macos/Build/Products/Release/*.app
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Placeholder result
+        if: steps.detect.outputs.workspace != 'true'
+        shell: bash
+        run: |
+          {
+            echo "## Apple 异步构建占位运行"
+            echo ""
+            echo "Flutter 工作区尚未初始化（缺少 apps/pos_app/pubspec.yaml）。"
+            echo "本 workflow 为非阻塞的独立异步构建，第一版 iOS/macOS 不在交付范围。"
+          } >> "$GITHUB_STEP_SUMMARY"

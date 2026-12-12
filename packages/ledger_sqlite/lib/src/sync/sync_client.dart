@@ -1,0 +1,186 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import '../event_store.dart';
+import 'sync_protocol.dart';
+
+/// Raised when a spike sync session cannot complete.
+class SyncException implements Exception {
+  SyncException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'SyncException: $message';
+}
+
+/// WebSocket sync client used by the Phase 0 spike.
+class SpikeSyncClient {
+  SpikeSyncClient({required SqliteEventStore store, this.batchSize = 500})
+    : _store = store;
+
+  final SqliteEventStore _store;
+  final int batchSize;
+
+  Future<SyncResult> sync({
+    required String host,
+    int port = 8765,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    final socket = await WebSocket.connect(
+      'ws://$host:$port',
+    ).timeout(const Duration(seconds: 10));
+    final channel = _JsonChannel(socket);
+    try {
+      socket.add(
+        jsonEncode(
+          SyncHello(
+            storeId: _store.meta('store_id') ?? 'spike-store',
+            deviceId: _store.meta('device_id') ?? 'client',
+            vector: _store.currentVector(),
+          ).toJson('hello'),
+        ),
+      );
+      final serverHelloMessage = await channel.next(timeout: timeout);
+      if (serverHelloMessage['type'] == 'error') {
+        throw SyncException(
+          'server rejected sync: ${serverHelloMessage['code']}: '
+          '${serverHelloMessage['message']}',
+        );
+      }
+      if (serverHelloMessage['type'] != 'hello') {
+        throw SyncException(
+          'expected hello, got ${serverHelloMessage['type']}',
+        );
+      }
+      final serverHello = SyncHello.fromJson(serverHelloMessage);
+      final localStoreId = _store.meta('store_id') ?? 'spike-store';
+      if (serverHello.storeId != localStoreId) {
+        throw SyncException(
+          'store mismatch: local $localStoreId, remote ${serverHello.storeId}',
+        );
+      }
+
+      var received = 0;
+      pullLoop:
+      while (true) {
+        final message = await channel.next(timeout: timeout);
+        switch (message['type']) {
+          case 'events':
+            final events = decodeEventsMessage(message);
+            for (final event in events) {
+              final code = eventRejectionCode(event, storeId: localStoreId);
+              if (code != null) {
+                throw SyncException(
+                  'rejected remote event ${event.eventId}: $code '
+                  '(store ${event.storeId}, schema ${event.schemaVersion})',
+                );
+              }
+            }
+            received += _store.appendBatch(events, assignLocalReceivedAt: true);
+          case 'events_done':
+            break pullLoop;
+          default:
+            throw SyncException('unexpected pull message ${message['type']}');
+        }
+      }
+
+      var sent = 0;
+      final cursor = <String, int>{...serverHello.vector};
+      while (true) {
+        final events = _store.eventsAfter(cursor, limit: batchSize);
+        if (events.isEmpty) {
+          break;
+        }
+        socket.add(
+          jsonEncode(encodeEventsMessage(events, type: 'push_events')),
+        );
+        for (final event in events) {
+          final current = cursor[event.deviceId] ?? 0;
+          if (event.seq > current) {
+            cursor[event.deviceId] = event.seq;
+          }
+        }
+        sent += events.length;
+        if (events.length < batchSize) {
+          break;
+        }
+      }
+      socket.add(jsonEncode(<String, Object?>{'type': 'push_done'}));
+
+      final ack = await channel.next(timeout: timeout);
+      if (ack['type'] != 'ack') {
+        throw SyncException('expected ack, got ${ack['type']}');
+      }
+      stopwatch.stop();
+      return SyncResult(
+        sent: sent,
+        received: received,
+        duplicates: (ack['duplicates'] as num?)?.toInt() ?? 0,
+        duration: stopwatch.elapsed,
+      );
+    } finally {
+      await channel.close();
+    }
+  }
+}
+
+/// Buffers JSON messages from a WebSocket so request/response style code can
+/// await one message at a time.
+class _JsonChannel {
+  _JsonChannel(this._socket) {
+    _subscription = _socket.listen(
+      (dynamic raw) {
+        if (raw is! String) {
+          return;
+        }
+        _deliver(jsonDecode(raw) as Map<String, Object?>);
+      },
+      onError: (Object error, StackTrace stackTrace) => _fail(error),
+      onDone: () => _fail(SyncException('connection closed by peer')),
+    );
+  }
+
+  final WebSocket _socket;
+  late final StreamSubscription<dynamic> _subscription;
+  final List<Map<String, Object?>> _buffer = <Map<String, Object?>>[];
+  final List<Completer<Map<String, Object?>>> _waiters =
+      <Completer<Map<String, Object?>>>[];
+
+  Future<Map<String, Object?>> next({required Duration timeout}) {
+    if (_buffer.isNotEmpty) {
+      return Future<Map<String, Object?>>.value(_buffer.removeAt(0));
+    }
+    final completer = Completer<Map<String, Object?>>();
+    _waiters.add(completer);
+    return completer.future.timeout(
+      timeout,
+      onTimeout: () =>
+          throw SyncException('timed out waiting for sync message'),
+    );
+  }
+
+  void _deliver(Map<String, Object?> message) {
+    if (_waiters.isNotEmpty) {
+      _waiters.removeAt(0).complete(message);
+    } else {
+      _buffer.add(message);
+    }
+  }
+
+  void _fail(Object error) {
+    for (final waiter in _waiters) {
+      if (!waiter.isCompleted) {
+        waiter.completeError(error);
+      }
+    }
+    _waiters.clear();
+  }
+
+  Future<void> close() async {
+    await _subscription.cancel();
+    await _socket.close();
+  }
+}

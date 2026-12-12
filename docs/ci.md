@@ -1,0 +1,91 @@
+# CI 与发布
+
+本文档描述旺铺通的 GitHub Actions CI 基线、发布骨架、分支保护与 GitHub Environment 设置，对应 [ADR-0002](./decisions/ADR-0002-release-strategy.md) 与 [ADR-0003](./decisions/ADR-0003-ci-first-testing.md)。
+
+## 工作流一览
+
+| 工作流 | 文件 | 触发条件 | 作用 | 是否必需检查 |
+| --- | --- | --- | --- | --- |
+| CI | `.github/workflows/ci.yml` | `pull_request`（main）、`push`（main）、手动 | Ubuntu + Windows 主门禁：格式、分析、测试、构建 | 是 |
+| Edge | `.github/workflows/edge.yml` | `push`（main）、手动 | 构建并发布 `edge-<sha>` Pre-release | 否 |
+| Release | `.github/workflows/release.yml` | `push` tag `v*`、手动 | 将 edge 已验证产物提升为 stable Release（不重编，校验 SHA256） | 否（需 Environment 审批） |
+| Build Apple | `.github/workflows/build-apple.yml` | `workflow_run`（CI 完成后）、手动 | macOS 异步构建 iOS/macOS，非阻塞 | 否 |
+| Sim Nightly | `.github/workflows/sim-nightly.yml` | 每日 02:00（CST）定时、手动 | 长时间随机模拟并保留失败种子 | 否 |
+
+## 触发与并发
+
+- `ci.yml` 在 PR 与 main push 时运行；同一 PR/分支的旧运行会被 `concurrency` 自动取消，避免重复占用 runner。
+- `edge.yml` 仅在 main push 或手动触发时运行；同一分支的新构建会取消旧构建。
+- `release.yml` 仅由 `v*` 标签（或手动指定标签）触发，发布过程不取消（`cancel-in-progress: false`），避免中断正在进行的 stable 发布。
+- `build-apple.yml` 通过 `workflow_run` 监听 `CI` 工作流完成事件，只在其成功后、且分支为 main 时启动；它是独立的异步 workflow，不会出现在 PR 的必需检查中，也不会阻塞 ci。
+- `sim-nightly.yml` 使用 GitHub Actions 定时调度（UTC 18:00，即次日 02:00 CST），也可手动触发。
+
+## 分支保护（main）
+
+必须在 GitHub 仓库 **Settings → Branches → Branch protection rules** 为 `main` 配置以下规则：
+
+- 勾选 **Require a pull request before merging**（至少 1 个审批）。
+- 勾选 **Require status checks to pass before merging**，并将以下检查设为 **required**：
+  - `CI / Ubuntu`
+  - `CI / Windows`
+- 勾选 **Require branches to be up to date before merging**。
+- 勾选 **Require linear history**（配合 trunk-based 开发）。
+- 勾选 **Do not allow bypassing the above settings**（管理员同样禁止直推）。
+- 勾选 **Do not allow force pushes** 与 **Do not allow deletions**。
+
+> 说明：GitHub 中显示的确切检查名称为「工作流名称 / job 名称」。本仓库的 job `name` 已写成 `CI / Ubuntu` 与 `CI / Windows`，修改 job 名称时需同步更新分支保护设置与本文档。
+
+## GitHub Environment：stable
+
+在 **Settings → Environments** 新建 `stable` 环境，并配置：
+
+- **Required reviewers**：至少 1 人 — stable 发布必须人工审批（对应 ADR-0002 的渠道门禁）。
+- **Deployment branches and tags**：仅允许 `v*` 标签（或保护 main 分支）。
+- 建议开启 **Prevent self-review**，并保持不允许管理员绕过审批。
+
+`release.yml` 的发布 job 声明了 `environment: stable`，因此每次 stable 发布都会等待上述审批后才执行。
+
+## 发布流程
+
+1. PR 合并进 `main` 后，`edge.yml` 自动构建 Android APK/AAB 与 Windows 安装包，发布 `edge-<short sha>` Pre-release；发布资产包含 `SHA256SUMS`。
+2. edge 至少稳定运行 3 天、无 P0/P1 缺陷后，用 Conventional Commits + `release-please` 生成版本号与 changelog，并给版本提交打 `v*` 标签。
+3. `release.yml` 按标签指向的 commit 找到对应 `edge-<short sha>`，下载同一批产物并校验 SHA256（不重新编译），经 `stable` Environment 审批后发布 stable GitHub Release。
+4. 回滚：保留上一版 stable 安装包与 `SHA256SUMS`，需要时重新上传上一版资产。
+
+## 运行环境
+
+- Android 构建 job 显式安装 Temurin JDK 17（`actions/setup-java@v4`）。`ubuntu-latest` 已迁移至 Ubuntu 26.04（默认 JDK 25），AGP 8.x 在 JDK 25 下会导致 Gradle 启动失败并只输出裸版本号。
+
+## 缓存与加速
+
+- `subosito/flutter-action@v2` 开启 `cache: true` 与 `pub-cache: true`，缓存 Flutter SDK 与 pub 依赖（缓存 key 基于版本与 `pubspec.lock`）。
+- 工作流级 `concurrency` 取消同一 PR/分支的过期运行，节省 runner 时间。
+- 目标：`ci.yml` 单次时长 ≤ 15 分钟（ADR-0003）；超过则需要拆分 job 或优化缓存。
+
+## 版本约定
+
+- CI 优先读取仓库根 `.fvmrc`（由 env-bootstrap 任务引入）中的 Flutter 版本；`.fvmrc` 不存在时使用工作流内 `DEFAULT_FLUTTER_VERSION`（当前为 `3.35.7`，作为初始化前的兜底）。
+- 构建号使用 GitHub run number；对外版本号由 release-please 更新 `pubspec.yaml` 的 `version`，构建时附加 run number。
+
+## 占位行为（Flutter 工作区初始化前）
+
+在 `apps/pos_app/pubspec.yaml` 出现之前，各工作流的构建步骤会生成占位产物并正常通过，用于先验证 CI 骨架本身：
+
+- `ci.yml`：Ubuntu 与 Windows job 均正常执行并输出占位说明，确保分支保护所需的检查可用。
+- `edge.yml`：发布带占位文件的 `edge-<sha>` Pre-release。
+- `release.yml`：找不到对应 edge 产物时生成占位 stable 资产。
+
+env-bootstrap 完成后无需修改工作流，真实构建会自动接管。
+
+## Secrets 与权限
+
+- CI 基线仅使用内置 `GITHUB_TOKEN`：默认 `contents: read`，仅在 `edge.yml` / `release.yml` 的发布 job 申请 `contents: write`。
+- 后续 Android 签名需要 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 等 Secrets；Windows 签名同理，待签名任务落地时补充。
+- 工作流中不得打印任何密钥；签名相关步骤必须使用 Secrets 注入环境变量。
+
+## 验证
+
+- `gh workflow list` 应列出 CI、Edge、Release、Build Apple、Sim Nightly 五个工作流且状态为 `active`。
+- 新建 PR 后，`ci.yml` 的 `CI / Ubuntu` 与 `CI / Windows` 应出现在 PR 检查列表并运行。
+- 手动验证：`gh workflow run ci.yml`，再用 `gh run watch` 观察结果。
+- 修改工作流后，建议在本地用 `actionlint` 做语法与表达式检查（可选，不强制）。

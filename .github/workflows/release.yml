@@ -1,0 +1,118 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要发布的 v* 标签（例如 v0.1.0）"
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release / Stable
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: stable
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Resolve release tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$'; then
+            echo "::error::tag '$tag' does not match v* semver (expected e.g. v0.1.0)"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Collect edge artifacts for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          edge_tag="edge-$(git rev-parse --short=7 "${TAG}^{commit}")"
+          if gh release download "$edge_tag" --pattern '*' --dir dist --repo "$GITHUB_REPOSITORY"; then
+            echo "downloaded edge artifacts from $edge_tag"
+          else
+            echo "::warning::edge release $edge_tag not found; generating placeholder stable artifact"
+            printf '%s\n' \
+              "placeholder stable artifact: no edge release found for ${TAG} (${edge_tag})." \
+              > dist/stable-placeholder.txt
+          fi
+
+      - name: Normalize dist layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for dir in dist/*/; do
+            name="$(basename "$dir")"
+            tar -C "$dir" -czf "dist/${name}.tar.gz" .
+            rm -rf "$dir"
+          done
+
+      - name: Verify edge artifact checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f dist/SHA256SUMS ]; then
+            ( cd dist && sha256sum --ignore-missing -c SHA256SUMS )
+          else
+            echo "::notice::no SHA256SUMS in edge release; skipping hash verification"
+          fi
+
+      - name: Compute final checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          ( cd dist && find . -type f ! -name 'SHA256SUMS' -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS && cat SHA256SUMS )
+
+      - name: Upload stable workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stable-${{ steps.tag.outputs.tag }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish stable GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            find dist -maxdepth 1 -type f -print0 | sort -z | xargs -0 -r gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            find dist -maxdepth 1 -type f -print0 | sort -z | xargs -0 -r gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --verify-tag \
+              --generate-notes \
+              --title "$TAG"
+          fi
