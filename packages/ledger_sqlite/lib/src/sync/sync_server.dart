@@ -79,7 +79,7 @@ class SpikeSyncServer {
         final message = jsonDecode(raw) as Map<String, Object?>;
         switch (message['type']) {
           case 'hello':
-            final hello = SyncHello.fromJson(message);
+            final hello = SpikeSyncHello.fromJson(message);
             if (hello.storeId != localStoreId) {
               socket.add(
                 jsonEncode(<String, Object?>{
@@ -97,7 +97,7 @@ class SpikeSyncServer {
             }
             socket.add(
               jsonEncode(
-                SyncHello(
+                SpikeSyncHello(
                   storeId: localStoreId,
                   deviceId: _store.meta('device_id') ?? 'server',
                   vector: _store.currentVector(),

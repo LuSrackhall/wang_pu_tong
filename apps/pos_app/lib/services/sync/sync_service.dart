@@ -1,0 +1,136 @@
+import 'dart:async';
+
+import 'package:ledger_core/ledger_core.dart';
+
+/// 单条对端链路的状态。
+enum SyncLinkState {
+  /// 尚未尝试同步。
+  unknown,
+
+  /// 最近一次同步成功且数据新鲜。
+  fresh,
+
+  /// 最近一次同步成功但已超过新鲜阈值。
+  stale,
+
+  /// 最近一次尝试失败。
+  unreachable,
+}
+
+/// 对端同步状态（不做全局在线状态）。
+final class SyncPeerStatus {
+  SyncPeerStatus({required this.peerId});
+
+  final String peerId;
+
+  DateTime? lastAttemptAt;
+  DateTime? lastSuccessAt;
+  DateTime? lastFailureAt;
+  int consecutiveFailures = 0;
+  String? lastError;
+
+  /// 最近一次同步开始时对端的版本向量。
+  VersionVector peerVector = const <String, int>{};
+
+  SyncLinkState stateAt({required DateTime now, required Duration freshFor}) {
+    if (lastAttemptAt == null) {
+      return SyncLinkState.unknown;
+    }
+    final failure = lastFailureAt;
+    final success = lastSuccessAt;
+    if (failure != null && (success == null || failure.isAfter(success))) {
+      return SyncLinkState.unreachable;
+    }
+    if (success == null) {
+      return SyncLinkState.unknown;
+    }
+    return now.difference(success) <= freshFor
+        ? SyncLinkState.fresh
+        : SyncLinkState.stale;
+  }
+}
+
+/// 应用层同步服务：管理每台对端的链路状态与重试。
+///
+/// 具体传输由 [SyncMessageChannel] 提供；本服务只负责驱动协议与记录状态，
+/// 可在纯 Dart 测试中用内存通道替换。
+final class SyncService {
+  SyncService({
+    required SyncLedger ledger,
+    this.freshFor = const Duration(minutes: 5),
+    DateTime Function()? clock,
+    SyncClient Function()? clientFactory,
+  }) : _clock = clock ?? DateTime.now,
+       _clientFactory = clientFactory ?? (() => SyncClient(ledger: ledger));
+
+  final Duration freshFor;
+  final DateTime Function() _clock;
+  final SyncClient Function() _clientFactory;
+
+  final Map<String, SyncPeerStatus> _peers = <String, SyncPeerStatus>{};
+
+  /// 全部对端状态快照。
+  Map<String, SyncPeerStatus> get peers =>
+      Map<String, SyncPeerStatus>.unmodifiable(_peers);
+
+  /// 指定对端状态；未知对端返回初始状态。
+  SyncPeerStatus statusFor(String peerId) {
+    return _peers.putIfAbsent(peerId, () => SyncPeerStatus(peerId: peerId));
+  }
+
+  /// 指定对端的当前链路状态。
+  SyncLinkState stateFor(String peerId, {DateTime? now}) {
+    return statusFor(peerId).stateAt(now: now ?? _clock(), freshFor: freshFor);
+  }
+
+  /// 通过 [channel] 与 [peerId] 执行一次同步并更新链路状态。
+  Future<SyncResult> syncWith(String peerId, SyncMessageChannel channel) async {
+    final status = statusFor(peerId);
+    status.lastAttemptAt = _clock();
+    try {
+      final result = await _clientFactory().sync(channel);
+      status
+        ..lastSuccessAt = _clock()
+        ..consecutiveFailures = 0
+        ..lastError = null
+        ..peerVector = result.peerVector;
+      return result;
+    } on Object catch (error) {
+      status
+        ..lastFailureAt = _clock()
+        ..consecutiveFailures = status.consecutiveFailures + 1
+        ..lastError = error.toString();
+      rethrow;
+    }
+  }
+
+  /// 带有限重试的同步。
+  ///
+  /// [connect] 每次尝试都会创建一条新通道；失败后按 [retryDelay] 等待。
+  Future<SyncResult> syncWithRetry(
+    String peerId,
+    SyncMessageChannel Function() connect, {
+    int maxAttempts = 3,
+    Duration retryDelay = const Duration(seconds: 1),
+  }) async {
+    if (maxAttempts < 1) {
+      throw ArgumentError.value(maxAttempts, 'maxAttempts', 'must be >= 1');
+    }
+    SyncException? lastError;
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await syncWith(peerId, connect());
+      } on SyncException catch (error) {
+        lastError = error;
+        if (attempt < maxAttempts && retryDelay > Duration.zero) {
+          await Future<void>.delayed(retryDelay);
+        }
+      }
+    }
+    throw lastError ??
+        const SyncException(
+          SyncErrorCode.remoteError,
+          'sync failed without an error',
+        );
+  }
+}
