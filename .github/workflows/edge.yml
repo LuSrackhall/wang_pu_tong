@@ -154,7 +154,9 @@ jobs:
             New-Item -ItemType Directory -Force $stage | Out-Null
             Copy-Item -Path "$releaseDir/*" -Destination $stage -Recurse -Force
             $shortSha = $env:GITHUB_SHA.Substring(0, 7)
-            Compress-Archive -Path "$stage/*" -DestinationPath "dist/wangputong-edge-windows-$shortSha.zip" -Force
+            if ((Get-ChildItem $stage -Force | Measure-Object).Count -gt 0) {
+              Compress-Archive -Path "$stage/*" -DestinationPath "dist/wangputong-edge-windows-$shortSha.zip" -Force
+            }
           }
           if ((Get-ChildItem dist -Force | Measure-Object).Count -eq 0) {
             "placeholder edge artifact: Flutter workspace not bootstrapped yet (commit $env:GITHUB_SHA)." |
