@@ -299,17 +299,29 @@ final class ProductProjection {
         _updateHistory[productId] ?? const <ProductUpdateRecord>[],
       );
 
-  /// 全部价格变更，按应用顺序（HLC 升序）排列。
-  List<PriceChangeRecord> get allPriceChanges =>
-      List<PriceChangeRecord>.unmodifiable(<PriceChangeRecord>[
-        for (final list in _priceHistory.values) ...list,
-      ]);
+  /// 全部价格变更，按应用顺序（HLC 升序）排列，HLC 相同按 eventId 决胜。
+  List<PriceChangeRecord> get allPriceChanges {
+    final changes = <PriceChangeRecord>[
+      for (final list in _priceHistory.values) ...list,
+    ];
+    changes.sort((a, b) {
+      final byHlc = a.hlc.compareTo(b.hlc);
+      return byHlc != 0 ? byHlc : a.eventId.compareTo(b.eventId);
+    });
+    return List<PriceChangeRecord>.unmodifiable(changes);
+  }
 
-  /// 全部商品资料变更，按应用顺序（HLC 升序）排列。
-  List<ProductUpdateRecord> get allProductUpdates =>
-      List<ProductUpdateRecord>.unmodifiable(<ProductUpdateRecord>[
-        for (final list in _updateHistory.values) ...list,
-      ]);
+  /// 全部商品资料变更，按应用顺序（HLC 升序）排列，HLC 相同按 eventId 决胜。
+  List<ProductUpdateRecord> get allProductUpdates {
+    final updates = <ProductUpdateRecord>[
+      for (final list in _updateHistory.values) ...list,
+    ];
+    updates.sort((a, b) {
+      final byHlc = a.hlc.compareTo(b.hlc);
+      return byHlc != 0 ? byHlc : a.eventId.compareTo(b.eventId);
+    });
+    return List<ProductUpdateRecord>.unmodifiable(updates);
+  }
 
   void apply(DomainEvent event) {
     switch (event.type) {

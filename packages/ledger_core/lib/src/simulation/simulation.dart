@@ -197,6 +197,10 @@ class _SimulationEngine {
     _stats.convergenceRounds = _runConvergence();
     final postDifferences = _computeDifferences();
     final probe = _probeDuplicateImport();
+    _stats.duplicateEventsIgnored = _devices.fold<int>(
+      0,
+      (sum, device) => sum + device.duplicateImportCount,
+    );
     final failure = _checkInvariants(postDifferences, probe);
     return SimulationReport(
       seed: plan.seed,

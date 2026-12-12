@@ -215,6 +215,80 @@ void main() {
         '测试商品',
       );
     });
+
+    test('allPriceChanges/allProductUpdates 按全局 HLC 排序', () {
+      Map<String, Object?> update(String productId, String name) =>
+          <String, Object?>{
+            'product_id': productId,
+            'changed_fields': <Object?>['name'],
+            'old_values': <String, Object?>{'name': '旧名称'},
+            'new_values': <String, Object?>{'name': name},
+          };
+
+      final projection = LedgerProjection.rebuild(<LedgerEvent>[
+        _event(
+          type: 'product.created',
+          payload: _productPayload('pA'),
+          seq: 1,
+          at: _base.add(const Duration(minutes: 1)),
+        ),
+        _event(
+          type: 'product.created',
+          payload: _productPayload('pB'),
+          seq: 2,
+          at: _base.add(const Duration(minutes: 2)),
+        ),
+        _event(
+          type: 'price.changed',
+          payload: _pricePayload('pA', oldPrice: 10, newPrice: 11),
+          seq: 3,
+          at: _base.add(const Duration(minutes: 3)),
+        ),
+        _event(
+          type: 'price.changed',
+          payload: _pricePayload('pB', oldPrice: 10, newPrice: 12),
+          seq: 4,
+          at: _base.add(const Duration(minutes: 4)),
+        ),
+        _event(
+          type: 'price.changed',
+          payload: _pricePayload('pA', oldPrice: 11, newPrice: 13),
+          seq: 5,
+          at: _base.add(const Duration(minutes: 5)),
+        ),
+        _event(
+          type: 'product.updated',
+          payload: update('pA', 'A1'),
+          seq: 6,
+          at: _base.add(const Duration(minutes: 6)),
+        ),
+        _event(
+          type: 'product.updated',
+          payload: update('pB', 'B1'),
+          seq: 7,
+          at: _base.add(const Duration(minutes: 7)),
+        ),
+        _event(
+          type: 'product.updated',
+          payload: update('pA', 'A2'),
+          seq: 8,
+          at: _base.add(const Duration(minutes: 8)),
+        ),
+      ]);
+
+      expect(
+        projection.products.allPriceChanges
+            .map((record) => record.productId)
+            .toList(),
+        <String>['pA', 'pB', 'pA'],
+      );
+      expect(
+        projection.products.allProductUpdates
+            .map((record) => record.productId)
+            .toList(),
+        <String>['pA', 'pB', 'pA'],
+      );
+    });
   });
 
   group('库存投影', () {

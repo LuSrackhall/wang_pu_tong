@@ -107,6 +107,18 @@ void main() {
       expect(report.stats.duplicateImportProbeSecondInserted, 0);
     });
 
+    test('报告汇总各设备的重复导入次数', () {
+      final plan = SimulationPlanGenerator.generate(seed: 3);
+      final report = SimulationRunner().run(plan);
+      final statsJson = report.toJson()['stats'] as Map<String, Object?>;
+
+      expect(report.stats.duplicateEventsIgnored, greaterThan(0));
+      expect(
+        statsJson['duplicate_events_ignored'],
+        report.stats.duplicateEventsIgnored,
+      );
+    });
+
     test('短跑 100 个 seed 全部通过', () {
       final stopwatch = Stopwatch()..start();
       for (var seed = 1; seed <= 100; seed++) {
