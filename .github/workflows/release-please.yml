@@ -1,0 +1,43 @@
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    name: Release Please / Version PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require RELEASE_PLEASE_TOKEN
+        env:
+          TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::缺少 RELEASE_PLEASE_TOKEN：自动发布链路需要细粒度 PAT（contents: write + pull-requests: write），否则 release-please 创建的 tag 不会触发 release.yml。请配置该 Secret，或合入版本 PR 后手动执行 gh workflow run release.yml -f tag=vX.Y.Z。"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run release-please
+        uses: googleapis/release-please-action@v4
+        with:
+          # RELEASE_PLEASE_TOKEN 是硬性前提：GITHUB_TOKEN 创建的 tag 不会触发 release.yml。
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

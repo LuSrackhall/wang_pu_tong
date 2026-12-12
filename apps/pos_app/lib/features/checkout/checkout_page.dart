@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../platform/hardware_providers.dart';
+import '../../platform/hardware_settings.dart';
+import '../../platform/pos_hardware.dart';
 import '../products/product_formatters.dart';
 import '../returns/returns_page.dart';
 import '../shifts/widgets/shift_bar.dart';
@@ -26,9 +29,15 @@ class CheckoutPage extends ConsumerStatefulWidget {
 
 class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   final TextEditingController _barcodeController = TextEditingController();
+  final FocusNode _barcodeFocusNode = FocusNode();
   MobileScannerController? _scannerController;
   bool _scannerOpen = false;
   bool _busy = false;
+
+  PosHardware? _boundHardware;
+  StreamSubscription<ScanEvent>? _scanSubscription;
+  String? _scannerError;
+  String? _lastDisplaySignature;
 
   bool get _isAndroid => Platform.isAndroid;
 
@@ -44,13 +53,56 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         detectionSpeed: DetectionSpeed.noDuplicates,
       );
     }
+    _bindScanner(ref.read(posHardwareProvider));
   }
 
   @override
   void dispose() {
     _barcodeController.dispose();
+    _barcodeFocusNode.dispose();
     _scannerController?.dispose();
+    unawaited(_scanSubscription?.cancel());
+    unawaited(_boundHardware?.scanner.stop());
     super.dispose();
+  }
+
+  void _bindScanner(PosHardware hardware) {
+    if (identical(hardware, _boundHardware)) {
+      return;
+    }
+    final PosHardware? previous = _boundHardware;
+    _boundHardware = hardware;
+    if (previous != null) {
+      unawaited(previous.scanner.stop());
+    }
+    unawaited(_scanSubscription?.cancel());
+    _scanSubscription = hardware.scanner.scans.listen(_handleHardwareScan);
+    unawaited(_startScanner(hardware));
+  }
+
+  Future<void> _startScanner(PosHardware hardware) async {
+    try {
+      await hardware.scanner.start();
+      if (mounted) {
+        setState(() => _scannerError = null);
+      }
+    } catch (error) {
+      debugPrint('扫码枪启动失败：$error');
+      if (mounted) {
+        setState(() => _scannerError = '$error');
+      }
+    }
+  }
+
+  void _handleHardwareScan(ScanEvent event) {
+    if (!mounted || _barcodeFocusNode.hasFocus) {
+      return;
+    }
+    final ModalRoute<dynamic>? route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) {
+      return;
+    }
+    unawaited(_addScanned(event.code));
   }
 
   @override
@@ -58,6 +110,21 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final AsyncValue<CheckoutState> checkout = ref.watch(
       checkoutControllerProvider,
     );
+    ref.listen<PosHardware>(posHardwareProvider, (
+      PosHardware? previous,
+      PosHardware next,
+    ) {
+      _bindScanner(next);
+    });
+    ref.listen<AsyncValue<CheckoutState>>(checkoutControllerProvider, (
+      AsyncValue<CheckoutState>? previous,
+      AsyncValue<CheckoutState> next,
+    ) {
+      final CheckoutState? state = next.value;
+      if (state != null) {
+        unawaited(_pushCustomerDisplay(state));
+      }
+    });
 
     return Scaffold(
       appBar: AppBar(
@@ -105,6 +172,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                 child: TextField(
                   key: const ValueKey<String>('checkout-barcode-field'),
                   controller: _barcodeController,
+                  focusNode: _barcodeFocusNode,
                   decoration: const InputDecoration(
                     labelText: '扫码或输入条码',
                     prefixIcon: Icon(Icons.qr_code),
@@ -138,6 +206,31 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
             ],
           ),
         ),
+        if (_scannerError != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Card(
+              key: const ValueKey<String>('checkout-scanner-error'),
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: <Widget>[
+                    const Icon(Icons.warning_amber_rounded),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('扫码枪不可用：$_scannerError')),
+                    TextButton(
+                      key: const ValueKey<String>('checkout-scanner-retry'),
+                      onPressed: _boundHardware == null
+                          ? null
+                          : () => unawaited(_startScanner(_boundHardware!)),
+                      child: const Text('重试'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         if (_scannerOpen) _buildScannerArea(),
         Expanded(
           child: state.cart.isEmpty
@@ -551,7 +644,63 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
             ? '该收银单已提交过，未重复计账'
             : '结账成功：${formatMoney(commit.receipt.total)}',
       );
+      await _applyHardwareAfterCheckout(commit, result.payments);
     });
+  }
+
+  /// 结账后的外设动作：自动打印小票、现金支付开钱箱。
+  ///
+  /// 外设失败不影响已经完成的结账，只提示用户。
+  Future<void> _applyHardwareAfterCheckout(
+    CommitSaleResult commit,
+    List<CheckoutPayment> payments,
+  ) async {
+    final HardwareSettings settings = ref.read(hardwareSettingsProvider);
+    final PosHardware hardware = ref.read(posHardwareProvider);
+    final bool hasPrinter = settings.printerName.trim().isNotEmpty;
+    if (settings.autoPrintReceipt && hasPrinter && !commit.duplicate) {
+      try {
+        await hardware.printer.printReceipt(commit.receipt);
+      } catch (error) {
+        if (mounted) {
+          _showMessage('结账成功，但小票打印失败：$error', error: true);
+        }
+      }
+    }
+    final bool paidInCash = payments.any(
+      (CheckoutPayment payment) => payment.method == PaymentMethods.cash,
+    );
+    if (settings.openCashDrawerOnCash && hasPrinter && paidInCash) {
+      try {
+        await hardware.cashDrawer.open();
+      } catch (error) {
+        if (mounted) {
+          _showMessage('小票已打印，但钱箱打开失败：$error', error: true);
+        }
+      }
+    }
+  }
+
+  Future<void> _pushCustomerDisplay(CheckoutState state) async {
+    final HardwareSettings settings = ref.read(hardwareSettingsProvider);
+    if (settings.customerDisplayMode == CustomerDisplayMode.disabled) {
+      return;
+    }
+    final String signature =
+        '${state.cart.lines.length}:${state.cart.total.toStringAsFixed(2)}';
+    if (signature == _lastDisplaySignature) {
+      return;
+    }
+    _lastDisplaySignature = signature;
+    final PosHardware hardware = ref.read(posHardwareProvider);
+    try {
+      await hardware.customerDisplay.showLines(<String>[
+        '合计 ${formatMoney(state.cart.total)}',
+        '商品 ${state.cart.lines.length} 件',
+      ]);
+    } catch (_) {
+      // 客显异常不阻断收银流程。
+    }
   }
 
   Future<void> _run(

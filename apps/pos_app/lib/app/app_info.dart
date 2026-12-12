@@ -2,5 +2,8 @@
 abstract final class AppInfo {
   static const String name = '旺铺通';
   static const String description = '离线优先收银系统';
-  static const String version = '0.1.0+1';
+  static const String version = String.fromEnvironment(
+    'GC_APP_VERSION',
+    defaultValue: '0.1.0+1',
+  );
 }

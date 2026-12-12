@@ -12,10 +12,12 @@ import '../features/pairing/pairing_scan_page.dart';
 import '../features/products/products_page.dart';
 import '../features/reports/reports_page.dart';
 import '../features/settings/device_info_page.dart';
+import '../features/settings/hardware_page.dart';
 import '../features/settings/hub_role_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/shifts/shift_page.dart';
 import '../features/sync/sync_status_page.dart';
+import '../features/updates/update_page.dart';
 import 'shell/app_shell.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -136,6 +138,18 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
                     name: 'hubRole',
                     builder: (BuildContext context, GoRouterState state) =>
                         const HubRolePage(),
+                  ),
+                  GoRoute(
+                    path: 'update',
+                    name: 'appUpdate',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const UpdatePage(),
+                  ),
+                  GoRoute(
+                    path: 'hardware',
+                    name: 'hardware',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const HardwarePage(),
                   ),
                 ],
               ),

@@ -1,5 +1,6 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 /// 应用外层导航壳：窄屏使用底部导航，宽屏使用侧边导航。
@@ -75,8 +76,9 @@ class AppShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool isWide = MediaQuery.sizeOf(context).width >= 840;
 
+    final Widget content;
     if (isWide) {
-      return Scaffold(
+      content = Scaffold(
         body: Row(
           children: <Widget>[
             NavigationRail(
@@ -91,15 +93,31 @@ class AppShell extends StatelessWidget {
           ],
         ),
       );
+    } else {
+      content = Scaffold(
+        body: navigationShell,
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: navigationShell.currentIndex,
+          onDestinationSelected: _onDestinationSelected,
+          destinations: _destinations,
+        ),
+      );
     }
 
-    return Scaffold(
-      body: navigationShell,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: navigationShell.currentIndex,
-        onDestinationSelected: _onDestinationSelected,
-        destinations: _destinations,
-      ),
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.f1): () =>
+            _onDestinationSelected(0),
+        const SingleActivator(LogicalKeyboardKey.f2): () =>
+            _onDestinationSelected(1),
+        const SingleActivator(LogicalKeyboardKey.f3): () =>
+            _onDestinationSelected(2),
+        const SingleActivator(LogicalKeyboardKey.f4): () =>
+            _onDestinationSelected(3),
+        const SingleActivator(LogicalKeyboardKey.f5): () =>
+            _onDestinationSelected(4),
+      },
+      child: Focus(autofocus: true, child: content),
     );
   }
 
