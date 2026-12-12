@@ -83,6 +83,17 @@ jobs:
               "placeholder edge artifact: Flutter workspace not bootstrapped yet (commit ${GITHUB_SHA})." \
               > dist/edge-placeholder-android.txt
           fi
+          cat > dist/BUILD-INFO.txt <<EOF
+          旺铺通构建信息
+          commit: ${GITHUB_SHA}
+          short_sha: $(git rev-parse --short=7 HEAD)
+
+          产物签名状态：
+          - Android APK/AAB: debug-signed（Flutter 默认 debug keystore，仅用于测试安装，不能用于应用商店发布）
+          - Windows zip: unsigned
+          - Apple builds（异步附加）: unsigned
+          - HarmonyOS HAP（异步附加）: unsigned
+          EOF
 
       - name: Upload Android edge artifacts
         uses: actions/upload-artifact@v4
