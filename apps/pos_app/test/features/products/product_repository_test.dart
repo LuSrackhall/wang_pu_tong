@@ -2,6 +2,10 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/features/checkout/data/checkout_local_store.dart';
+import 'package:pos_app/features/checkout/data/checkout_repository.dart';
+import 'package:pos_app/features/checkout/domain/checkout_models.dart';
+import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
 
 ProductRepository _repositoryFor(SqliteEventStore store) {
@@ -318,6 +322,112 @@ void main() {
         throwsArgumentError,
       );
       expect(store.count(), 1);
+    });
+  });
+
+  group('ProductRepository SKU 唯一性', () {
+    test('重复 SKU 创建被拒绝且不写入事件', () {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase());
+      final repository = _repositoryFor(store);
+      repository.createProduct(
+        sku: 'DUP-1',
+        name: 'Z 商品',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: 10,
+      );
+
+      expect(
+        () => repository.createProduct(
+          sku: ' DUP-1 ',
+          name: 'A 商品',
+          category: '饮料',
+          unit: '瓶',
+          initialPrice: 12,
+        ),
+        throwsA(isA<ProductValidationException>()),
+      );
+      expect(store.count(), 1);
+      expect(repository.listProducts(), hasLength(1));
+    });
+
+    test('编辑为其他商品 SKU 被拒绝，保持自身 SKU 允许', () {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase());
+      final repository = _repositoryFor(store);
+      final first = repository.createProduct(
+        sku: 'SKU-A',
+        name: '商品 A',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: 10,
+      );
+      repository.createProduct(
+        sku: 'SKU-B',
+        name: '商品 B',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: 12,
+      );
+
+      expect(
+        () =>
+            repository.updateProduct(productId: first.productId, sku: 'SKU-B'),
+        throwsA(isA<ProductValidationException>()),
+      );
+      expect(store.count(), 2);
+
+      final unchanged = repository.updateProduct(
+        productId: first.productId,
+        sku: 'SKU-A',
+        name: '商品 A 改名',
+      );
+      expect(unchanged.sku, 'SKU-A');
+      expect(unchanged.name, '商品 A 改名');
+      expect(store.count(), 3);
+    });
+
+    test('历史重复 SKU 扫码不静默选择', () {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase());
+      final productRepository = _repositoryFor(store);
+      productRepository.createProduct(
+        sku: 'DUP-1',
+        name: 'Z 商品',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: 10,
+      );
+      // 绕过仓储校验直接写入历史重复 SKU 事件，模拟历史数据。
+      store.appendNew(
+        storeId: 'store-test',
+        deviceId: 'device-test',
+        type: 'product.created',
+        payload: <String, Object?>{
+          'product_id': newEventId(),
+          'sku': 'DUP-1',
+          'name': 'A 商品',
+          'category': '饮料',
+          'unit': '瓶',
+          'initial_price': 12,
+        },
+      );
+      final checkout = CheckoutRepository(
+        eventStore: store,
+        localStore: CheckoutLocalStore(store.database),
+        productRepository: productRepository,
+        permissions: CheckoutPermissions(store),
+        storeId: 'store-test',
+        deviceId: 'device-test',
+      );
+
+      expect(
+        () => checkout.findProductByBarcode('DUP-1'),
+        throwsA(
+          predicate<CheckoutException>(
+            (CheckoutException error) => error.message.contains('多个商品'),
+          ),
+        ),
+      );
+      expect(checkout.findProductByBarcode('UNKNOWN-SKU'), isNull);
     });
   });
 }

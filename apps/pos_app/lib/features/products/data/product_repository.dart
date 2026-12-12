@@ -1,5 +1,15 @@
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
+/// 商品资料业务校验错误。
+final class ProductValidationException implements Exception {
+  ProductValidationException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// 商品详情：当前资料、价格历史与资料变更历史。
 class ProductDetail {
   const ProductDetail({
@@ -92,6 +102,7 @@ class ProductRepository {
     final normalizedSku = _requiredText(sku, 'SKU');
     final normalizedName = _requiredText(name, '商品名称');
     _requireNonNegative(initialPrice, '初始售价');
+    _requireUniqueSku(normalizedSku);
     final productId = newEventId();
     _eventStore.appendNew(
       storeId: _storeId,
@@ -129,6 +140,7 @@ class ProductRepository {
     if (sku != null) {
       final value = _requiredText(sku, 'SKU');
       if (value != current.sku) {
+        _requireUniqueSku(value, excludeProductId: productId);
         changes['sku'] = value;
       }
     }
@@ -267,6 +279,16 @@ class ProductRepository {
       throw ArgumentError('$field不能为空');
     }
     return trimmed;
+  }
+
+  void _requireUniqueSku(String sku, {String? excludeProductId}) {
+    final bool duplicated = _ledger().products.products.values.any(
+      (ProductRecord product) =>
+          product.productId != excludeProductId && product.sku.trim() == sku,
+    );
+    if (duplicated) {
+      throw ProductValidationException('SKU 已存在：$sku');
+    }
   }
 
   static void _requireNonNegative(num value, String field) {
