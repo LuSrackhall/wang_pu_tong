@@ -68,6 +68,7 @@ jobs:
           set -euo pipefail
           cd dist
           zip -r "${{ steps.src.outputs.asset }}" "${{ steps.src.outputs.artifact }}"
+          sha256sum "${{ steps.src.outputs.asset }}" > "${{ steps.src.outputs.asset }}.sha256"
 
       - name: Attach to edge release
         env:
@@ -89,5 +90,5 @@ jobs:
             echo "::error::edge release $EDGE_TAG not found after waiting; cannot attach $ASSET"
             exit 1
           fi
-          gh release upload "$EDGE_TAG" "dist/$ASSET" --clobber --repo "$GITHUB_REPOSITORY"
-          echo "attached $ASSET to $EDGE_TAG"
+          gh release upload "$EDGE_TAG" "dist/$ASSET" "dist/$ASSET.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+          echo "attached $ASSET and $ASSET.sha256 to $EDGE_TAG"
