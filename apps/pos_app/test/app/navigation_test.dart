@@ -6,6 +6,8 @@ import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/app/app.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/products/data/product_repository_provider.dart';
+import 'package:pos_app/features/stock/data/stock_repository.dart';
+import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
 
 void main() {
   testWidgets('底部导航覆盖收银、商品、库存、报表、设置', (WidgetTester tester) async {
@@ -16,11 +18,20 @@ void main() {
       storeId: 'store-test',
       deviceId: 'device-test',
     );
+    final stockRepository = StockRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           productRepositoryProvider.overrideWith((Ref ref) async => repository),
+          stockRepositoryProvider.overrideWith(
+            (Ref ref) async => stockRepository,
+          ),
         ],
         child: const WangPuTongApp(),
       ),
