@@ -1,0 +1,95 @@
+name: Sim Nightly
+
+on:
+  schedule:
+    # UTC 18:00 = 次日 02:00（CST，UTC+8）
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sim-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DEFAULT_FLUTTER_VERSION: "3.35.7"
+
+jobs:
+  simulate:
+    name: Sim Nightly / Random
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect simulator
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f tools/simulator/pubspec.yaml ]; then
+            echo "simulator=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "simulator=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Sim nightly placeholder::tools/simulator not present yet; skipping long simulation."
+          fi
+          version="$DEFAULT_FLUTTER_VERSION"
+          if [ -f .fvmrc ]; then
+            parsed="$(python3 -c 'import json, pathlib; data = json.loads(pathlib.Path(".fvmrc").read_text(encoding="utf-8")); print(data.get("flutter", "") if isinstance(data, dict) else "")')"
+            if [ -n "$parsed" ]; then
+              version="$parsed"
+            fi
+          fi
+          echo "flutter_version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Flutter
+        if: steps.detect.outputs.simulator == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ steps.detect.outputs.flutter_version }}
+          cache: true
+          pub-cache: true
+
+      - name: Install dependencies
+        if: steps.detect.outputs.simulator == 'true'
+        run: flutter pub get
+
+      - name: Run long random simulation
+        if: steps.detect.outputs.simulator == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/sim-failures
+          dart run tools/simulator \
+            --long \
+            --seed-random \
+            --duration 3600 \
+            --report artifacts/sim-report.json \
+            --failure-seed-dir artifacts/sim-failures
+
+      - name: Placeholder result
+        if: steps.detect.outputs.simulator != 'true'
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          printf '%s\n' '{"status":"placeholder","reason":"tools/simulator not present yet"}' > artifacts/sim-report.json
+          {
+            echo "## 夜间模拟占位运行"
+            echo ""
+            echo "tools/simulator 尚未创建；本 workflow 仅验证定时调度骨架。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload simulation report and failure seeds
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-nightly-${{ github.run_id }}
+          path: |
+            artifacts/sim-report.json
+            artifacts/sim-failures/**
+          if-no-files-found: ignore
+          retention-days: 14

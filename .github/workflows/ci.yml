@@ -1,0 +1,172 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # env-bootstrap 引入 .fvmrc 后以 .fvmrc 为准，此值仅作为初始化前的兜底
+  DEFAULT_FLUTTER_VERSION: "3.35.7"
+
+jobs:
+  ubuntu:
+    name: CI / Ubuntu
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect Flutter workspace
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f apps/pos_app/pubspec.yaml ]; then
+            echo "workspace=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "workspace=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=CI baseline::Flutter workspace not bootstrapped yet; running placeholder checks."
+          fi
+          version="$DEFAULT_FLUTTER_VERSION"
+          if [ -f .fvmrc ]; then
+            parsed="$(python3 -c 'import json, pathlib; data = json.loads(pathlib.Path(".fvmrc").read_text(encoding="utf-8")); print(data.get("flutter", "") if isinstance(data, dict) else "")')"
+            if [ -n "$parsed" ]; then
+              version="$parsed"
+            fi
+          fi
+          echo "flutter_version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Flutter
+        if: steps.detect.outputs.workspace == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ steps.detect.outputs.flutter_version }}
+          cache: true
+          pub-cache: true
+
+      - name: Install dependencies
+        if: steps.detect.outputs.workspace == 'true'
+        run: flutter pub get
+
+      - name: Check formatting
+        if: steps.detect.outputs.workspace == 'true'
+        run: dart format --set-exit-if-changed .
+
+      - name: Analyze
+        if: steps.detect.outputs.workspace == 'true'
+        run: flutter analyze
+
+      - name: Test ledger_core
+        if: steps.detect.outputs.workspace == 'true'
+        run: |
+          if [ -f packages/ledger_core/pubspec.yaml ]; then
+            dart test packages/ledger_core
+          else
+            echo "packages/ledger_core not present yet; skipped"
+          fi
+
+      - name: Simulator smoke
+        if: steps.detect.outputs.workspace == 'true'
+        run: |
+          if [ -f tools/simulator/pubspec.yaml ]; then
+            dart run tools/simulator --smoke
+          else
+            echo "tools/simulator not present yet; skipped"
+          fi
+
+      - name: Build Android release APK
+        if: steps.detect.outputs.workspace == 'true'
+        run: flutter build apk --release --split-per-abi
+
+      - name: Upload Android artifacts
+        if: steps.detect.outputs.workspace == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-apk
+          path: apps/pos_app/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Placeholder result
+        if: steps.detect.outputs.workspace != 'true'
+        run: |
+          {
+            echo "## CI 基线占位运行"
+            echo ""
+            echo "Flutter 工作区尚未初始化（缺少 apps/pos_app/pubspec.yaml）。"
+            echo "本 job 只验证 CI 骨架；env-bootstrap 完成后将自动执行真实检查与构建。"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    name: CI / Windows
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect Flutter workspace
+        id: detect
+        shell: pwsh
+        run: |
+          if (Test-Path "apps/pos_app/pubspec.yaml") {
+            "workspace=true" >> $env:GITHUB_OUTPUT
+          } else {
+            "workspace=false" >> $env:GITHUB_OUTPUT
+            Write-Host "::notice title=CI baseline::Flutter workspace not bootstrapped yet; running placeholder checks."
+          }
+          $version = $env:DEFAULT_FLUTTER_VERSION
+          if (Test-Path ".fvmrc") {
+            $parsed = (Get-Content ".fvmrc" -Raw | ConvertFrom-Json).flutter
+            if ($parsed) { $version = $parsed }
+          }
+          "flutter_version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Set up Flutter
+        if: steps.detect.outputs.workspace == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ steps.detect.outputs.flutter_version }}
+          cache: true
+          pub-cache: true
+
+      - name: Install dependencies
+        if: steps.detect.outputs.workspace == 'true'
+        run: flutter pub get
+
+      - name: Build Windows release
+        if: steps.detect.outputs.workspace == 'true'
+        run: flutter build windows --release
+
+      - name: Upload Windows build
+        if: steps.detect.outputs.workspace == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: apps/pos_app/build/windows/x64/runner/Release/**
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Placeholder result
+        if: steps.detect.outputs.workspace != 'true'
+        shell: pwsh
+        run: |
+          @(
+            "## CI 基线占位运行",
+            "",
+            "Flutter 工作区尚未初始化（缺少 apps/pos_app/pubspec.yaml）。",
+            "本 job 只验证 CI 骨架；env-bootstrap 完成后将自动执行真实构建。"
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
