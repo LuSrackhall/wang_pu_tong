@@ -53,7 +53,7 @@ class GitHubReleaseSource implements ReleaseSource {
 
   @override
   Future<Map<String, String>> fetchChecksums(ReleaseInfo release) async {
-    final ReleaseAsset? checksumAsset = _findChecksumAsset(release);
+    final ReleaseAsset? checksumAsset = findChecksumAsset(release);
     if (checksumAsset == null) {
       return const <String, String>{};
     }
@@ -65,30 +65,40 @@ class GitHubReleaseSource implements ReleaseSource {
   }
 
   /// 解析 `sha256sum` 格式文本（`<hash>  <name>` 或 `<hash> *<name>`）。
+  /// 文件名去除 `./` 前缀并保留空格，键为纯文件名。
   static Map<String, String> parseChecksums(String content) {
     final Map<String, String> checksums = <String, String>{};
+    final RegExp linePattern = RegExp(r'^([0-9a-fA-F]{64})\s+[ *]?(.+)$');
     for (final String line in content.split('\n')) {
       final String trimmed = line.trim();
       if (trimmed.isEmpty) {
         continue;
       }
-      final List<String> parts = trimmed.split(RegExp(r'\s+'));
-      if (parts.length < 2) {
+      final RegExpMatch? match = linePattern.firstMatch(trimmed);
+      if (match == null) {
         continue;
       }
-      final String hash = parts.first;
-      final String name = parts.last.replaceFirst(RegExp(r'^\*'), '');
-      if (RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(hash) && name.isNotEmpty) {
-        checksums[name] = hash.toLowerCase();
+      String name = match.group(2)!.trim();
+      while (name.startsWith('./')) {
+        name = name.substring(2);
+      }
+      name = name.replaceFirst(RegExp(r'^\*'), '');
+      if (name.isNotEmpty) {
+        checksums[name] = match.group(1)!.toLowerCase();
       }
     }
     return checksums;
   }
 
-  ReleaseAsset? _findChecksumAsset(ReleaseInfo release) {
+  /// 优先返回 `SHA256SUMS-windows.txt`，其次 `SHA256SUMS`（大小写不敏感）。
+  static ReleaseAsset? findChecksumAsset(ReleaseInfo release) {
     for (final ReleaseAsset asset in release.assets) {
-      final String name = asset.name.toUpperCase();
-      if (name == 'SHA256SUMS' || name.endsWith('SHA256SUMS-WINDOWS.TXT')) {
+      if (asset.name.toUpperCase() == 'SHA256SUMS-WINDOWS.TXT') {
+        return asset;
+      }
+    }
+    for (final ReleaseAsset asset in release.assets) {
+      if (asset.name.toUpperCase() == 'SHA256SUMS') {
         return asset;
       }
     }

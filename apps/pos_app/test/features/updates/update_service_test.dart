@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_app/features/updates/application/update_service.dart';
 import 'package:pos_app/features/updates/data/github_release_source.dart';
@@ -22,6 +24,21 @@ class _FakeReleaseSource implements ReleaseSource {
   @override
   Future<Map<String, String>> fetchChecksums(ReleaseInfo release) async {
     return const <String, String>{};
+  }
+}
+
+class _ChecksumReleaseSource implements ReleaseSource {
+  _ChecksumReleaseSource(this.releases, this.checksums);
+
+  final List<ReleaseInfo> releases;
+  final Map<String, String> checksums;
+
+  @override
+  Future<List<ReleaseInfo>> fetchReleases() async => releases;
+
+  @override
+  Future<Map<String, String>> fetchChecksums(ReleaseInfo release) async {
+    return checksums;
   }
 }
 
@@ -281,6 +298,123 @@ void main() {
     });
   });
 
+  group('downloadInstaller', () {
+    Future<HttpServer> startServer(List<int> bytes) async {
+      final HttpServer server = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      server.listen((HttpRequest request) async {
+        request.response.add(bytes);
+        await request.response.close();
+      });
+      return server;
+    }
+
+    ReleaseInfo releaseFor(HttpServer server, String assetName) {
+      return _release(
+        tag: 'v0.2.0',
+        publishedAt: DateTime.utc(2026, 12, 5),
+        assets: <ReleaseAsset>[
+          ReleaseAsset(
+            name: assetName,
+            downloadUrl:
+                'http://${server.address.address}:${server.port}/$assetName',
+          ),
+        ],
+      );
+    }
+
+    test('校验和条目带 ./ 前缀时下载校验通过', () async {
+      final Directory tempDir = await Directory.systemTemp.createTemp(
+        'wpt-update-download-',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final List<int> bytes = utf8.encode('installer-binary');
+      final HttpServer server = await startServer(bytes);
+      addTearDown(() => server.close(force: true));
+
+      const String assetName = 'wangputong-setup-0.2.0-x64.exe';
+      final ReleaseInfo release = releaseFor(server, assetName);
+      final String digest = sha256.convert(bytes).toString();
+      final Map<String, String> checksums = GitHubReleaseSource.parseChecksums(
+        '$digest  ./$assetName\n',
+      );
+      final UpdateService service = UpdateService(
+        source: _ChecksumReleaseSource(<ReleaseInfo>[release], checksums),
+        settingsStore: _MemorySettingsStore(),
+        tempDirectoryProvider: () async => tempDir,
+      );
+
+      final UpdateInstallResult result = await service.downloadInstaller(
+        release,
+      );
+
+      expect(result.checksumVerified, isTrue);
+      expect(result.installer.existsSync(), isTrue);
+    });
+
+    test('校验和非空但缺少安装包条目时删除文件并抛出 UpdateException', () async {
+      final Directory tempDir = await Directory.systemTemp.createTemp(
+        'wpt-update-missing-',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final List<int> bytes = utf8.encode('installer-binary');
+      final HttpServer server = await startServer(bytes);
+      addTearDown(() => server.close(force: true));
+
+      const String assetName = 'wangputong-setup-0.2.0-x64.exe';
+      final ReleaseInfo release = releaseFor(server, assetName);
+      final String digest = sha256.convert(bytes).toString();
+      final Map<String, String> checksums = <String, String>{
+        'other-file.zip': digest,
+      };
+      final UpdateService service = UpdateService(
+        source: _ChecksumReleaseSource(<ReleaseInfo>[release], checksums),
+        settingsStore: _MemorySettingsStore(),
+        tempDirectoryProvider: () async => tempDir,
+      );
+
+      await expectLater(
+        service.downloadInstaller(release),
+        throwsA(
+          isA<UpdateException>().having(
+            (UpdateException error) => error.message,
+            'message',
+            contains('校验和文件缺少安装包'),
+          ),
+        ),
+      );
+      final File installer = File('${tempDir.path}/updates/$assetName');
+      expect(installer.existsSync(), isFalse);
+    });
+
+    test('没有校验和资产时保持未校验兼容路径', () async {
+      final Directory tempDir = await Directory.systemTemp.createTemp(
+        'wpt-update-nosums-',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final List<int> bytes = utf8.encode('installer-binary');
+      final HttpServer server = await startServer(bytes);
+      addTearDown(() => server.close(force: true));
+
+      const String assetName = 'wangputong-setup-0.2.0-x64.exe';
+      final ReleaseInfo release = releaseFor(server, assetName);
+      final UpdateService service = UpdateService(
+        source: _FakeReleaseSource(<ReleaseInfo>[release]),
+        settingsStore: _MemorySettingsStore(),
+        tempDirectoryProvider: () async => tempDir,
+      );
+
+      final UpdateInstallResult result = await service.downloadInstaller(
+        release,
+      );
+
+      expect(result.checksumVerified, isFalse);
+      expect(result.installer.existsSync(), isTrue);
+    });
+  });
+
   group('文件与解析', () {
     test('FileUpdateSettingsStore 读写渠道', () async {
       final Directory directory = await Directory.systemTemp.createTemp(
@@ -310,6 +444,53 @@ void main() {
         contains('wangputong-windows-x64-portable-0.2.0.zip'),
       );
       expect(checksums.keys, isNot(contains('ignored.txt')));
+    });
+
+    test('parseChecksums 去除 ./ 前缀并支持 *./ 与含空格文件名', () {
+      const String content =
+          'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  ./wangputong-setup-0.2.0-x64.exe\n'
+          'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *./wangputong-windows-x64-portable-0.2.0.zip\n'
+          'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  my installer file.exe\n'
+          'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\n'
+          'not-a-hash  ignored.txt\n';
+      final Map<String, String> checksums = GitHubReleaseSource.parseChecksums(
+        content,
+      );
+      expect(
+        checksums['wangputong-setup-0.2.0-x64.exe'],
+        'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      );
+      expect(
+        checksums['wangputong-windows-x64-portable-0.2.0.zip'],
+        'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      );
+      expect(
+        checksums['my installer file.exe'],
+        'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+      );
+      expect(checksums.keys, isNot(contains('ignored.txt')));
+      expect(checksums, hasLength(3));
+    });
+
+    test('findChecksumAsset 优先选择 SHA256SUMS-windows.txt', () {
+      final ReleaseInfo release = _release(
+        tag: 'v0.2.0',
+        publishedAt: DateTime.utc(2026, 12, 5),
+        assets: const <ReleaseAsset>[
+          ReleaseAsset(
+            name: 'SHA256SUMS',
+            downloadUrl: 'https://example.test/SHA256SUMS',
+          ),
+          ReleaseAsset(
+            name: 'SHA256SUMS-windows.txt',
+            downloadUrl: 'https://example.test/SHA256SUMS-windows.txt',
+          ),
+        ],
+      );
+      expect(
+        GitHubReleaseSource.findChecksumAsset(release)?.name,
+        'SHA256SUMS-windows.txt',
+      );
     });
 
     test('ReleaseInfo.fromJson 解析资产与版本', () {

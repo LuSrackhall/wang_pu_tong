@@ -68,12 +68,14 @@ class UpdateService {
     String? currentVersion,
     DateTime? buildTimestamp,
     String? buildCommitSha,
+    Future<Directory> Function()? tempDirectoryProvider,
   }) : _source = source,
        _settingsStore = settingsStore,
        _clock = clock ?? DateTime.now,
        _currentVersion = currentVersion ?? defaultCurrentVersion(),
        _buildTimestamp = buildTimestamp ?? defaultBuildTimestamp(),
-       _buildCommitSha = buildCommitSha ?? defaultBuildCommitSha();
+       _buildCommitSha = buildCommitSha ?? defaultBuildCommitSha(),
+       _tempDirectoryProvider = tempDirectoryProvider ?? getTemporaryDirectory;
 
   final ReleaseSource _source;
   final UpdateSettingsStore _settingsStore;
@@ -81,6 +83,7 @@ class UpdateService {
   final String _currentVersion;
   final DateTime? _buildTimestamp;
   final String? _buildCommitSha;
+  final Future<Directory> Function() _tempDirectoryProvider;
 
   /// 构建时通过 `--dart-define=GC_APP_VERSION=<版本号>` 写入的版本号。
   static String defaultCurrentVersion() {
@@ -216,7 +219,7 @@ class UpdateService {
     if (asset == null) {
       throw const UpdateException('该版本没有提供 Windows 安装包');
     }
-    final Directory directory = await getTemporaryDirectory();
+    final Directory directory = await _tempDirectoryProvider();
     final File installer = File('${directory.path}/updates/${asset.name}');
     await installer.parent.create(recursive: true);
 
@@ -254,9 +257,14 @@ class UpdateService {
       // 校验和只是额外保障；下载失败时仍允许安装，但结果标记未校验。
       return UpdateInstallResult(installer: installer, checksumVerified: false);
     }
+    if (checksums.isEmpty) {
+      // 历史 release 可能完全没有校验和文件：兼容旧行为，标记未校验。
+      return UpdateInstallResult(installer: installer, checksumVerified: false);
+    }
     final String? expected = checksums[asset.name];
     if (expected == null) {
-      return UpdateInstallResult(installer: installer, checksumVerified: false);
+      await installer.delete();
+      throw UpdateException('校验和文件缺少安装包 ${asset.name} 的条目，已删除下载文件');
     }
     final Digest digest = sha256.convert(await installer.readAsBytes());
     if (digest.toString().toLowerCase() != expected) {
