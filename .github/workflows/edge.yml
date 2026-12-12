@@ -189,6 +189,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download edge artifacts
         uses: actions/download-artifact@v4
         with:
@@ -223,14 +228,40 @@ jobs:
           if [ -z "$tag" ]; then
             tag="edge-$(date -u +%Y%m%d-%H%M)-${short}"
           fi
-          notes="自动构建的 edge 渠道产物。commit: ${GITHUB_SHA}"
+          prev="$(git tag --list 'edge-*' --sort=-creatordate | grep -vx -- "$tag" | head -n1 || true)"
+          {
+            echo "## 本次变更"
+            echo
+            if [ -n "$prev" ]; then
+              echo "自 \`$prev\` 以来："
+              echo
+              git log --no-merges --pretty='- %s (%h)' "${prev}..${GITHUB_SHA}"
+            else
+              echo "首次 edge 构建。"
+            fi
+            echo
+            echo "## 构建信息"
+            echo
+            echo "- 提交：\`${GITHUB_SHA}\`"
+            echo "- 构建运行：${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- 平台与签名状态见 \`BUILD-INFO.txt\`；Apple/HarmonyOS 异步产物完成后会自动附加。"
+            echo
+            echo "## 附件"
+            echo
+            for f in dist/*; do
+              if [ -f "$f" ]; then
+                echo "- $(basename "$f")"
+              fi
+            done
+          } > notes.md
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "Edge ${short}" --notes-file notes.md
             find dist -maxdepth 1 -type f -print0 | sort -z | xargs -0 -r gh release upload "$tag" --clobber --repo "$GITHUB_REPOSITORY"
           else
             find dist -maxdepth 1 -type f -print0 | sort -z | xargs -0 -r gh release create "$tag" \
               --repo "$GITHUB_REPOSITORY" \
               --prerelease \
-              --title "Edge $tag" \
+              --title "Edge ${short}" \
               --target "$GITHUB_SHA" \
-              --notes "$notes"
+              --notes-file notes.md
           fi
