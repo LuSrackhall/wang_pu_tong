@@ -43,7 +43,7 @@ jobs:
           sudo apt-get install -y libgl1-mesa-dev
 
       - name: Setup HarmonyOS command line tools
-        uses: ErBWs/setup-ohos@v2
+        uses: ErBWs/setup-ohos@4dbb63025116eb6165ceac58a4bf47cbdc5ac721 # v2
         with:
           version: ${{ env.HARMONYOS_CLI_VERSION }}
           cache: true
