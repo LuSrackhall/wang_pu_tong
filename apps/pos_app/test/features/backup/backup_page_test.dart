@@ -113,4 +113,56 @@ void main() {
     );
     expect(find.textContaining('冲突：content_mismatch'), findsOneWidget);
   });
+
+  testWidgets('导入时间范围包显示明确拒绝原因且账本不变', (WidgetTester tester) async {
+    final fileService = _FakeBackupFileService();
+    final sourceStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(sourceStore.database.dispose);
+    sourceStore.setMeta('store_id', 'store-1');
+    sourceStore.setMeta('device_id', 'device-a');
+    sourceStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+      now: DateTime.utc(2026, 5, 1),
+    );
+    final exported = await BackupService(
+      eventStore: sourceStore,
+      fileService: fileService,
+    ).export(from: DateTime.utc(2026, 5, 1), to: DateTime.utc(2026, 5, 31));
+
+    final targetStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(targetStore.database.dispose);
+    final service = BackupService(
+      eventStore: targetStore,
+      fileService: fileService,
+    );
+    fileService.nextImportPath = exported.filePath;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => targetStore),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-import')));
+    await tester.pumpAndSettle();
+
+    final Finder errorFinder = find.byKey(
+      const ValueKey<String>('backup-error'),
+    );
+    expect(errorFinder, findsOneWidget);
+    expect(
+      tester.widget<Text>(errorFinder).data,
+      contains('按时间范围导出仅用于审计与人工核对，不得作为恢复包导入'),
+    );
+    expect(targetStore.count(), 0);
+    expect(targetStore.meta('store_id'), isNull);
+  });
 }

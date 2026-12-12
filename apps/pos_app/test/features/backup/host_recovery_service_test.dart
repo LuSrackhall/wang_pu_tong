@@ -58,6 +58,13 @@ Map<String, Object?> _productPayload() => <String, Object?>{
   'initial_price': 3.5,
 };
 
+StoreConfig _storeHostConfig() => StoreConfig(
+  storeId: 'store-1',
+  deviceId: 'device-old-host',
+  topology: StoreTopology.hub,
+  role: StoreRole.storeHost,
+);
+
 Future<String> _exportSourceBackup(
   _FakeBackupFileService fileService, {
   int movementCount = 2,
@@ -83,7 +90,29 @@ Future<String> _exportSourceBackup(
   final exported = await HostRecoveryService(
     eventStore: sourceStore,
     fileService: fileService,
+    storeConfigLoader: () async => _storeHostConfig(),
   ).exportHostBackup();
+  return exported.filePath;
+}
+
+Future<String> _exportRangeBackup(_FakeBackupFileService fileService) async {
+  final sourceStore = SqliteEventStore(openInMemoryLedgerDatabase());
+  addTearDown(sourceStore.database.dispose);
+  sourceStore.setMeta('store_id', 'store-1');
+  sourceStore.setMeta('device_id', 'device-old-host');
+  for (var index = 0; index < 2; index++) {
+    sourceStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-old-host',
+      type: 'stock.moved',
+      payload: _movementPayload(index),
+      now: DateTime.utc(2026, 5, 1 + index),
+    );
+  }
+  final exported = await BackupService(
+    eventStore: sourceStore,
+    fileService: fileService,
+  ).export(from: DateTime.utc(2026, 5, 1), to: DateTime.utc(2026, 5, 31));
   return exported.filePath;
 }
 
@@ -111,6 +140,9 @@ void main() {
     expect(report.complete, isTrue);
     expect(report.verified, isTrue);
     expect(report.becameStoreHost, isTrue);
+    expect(report.isFullBackup, isTrue);
+    expect(report.rangeFrom, isNull);
+    expect(report.rangeTo, isNull);
     expect(report.storeId, 'store-1');
     expect(report.sourceDeviceId, 'device-old-host');
     expect(report.backupEvents, 3);
@@ -143,6 +175,7 @@ void main() {
     final service = HostRecoveryService(
       eventStore: targetStore,
       fileService: fileService,
+      allowNonEmptyRestore: true,
     );
     fileService.nextImportPath = backupPath;
     await service.restoreFromFile();
@@ -194,7 +227,7 @@ void main() {
     expect(targetStore.meta('store_id'), isNull);
   });
 
-  test('非空其他店铺账本拒绝恢复且不切换店主机', () async {
+  test('非空账本拒绝恢复且不切换店主机', () async {
     final fileService = _FakeBackupFileService();
     final backupPath = await _exportSourceBackup(fileService);
 
@@ -221,14 +254,75 @@ void main() {
       service.restoreFromFile(),
       throwsA(
         predicate<HostRecoveryException>(
-          (HostRecoveryException error) =>
-              error.message.contains('无法直接恢复') || error.message.contains('已有'),
+          (HostRecoveryException error) => error.message == '换机恢复只能在空账本的新设备上执行',
         ),
       ),
     );
     expect(promoted, 0);
     expect(targetStore.count(), 1);
     expect(targetStore.meta('store_id'), BackupService.placeholderStoreId);
+  });
+
+  test('非店主机导出换机备份被拒绝且不写文件', () async {
+    final fileService = _FakeBackupFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'product.created',
+      payload: _productPayload(),
+    );
+
+    final service = HostRecoveryService(
+      eventStore: store,
+      fileService: fileService,
+      storeConfigLoader: () async =>
+          StoreConfig.initial(storeId: 'store-1', deviceId: 'device-a'),
+    );
+
+    await expectLater(
+      service.exportHostBackup(),
+      throwsA(
+        predicate<HostRecoveryException>(
+          (HostRecoveryException error) => error.message == '只有店主机可以导出换机备份',
+        ),
+      ),
+    );
+    expect(fileService.files, isEmpty);
+  });
+
+  test('按时间范围导出的包不能作为换机恢复包且账本不变', () async {
+    final fileService = _FakeBackupFileService();
+    final rangePath = await _exportRangeBackup(fileService);
+
+    final targetStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(targetStore.database.dispose);
+    targetStore.setMeta('device_id', 'device-new-host');
+
+    var promoted = 0;
+    final service = HostRecoveryService(
+      eventStore: targetStore,
+      fileService: fileService,
+      promoteToStoreHost: () async => promoted++,
+    );
+    fileService.nextImportPath = rangePath;
+
+    await expectLater(
+      service.restoreFromFile(),
+      throwsA(
+        predicate<HostRecoveryException>(
+          (HostRecoveryException error) =>
+              error.message == '按时间范围导出的包仅用于审计，不能作为换机恢复包',
+        ),
+      ),
+    );
+    expect(promoted, 0);
+    expect(targetStore.count(), 0);
+    expect(targetStore.meta('store_id'), isNull);
+    expect(targetStore.meta(HostRecoveryService.lastReportMetaKey), isNull);
   });
 
   test('恢复成功后店铺配置切换为店主机并保存新店铺身份', () async {

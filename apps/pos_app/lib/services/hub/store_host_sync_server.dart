@@ -16,6 +16,9 @@ final class StoreHostSyncServer {
     this.port = ManualPeerAddress.defaultPort,
     this.sessionTimeout = const Duration(seconds: 30),
     this.snapshotPolicy = const SyncSnapshotPolicy(),
+    this.registryLoader,
+    this.identityKeyPair,
+    this.advertisedRole = StoreRole.storeHost,
   }) : _ledger = ledger;
 
   final SyncLedger _ledger;
@@ -28,6 +31,15 @@ final class StoreHostSyncServer {
 
   /// 新终端或长时间落后的终端回拉快照的策略。
   final SyncSnapshotPolicy snapshotPolicy;
+
+  /// 已配对设备注册表加载器；提供时强制校验对端 Hello 签名。
+  final Future<PairingRegistry> Function()? registryLoader;
+
+  /// 本机设备密钥对；提供时服务端 Hello 也会签名。
+  final DeviceKeyPair? identityKeyPair;
+
+  /// HTTP presence 广播的角色（店主机或对等设备）。
+  final StoreRole advertisedRole;
 
   WebSocketSyncServer? _server;
 
@@ -43,11 +55,18 @@ final class StoreHostSyncServer {
     if (existing != null) {
       return existing.port;
     }
+    final loader = registryLoader;
+    final authenticator = loader == null
+        ? null
+        : _PairingRegistryAuthenticator(loader);
     final server = WebSocketSyncServer(
       sessionFactory: () => SyncServerSession(
         ledger: _ledger,
         timeout: sessionTimeout,
         snapshotPolicy: snapshotPolicy,
+        authenticator: authenticator,
+        authRequired: authenticator != null,
+        identityKeyPair: identityKeyPair,
       ),
       httpHandler: _handleHttpRequest,
     );
@@ -76,10 +95,23 @@ final class StoreHostSyncServer {
         'version': 1,
         'store_id': _ledger.storeId,
         'device_id': _ledger.deviceId,
-        'role': StoreRole.storeHost.wireName,
+        'role': advertisedRole.wireName,
         'sync': 'websocket',
       }),
     );
     await request.response.close();
+  }
+}
+
+final class _PairingRegistryAuthenticator implements SyncAuthenticator {
+  _PairingRegistryAuthenticator(this._loader);
+
+  final Future<PairingRegistry> Function() _loader;
+
+  @override
+  Future<bool> isAuthorizedDevice(String deviceId, String publicKey) async {
+    final registry = await _loader();
+    final device = registry.find(deviceId);
+    return device != null && device.publicKey == publicKey;
   }
 }

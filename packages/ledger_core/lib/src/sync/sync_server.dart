@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
+import '../device/device_identity.dart';
 import '../event.dart';
 import '../hlc.dart';
 import '../simulation/simulated_ledger.dart' show VersionVector;
@@ -116,13 +119,32 @@ final class SyncServerSession {
     this.protocolVersion = syncProtocolVersion,
     this.timeout = const Duration(seconds: 30),
     this.snapshotPolicy = const SyncSnapshotPolicy(),
-  }) : _ledger = ledger;
+    this.authenticator,
+    this.authRequired = false,
+    this.identityKeyPair,
+    DateTime Function()? clock,
+  }) : _ledger = ledger,
+       _clock = clock ?? DateTime.now;
 
   final SyncLedger _ledger;
   final int batchSize;
   final int protocolVersion;
   final Duration timeout;
   final SyncSnapshotPolicy snapshotPolicy;
+
+  /// 已配对设备白名单校验器；[authRequired] 为 true 时必须提供。
+  final SyncAuthenticator? authenticator;
+
+  /// 是否强制校验对端 Hello 签名。
+  final bool authRequired;
+
+  /// 本机设备密钥对；提供时服务端 Hello 也会签名。
+  final DeviceKeyPair? identityKeyPair;
+
+  final DateTime Function() _clock;
+
+  /// 握手签名允许的时间偏差。
+  static const Duration clockSkewTolerance = Duration(minutes: 5);
 
   /// 处理一次同步会话，直到 Ack 或协议错误。
   Future<SyncServerOutcome> serve(SyncMessageChannel channel) async {
@@ -150,19 +172,13 @@ final class SyncServerSession {
           },
         );
       }
+      if (authRequired) {
+        await _authenticateHello(hello);
+      }
 
-      await channel.send(
-        SyncHello(
-          sessionId: sessionId,
-          storeId: _ledger.storeId,
-          deviceId: _ledger.deviceId,
-          protocolVersion: protocolVersion,
-          vector: _ledger.currentVector(),
-          hlcWatermark: _ledger.currentHlcWatermark(),
-        ).toJson(),
-      );
+      await channel.send(await _buildHello(sessionId));
 
-      var cursor = Map<String, int>.from(hello.vector);
+      var cursor = Map<String, int>.from(hello.contiguousVector);
       var snapshotSent = false;
       final shouldSendSnapshot =
           hello.snapshotSupported &&
@@ -262,6 +278,109 @@ final class SyncServerSession {
     }
   }
 
+  Future<void> _authenticateHello(SyncHello hello) async {
+    final auth = authenticator;
+    final publicKey = hello.publicKey;
+    final timestamp = hello.timestamp;
+    final nonce = hello.nonce;
+    final signature = hello.signature;
+    if (auth == null) {
+      throw const SyncException(
+        SyncErrorCode.unauthorizedDevice,
+        'server requires paired device authentication',
+      );
+    }
+    if (publicKey == null ||
+        timestamp == null ||
+        nonce == null ||
+        signature == null) {
+      throw const SyncException(
+        SyncErrorCode.unauthorizedDevice,
+        'peer hello does not carry device credentials',
+      );
+    }
+    if (!await auth.isAuthorizedDevice(hello.deviceId, publicKey)) {
+      throw SyncException(
+        SyncErrorCode.unauthorizedDevice,
+        'device ${hello.deviceId} is not a paired device of this store',
+        details: <String, Object?>{'device_id': hello.deviceId},
+      );
+    }
+    final nowMs = _clock().millisecondsSinceEpoch;
+    if ((nowMs - timestamp).abs() > clockSkewTolerance.inMilliseconds) {
+      throw const SyncException(
+        SyncErrorCode.invalidSignature,
+        'peer hello timestamp is outside the allowed clock skew',
+      );
+    }
+    final message = utf8.encode(
+      syncHelloSigningMessage(
+        sessionId: hello.sessionId,
+        storeId: hello.storeId,
+        deviceId: hello.deviceId,
+        timestamp: timestamp,
+        nonce: nonce,
+      ),
+    );
+    final valid = await verifyDeviceSignature(
+      publicKey: publicKey,
+      message: message,
+      signature: signature,
+    );
+    if (!valid) {
+      throw const SyncException(
+        SyncErrorCode.invalidSignature,
+        'peer hello signature verification failed',
+      );
+    }
+  }
+
+  Future<Map<String, Object?>> _buildHello(String sessionId) async {
+    final keyPair = identityKeyPair;
+    String? publicKey;
+    int? timestamp;
+    String? nonce;
+    String? signature;
+    if (keyPair != null) {
+      timestamp = _clock().millisecondsSinceEpoch;
+      nonce = _newNonce();
+      signature = await keyPair.sign(
+        utf8.encode(
+          syncHelloSigningMessage(
+            sessionId: sessionId,
+            storeId: _ledger.storeId,
+            deviceId: _ledger.deviceId,
+            timestamp: timestamp,
+            nonce: nonce,
+          ),
+        ),
+      );
+      publicKey = keyPair.publicKey;
+    }
+    return SyncHello(
+      sessionId: sessionId,
+      storeId: _ledger.storeId,
+      deviceId: _ledger.deviceId,
+      protocolVersion: protocolVersion,
+      vector: _ledger.currentVector(),
+      contiguousVector: _ledger.contiguousVector(),
+      gaps: <SyncSeqGap>[
+        for (final ranges in _ledger.gapRanges().values) ...ranges,
+      ],
+      hlcWatermark: _ledger.currentHlcWatermark(),
+      publicKey: publicKey,
+      timestamp: timestamp,
+      nonce: nonce,
+      signature: signature,
+    ).toJson();
+  }
+
+  static String _newNonce() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    return base64UrlEncode(bytes);
+  }
+
   Future<int> _sendEventBatches({
     required SyncMessageChannel channel,
     required String sessionId,
@@ -327,63 +446,15 @@ final class SyncServerSession {
   _AppendPushedEventsResult _appendPushedEvents(
     List<Map<String, Object?>> rawEvents,
   ) {
-    final accepted = <LedgerEvent>[];
-    final rejected = <SyncRejectedEvent>[];
-    for (final raw in rawEvents) {
-      final eventId = raw['event_id'] is String
-          ? raw['event_id']! as String
-          : '';
-      if (raw['store_id'] != _ledger.storeId) {
-        rejected.add(
-          SyncRejectedEvent(
-            eventId: eventId,
-            code: SyncErrorCode.foreignStoreEvent.wireName,
-            message:
-                'event $eventId belongs to store '
-                '${raw['store_id']}, expected ${_ledger.storeId}',
-          ),
-        );
-        continue;
-      }
-      final schemaVersion = raw['schema_version'];
-      if (schemaVersion is! int ||
-          !EventSchemaRegistry.isSupportedSchemaVersion(schemaVersion)) {
-        rejected.add(
-          SyncRejectedEvent(
-            eventId: eventId,
-            code: SyncErrorCode.unsupportedSchemaVersion.wireName,
-            message:
-                'event $eventId uses unsupported schema version '
-                '$schemaVersion (supported: 1..$supportedEventSchemaVersion)',
-          ),
-        );
-        continue;
-      }
-      try {
-        accepted.add(LedgerEvent.fromJson(raw));
-      } on UnknownEventTypeException catch (error) {
-        rejected.add(
-          SyncRejectedEvent(
-            eventId: eventId,
-            code: SyncErrorCode.unsupportedEventType.wireName,
-            message: error.message,
-          ),
-        );
-      } on FormatException catch (error) {
-        rejected.add(
-          SyncRejectedEvent(
-            eventId: eventId,
-            code: SyncErrorCode.malformedMessage.wireName,
-            message: 'malformed event: ${error.message}',
-          ),
-        );
-      }
-    }
-    final inserted = _ledger.appendBatch(accepted);
+    final validated = validateIncomingEvents(
+      rawEvents,
+      storeId: _ledger.storeId,
+    );
+    final inserted = _ledger.appendBatch(validated.accepted);
     return _AppendPushedEventsResult(
       accepted: inserted,
-      duplicates: accepted.length - inserted,
-      rejected: rejected,
+      duplicates: validated.accepted.length - inserted,
+      rejected: validated.rejected,
     );
   }
 

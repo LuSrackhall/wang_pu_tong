@@ -29,6 +29,12 @@ final class SyncPeerStatus {
   int consecutiveFailures = 0;
   String? lastError;
 
+  /// 最近一次不完整同步的缺口事件数。
+  int lastMissingPeerEvents = 0;
+
+  /// 最近一次同步被拒绝的事件明细。
+  List<SyncRejectedEvent> lastRejected = const <SyncRejectedEvent>[];
+
   /// 最近一次同步开始时对端的版本向量。
   VersionVector peerVector = const <String, int>{};
 
@@ -60,12 +66,17 @@ final class SyncService {
     this.freshFor = const Duration(minutes: 5),
     DateTime Function()? clock,
     SyncClient Function()? clientFactory,
-  }) : _clock = clock ?? DateTime.now,
-       _clientFactory = clientFactory ?? (() => SyncClient(ledger: ledger));
+    DeviceKeyPair? deviceKeyPair,
+  }) : _ledger = ledger,
+       _clock = clock ?? DateTime.now,
+       _clientFactory = clientFactory,
+       _deviceKeyPair = deviceKeyPair;
 
   final Duration freshFor;
   final DateTime Function() _clock;
-  final SyncClient Function() _clientFactory;
+  final SyncClient Function()? _clientFactory;
+  final DeviceKeyPair? _deviceKeyPair;
+  final SyncLedger _ledger;
 
   final Map<String, SyncPeerStatus> _peers = <String, SyncPeerStatus>{};
 
@@ -84,24 +95,64 @@ final class SyncService {
   }
 
   /// 通过 [channel] 与 [peerId] 执行一次同步并更新链路状态。
-  Future<SyncResult> syncWith(String peerId, SyncMessageChannel channel) async {
+  ///
+  /// 只有 `complete && rejected.isEmpty` 才记为成功；拉取不完整或事件被
+  /// 拒绝都按失败处理，避免界面显示虚假「数据新鲜」。
+  Future<SyncResult> syncWith(
+    String peerId,
+    SyncMessageChannel channel, {
+    String? expectedPeerDeviceId,
+    String? expectedPeerPublicKey,
+  }) async {
     final status = statusFor(peerId);
     status.lastAttemptAt = _clock();
     try {
-      final result = await _clientFactory().sync(channel);
-      status
-        ..lastSuccessAt = _clock()
-        ..consecutiveFailures = 0
-        ..lastError = null
-        ..peerVector = result.peerVector;
+      final result = await _createClient(
+        expectedPeerDeviceId: expectedPeerDeviceId,
+        expectedPeerPublicKey: expectedPeerPublicKey,
+      ).sync(channel);
+      status.peerVector = result.peerVector;
+      if (result.complete && result.rejected.isEmpty) {
+        status
+          ..lastSuccessAt = _clock()
+          ..consecutiveFailures = 0
+          ..lastError = null
+          ..lastMissingPeerEvents = 0
+          ..lastRejected = const <SyncRejectedEvent>[];
+      } else {
+        status
+          ..lastFailureAt = _clock()
+          ..consecutiveFailures = status.consecutiveFailures + 1
+          ..lastError = describeIncompleteSync(result)
+          ..lastMissingPeerEvents = result.missingPeerEvents
+          ..lastRejected = result.rejected;
+      }
       return result;
     } on Object catch (error) {
       status
         ..lastFailureAt = _clock()
         ..consecutiveFailures = status.consecutiveFailures + 1
-        ..lastError = error.toString();
+        ..lastError = error.toString()
+        ..lastMissingPeerEvents = 0
+        ..lastRejected = const <SyncRejectedEvent>[];
       rethrow;
     }
+  }
+
+  SyncClient _createClient({
+    String? expectedPeerDeviceId,
+    String? expectedPeerPublicKey,
+  }) {
+    final factory = _clientFactory;
+    if (factory != null) {
+      return factory();
+    }
+    return SyncClient(
+      ledger: _ledger,
+      deviceKeyPair: _deviceKeyPair,
+      expectedPeerDeviceId: expectedPeerDeviceId,
+      expectedPeerPublicKey: expectedPeerPublicKey,
+    );
   }
 
   /// 带有限重试的同步。
@@ -133,4 +184,19 @@ final class SyncService {
           'sync failed without an error',
         );
   }
+}
+
+/// 生成不完整同步的可读错误摘要（供状态页与协调器展示）。
+String describeIncompleteSync(SyncResult result) {
+  final parts = <String>[];
+  if (result.missingPeerEvents > 0) {
+    parts.add('incomplete：缺少 ${result.missingPeerEvents} 条对端事件');
+  }
+  if (result.rejected.isNotEmpty) {
+    final first = result.rejected.first;
+    parts.add(
+      'rejected：${result.rejected.length} 条被拒绝（${first.code}: ${first.message}）',
+    );
+  }
+  return parts.isEmpty ? 'incomplete：同步未完整完成' : parts.join('；');
 }

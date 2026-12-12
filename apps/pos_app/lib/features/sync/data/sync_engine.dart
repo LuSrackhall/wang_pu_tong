@@ -17,13 +17,23 @@ final class SyncEngine {
     SyncChannelConnector? connector,
     DateTime Function()? clock,
     Duration freshFor = const Duration(minutes: 5),
+    DeviceKeyPair? deviceKeyPair,
+    this.verifyPeerIdentity = true,
   }) : _clock = clock ?? DateTime.now,
-       _service = SyncService(ledger: ledger, clock: clock, freshFor: freshFor),
+       _service = SyncService(
+         ledger: ledger,
+         clock: clock,
+         freshFor: freshFor,
+         deviceKeyPair: deviceKeyPair,
+       ),
        _connector = connector ?? const WebSocketSyncTransport().connect;
 
   final SyncService _service;
   final SyncChannelConnector _connector;
   final DateTime Function() _clock;
+
+  /// 是否按 [PairedDevice] 的公钥校验对端 Hello 签名。
+  final bool verifyPeerIdentity;
 
   /// 数据新鲜阈值：最近一次成功同步在该时长内视为新鲜。
   Duration get freshFor => _service.freshFor;
@@ -60,7 +70,12 @@ final class SyncEngine {
           ? '设备没有可用同步地址'
           : '设备没有可用同步地址：$parseError',
     );
-    return _service.syncWith(device.deviceId, channel);
+    return _service.syncWith(
+      device.deviceId,
+      channel,
+      expectedPeerDeviceId: verifyPeerIdentity ? device.deviceId : null,
+      expectedPeerPublicKey: verifyPeerIdentity ? device.publicKey : null,
+    );
   }
 }
 

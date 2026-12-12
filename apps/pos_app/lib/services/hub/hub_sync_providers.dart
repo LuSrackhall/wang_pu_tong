@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
 import '../../app/ledger/ledger_providers.dart';
+import '../../features/pairing/application/pairing_controller.dart';
+import '../../features/pairing/data/pairing_repository.dart';
 import '../../features/settings/application/store_role_controller.dart';
 import '../../features/settings/data/store_config_repository.dart';
 import '../sync/sqlite_sync_ledger.dart';
@@ -36,11 +38,17 @@ class HubSyncController extends AsyncNotifier<HubSyncStatus> {
     final SyncLedger ledger = await ref.watch(hubSyncLedgerProvider.future);
     final int port = ref.watch(hubSyncServerPortProvider);
     final presenceServer = ref.watch(storeHostPresenceServerProvider);
+    final PairingRepository pairingRepository = await ref.watch(
+      pairingRepositoryProvider.future,
+    );
+    final PairingConfig pairingConfig = await pairingRepository.load();
     final StoreConfig config = await repository.load();
 
     final coordinator = HubSyncCoordinator(
       ledger: ledger,
       serverPort: port,
+      deviceKeyPair: pairingConfig.identity.keyPair,
+      registryLoader: () async => (await pairingRepository.load()).registry,
       onStatusChanged: (HubSyncStatus status) {
         if (_active && _built) {
           state = AsyncData(status);

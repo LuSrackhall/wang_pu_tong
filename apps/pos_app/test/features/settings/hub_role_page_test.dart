@@ -78,11 +78,40 @@ void main() {
     expect(find.text('店主机角色'), findsOneWidget);
     expect(find.text('当前角色：终端'), findsOneWidget);
     expect(find.textContaining('拓扑：单机档'), findsOneWidget);
+    expect(find.textContaining('店铺：store-1'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('hub-multi-device-blocked')),
+      findsNothing,
+    );
     expect(find.byKey(const ValueKey<String>('hub-role-card')), findsNothing);
     expect(
       find.byKey(const ValueKey<String>('hub-discovery-card')),
       findsNothing,
     );
+  });
+
+  testWidgets('local-store 占位身份禁用多机拓扑并显示原因', (WidgetTester tester) async {
+    configRepository = StoreConfigRepository(
+      localStore: configLocalStore,
+      storeId: 'local-store',
+      deviceId: 'device-local',
+    );
+    pairingRepository = PairingRepository(
+      localStore: InMemoryPairingLocalStore(),
+      storeId: 'local-store',
+      ledgerDeviceId: 'device-local',
+      defaultDisplayName: '测试设备',
+    );
+    await pumpPage(tester);
+
+    expect(
+      find.byKey(const ValueKey<String>('hub-multi-device-blocked')),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('同店多机档'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('拓扑：单机档'), findsOneWidget);
+    expect((await configRepository.load()).topology, StoreTopology.standalone);
   });
 
   testWidgets('可将本机切换为店主机并持久化角色', (WidgetTester tester) async {

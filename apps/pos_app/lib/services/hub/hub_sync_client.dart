@@ -19,7 +19,13 @@ final class HubSyncClient {
     HubSyncChannelConnector? connector,
     DateTime Function()? clock,
     Duration freshFor = const Duration(minutes: 5),
-  }) : _service = SyncService(ledger: ledger, clock: clock, freshFor: freshFor),
+    DeviceKeyPair? deviceKeyPair,
+  }) : _service = SyncService(
+         ledger: ledger,
+         clock: clock,
+         freshFor: freshFor,
+         deviceKeyPair: deviceKeyPair,
+       ),
        _connector = connector ?? const WebSocketSyncTransport().connect;
 
   final SyncService _service;
@@ -57,7 +63,12 @@ final class HubSyncClient {
           ? '店主机没有可用同步地址'
           : '店主机没有可用同步地址：$parseError',
     );
-    return _service.syncWith(peerIdFor(hub), channel);
+    return _service.syncWith(
+      peerIdFor(hub),
+      channel,
+      expectedPeerDeviceId: hub.deviceId,
+      expectedPeerPublicKey: hub.publicKey,
+    );
   }
 }
 

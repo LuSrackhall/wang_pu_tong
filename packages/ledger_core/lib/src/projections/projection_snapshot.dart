@@ -14,9 +14,11 @@ final class LedgerProjectionSnapshot {
     required this.schemaVersion,
     required this.watermark,
     required Map<String, int> vector,
+    Map<String, int> baseVector = const <String, int>{},
     this.appliedEventCount = 0,
     required Map<String, Object?> state,
   }) : vector = Map<String, int>.unmodifiable(vector),
+       baseVector = Map<String, int>.unmodifiable(baseVector),
        state = Map<String, Object?>.unmodifiable(state);
 
   /// 当前投影快照 schema 版本。
@@ -28,6 +30,10 @@ final class LedgerProjectionSnapshot {
   final int schemaVersion;
   final Hlc? watermark;
   final Map<String, int> vector;
+
+  /// 快照生成时的基线向量（仅内存溯源，不参与线路序列化）。
+  final Map<String, int> baseVector;
+
   final int appliedEventCount;
   final Map<String, Object?> state;
 

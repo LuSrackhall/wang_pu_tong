@@ -66,6 +66,12 @@ final class WebSocketSyncChannel implements SyncMessageChannel {
 
   void _onData(dynamic raw) {
     if (raw is! String) {
+      _fail(
+        const SyncException(
+          SyncErrorCode.malformedMessage,
+          'sync frame must be a text frame',
+        ),
+      );
       return;
     }
     final Object? decoded;
@@ -126,8 +132,11 @@ final class WebSocketSyncTransport {
     SyncPeerAddress address, {
     Duration timeout = const Duration(seconds: 10),
   }) async {
+    final String host = address.host.contains(':')
+        ? '[${address.host}]'
+        : address.host;
     final socket = await WebSocket.connect(
-      'ws://${address.host}:${address.port}',
+      'ws://$host:${address.port}',
     ).timeout(timeout);
     return WebSocketSyncChannel(socket);
   }
@@ -155,7 +164,13 @@ final class WebSocketSyncServer {
     if (_server != null) {
       return _server!.port;
     }
-    final server = await HttpServer.bind(InternetAddress.anyIPv4, port);
+    HttpServer server;
+    try {
+      server = await HttpServer.bind(InternetAddress.anyIPv6, port);
+    } on SocketException {
+      // 部分平台不支持 IPv6 任意地址监听时回退 IPv4。
+      server = await HttpServer.bind(InternetAddress.anyIPv4, port);
+    }
     _server = server;
     _subscription = server.listen(_handleRequest);
     return server.port;

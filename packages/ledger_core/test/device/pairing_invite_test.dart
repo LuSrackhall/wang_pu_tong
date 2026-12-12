@@ -77,6 +77,21 @@ void main() {
       );
     });
 
+    test('同店不同设备允许配对', () async {
+      final DeviceIdentity identity = await createIdentity('device-a');
+      final PairingInvite invite = PairingInvite.create(
+        identity: identity,
+        storeId: 'store-1',
+        addresses: const <String>[],
+      );
+
+      expect(
+        () =>
+            invite.validate(localDeviceId: 'device-b', localStoreId: 'store-1'),
+        returnsNormally,
+      );
+    });
+
     test('拒绝过期配对码', () async {
       final DeviceIdentity identity = await createIdentity('device-a');
       final PairingInvite invite = PairingInvite.create(

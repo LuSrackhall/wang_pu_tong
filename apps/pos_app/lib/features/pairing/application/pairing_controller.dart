@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
 import '../../../app/ledger/ledger_providers.dart';
+import '../../settings/application/store_role_controller.dart';
+import '../../store_identity/application/store_identity_providers.dart';
+import '../../store_identity/data/store_identity_service.dart';
 import '../data/mdns_peer_discovery_service.dart';
 import '../data/pairing_local_store.dart';
 import '../data/pairing_repository.dart';
@@ -32,7 +35,7 @@ final localAddressesProvider = FutureProvider<List<String>>((Ref ref) async {
   }
 });
 
-/// 配对配置仓储：设备身份复用账本的 device_id。
+/// 配对配置仓储：设备身份复用账本的 device_id，店铺 ID 来自店铺身份服务。
 final pairingRepositoryProvider = FutureProvider<PairingRepository>((
   Ref ref,
 ) async {
@@ -41,10 +44,12 @@ final pairingRepositoryProvider = FutureProvider<PairingRepository>((
   if (deviceId == null || deviceId.isEmpty) {
     throw StateError('账本缺少 device_id，无法建立设备身份');
   }
-  final String storeId = eventStore.meta('store_id') ?? 'local-store';
+  final StoreIdentity identity = StoreIdentityService().ensureInitialized(
+    eventStore,
+  );
   return PairingRepository(
     localStore: ref.watch(pairingLocalStoreProvider),
-    storeId: storeId,
+    storeId: identity.storeId,
     ledgerDeviceId: deviceId,
     defaultDisplayName: _defaultDisplayName(),
   );
@@ -107,7 +112,10 @@ class PairingController extends AsyncNotifier<PairingState> {
   PairingRepository? _repository;
   PairingConfig? _config;
   List<String> _addresses = const <String>[];
+  PeerDiscoveryService? _discovery;
   StreamSubscription<DiscoveredPeer>? _peerSubscription;
+  Timer? _persistTimer;
+  PairingConfig? _pendingPersist;
 
   @override
   Future<PairingState> build() async {
@@ -124,9 +132,11 @@ class PairingController extends AsyncNotifier<PairingState> {
     _repository = repository;
     _config = config;
     _addresses = addresses;
+    _discovery = discovery;
     _peerSubscription = discovery.peers.listen(_handleDiscoveredPeer);
     ref.onDispose(() {
       unawaited(_peerSubscription?.cancel());
+      _persistTimer?.cancel();
       unawaited(discovery.stop());
     });
     try {
@@ -150,6 +160,7 @@ class PairingController extends AsyncNotifier<PairingState> {
       throw StateError('配对信息尚未加载完成');
     }
     final PairingInvite invite = PairingInvite.parse(rawCode);
+    await _adoptInviteStore(invite, config);
     invite.validate(
       localDeviceId: config.identity.deviceId,
       localStoreId: repository.storeId,
@@ -162,18 +173,76 @@ class PairingController extends AsyncNotifier<PairingState> {
       addresses: invite.addresses,
       pairedAt: DateTime.now().toUtc(),
     );
-    state = AsyncData(current.copyWith(busy: true));
+    final PairingState latest = state.value ?? current;
+    state = AsyncData(latest.copyWith(busy: true));
     try {
       config.registry.pair(device);
       await repository.save(config);
       state = AsyncData(
-        current.copyWith(pairedDevices: config.registry.devices, busy: false),
+        latest.copyWith(pairedDevices: config.registry.devices, busy: false),
       );
       return device;
     } catch (_) {
-      state = AsyncData(current.copyWith(busy: false));
+      state = AsyncData(latest.copyWith(busy: false));
       rethrow;
     }
+  }
+
+  /// 配对前对齐店铺身份：空账本允许加入邀请方店铺；历史 local-store
+  /// 账本禁止配对；不同真实店铺由 [PairingInvite.validate] 拒绝。
+  Future<void> _adoptInviteStore(
+    PairingInvite invite,
+    PairingConfig config,
+  ) async {
+    final PairingRepository? repository = _repository;
+    if (repository == null) {
+      return;
+    }
+    if (!StoreIdentity.isMultiDeviceAllowedStoreId(invite.storeId)) {
+      throw StoreIdentityException(
+        '对方店铺身份无效（$legacyStoreIdPlaceholder 占位），请对方先创建店铺',
+      );
+    }
+    final bool localReal = StoreIdentity.isMultiDeviceAllowedStoreId(
+      repository.storeId,
+    );
+    if (localReal && repository.storeId == invite.storeId) {
+      return;
+    }
+    final eventStore = await ref.read(eventStoreProvider.future);
+    if (eventStore.count() > 0) {
+      if (!localReal) {
+        throw StoreIdentityException(
+          '当前账本为历史 local-store 数据，不能进行设备配对；请先导出备份并创建店铺',
+        );
+      }
+      return;
+    }
+    final StoreIdentityService service = ref.read(storeIdentityServiceProvider);
+    service.ensureInitialized(eventStore);
+    final StoreIdentity identity = service.joinStore(invite.storeId);
+    repository.adoptStoreId(identity.storeId);
+    final PairingState? current = state.value;
+    if (current != null) {
+      state = AsyncData(
+        current.copyWith(invite: _createInvite(config.identity)),
+      );
+    }
+    final PeerDiscoveryService? discovery = _discovery;
+    if (discovery != null) {
+      try {
+        await discovery.stop();
+        await discovery.start(
+          identity: config.identity,
+          storeId: identity.storeId,
+          addresses: _addresses,
+        );
+      } catch (_) {
+        // 发现服务不可用时不影响配对完成，后续刷新可重试。
+      }
+    }
+    ref.invalidate(storeIdentityProvider);
+    ref.invalidate(storeConfigRepositoryProvider);
   }
 
   /// 解除与指定设备的配对。
@@ -269,12 +338,14 @@ class PairingController extends AsyncNotifier<PairingState> {
         if (existing.deviceId != peer.deviceId) existing,
     ];
     final PairedDevice? paired = config.registry.find(peer.deviceId);
+    var addressesChanged = false;
     if (paired != null) {
       final List<String> addresses = <String>[
         ...peer.addresses,
         for (final String value in paired.addresses)
           if (!peer.addresses.contains(value)) value,
       ];
+      addressesChanged = !_sameAddresses(paired.addresses, addresses);
       config.registry.update(
         peer.deviceId,
         lastSeenAt: peer.lastSeenAt,
@@ -287,6 +358,37 @@ class PairingController extends AsyncNotifier<PairingState> {
         pairedDevices: config.registry.devices,
       ),
     );
+    if (addressesChanged) {
+      _schedulePersist(config);
+    }
+  }
+
+  /// 发现服务上报的地址变化后防抖写盘，保证重启后仍能使用最近地址。
+  void _schedulePersist(PairingConfig config) {
+    _pendingPersist = config;
+    if (_persistTimer?.isActive ?? false) {
+      return;
+    }
+    _persistTimer = Timer(const Duration(milliseconds: 300), () {
+      final PairingConfig? pending = _pendingPersist;
+      final PairingRepository? repository = _repository;
+      _pendingPersist = null;
+      if (pending != null && repository != null) {
+        unawaited(repository.save(pending));
+      }
+    });
+  }
+
+  static bool _sameAddresses(List<String> a, List<String> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var index = 0; index < a.length; index++) {
+      if (a[index] != b[index]) {
+        return false;
+      }
+    }
+    return true;
   }
 
   PairingState _stateFrom(PairingConfig config) {
@@ -299,10 +401,13 @@ class PairingController extends AsyncNotifier<PairingState> {
   }
 
   PairingInvite _createInvite(DeviceIdentity identity) {
-    final String storeId = _repository?.storeId ?? 'local-store';
+    final PairingRepository? repository = _repository;
+    if (repository == null) {
+      throw StateError('配对信息尚未加载完成');
+    }
     return PairingInvite.create(
       identity: identity,
-      storeId: storeId,
+      storeId: repository.storeId,
       addresses: _addresses,
     );
   }

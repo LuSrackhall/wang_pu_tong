@@ -176,4 +176,147 @@ void main() {
       isFalse,
     );
   });
+
+  testWidgets('设置页可通过邀请码加入店铺', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final AppLogger logger = AppLogger();
+    addTearDown(logger.dispose);
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    final productRepository = ProductRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+    final checkoutRepository = CheckoutRepository(
+      eventStore: store,
+      localStore: CheckoutLocalStore(store.database),
+      productRepository: productRepository,
+      permissions: CheckoutPermissions(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          deviceInfoProvider.overrideWithValue(
+            const DeviceInfo(
+              appVersion: '9.9.9',
+              platform: 'android',
+              osVersion: 'Android 14',
+              processorCount: 8,
+              dartVersion: 'Dart 3.14.3',
+            ),
+          ),
+          appLoggerProvider.overrideWithValue(logger),
+          productRepositoryProvider.overrideWith(
+            (Ref ref) async => productRepository,
+          ),
+          checkoutRepositoryProvider.overrideWith(
+            (Ref ref) async => checkoutRepository,
+          ),
+        ],
+        child: const WangPuTongApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('store-identity-join')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('store-identity-join-input')),
+      'store-joined-001',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('store-identity-join-submit')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('已加入店铺 store-joined-001'), findsOneWidget);
+    expect(find.text('店铺 ID：store-joined-001'), findsOneWidget);
+    expect(store.meta('store_id'), 'store-joined-001');
+  });
+
+  testWidgets('设置页展示真实店铺 ID', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final AppLogger logger = AppLogger();
+    addTearDown(logger.dispose);
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-real-001');
+    final productRepository = ProductRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-real-001',
+      deviceId: 'device-test',
+    );
+    final checkoutRepository = CheckoutRepository(
+      eventStore: store,
+      localStore: CheckoutLocalStore(store.database),
+      productRepository: productRepository,
+      permissions: CheckoutPermissions(store),
+      storeId: 'store-real-001',
+      deviceId: 'device-test',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          deviceInfoProvider.overrideWithValue(
+            const DeviceInfo(
+              appVersion: '9.9.9',
+              platform: 'android',
+              osVersion: 'Android 14',
+              processorCount: 8,
+              dartVersion: 'Dart 3.14.3',
+            ),
+          ),
+          appLoggerProvider.overrideWithValue(logger),
+          productRepositoryProvider.overrideWith(
+            (Ref ref) async => productRepository,
+          ),
+          checkoutRepositoryProvider.overrideWith(
+            (Ref ref) async => checkoutRepository,
+          ),
+        ],
+        child: const WangPuTongApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('店铺身份'), findsOneWidget);
+    expect(find.text('店铺 ID：store-real-001'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('store-identity-copy')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('store-identity-create')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('store-identity-join')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('store-identity-legacy-warning')),
+      findsNothing,
+    );
+  });
 }

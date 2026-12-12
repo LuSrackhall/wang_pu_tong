@@ -30,6 +30,50 @@ final class SqliteSyncLedger implements SyncLedger {
   }
 
   @override
+  VersionVector contiguousVector() {
+    final base = projectionStore.isBuilt
+        ? projectionStore.baseVector
+        : const <String, int>{};
+    final devices = <String>{...base.keys, ...eventStore.deviceIds()};
+    final result = <String, int>{};
+    for (final deviceId in devices) {
+      final baseSeq = base[deviceId] ?? 0;
+      final eventContiguous = eventStore.contiguousSeqForDevice(
+        deviceId,
+        afterSeq: baseSeq,
+      );
+      result[deviceId] = eventContiguous > baseSeq ? eventContiguous : baseSeq;
+    }
+    return result;
+  }
+
+  @override
+  Map<String, List<SyncSeqGap>> gapRanges() {
+    final base = projectionStore.isBuilt
+        ? projectionStore.baseVector
+        : const <String, int>{};
+    final result = <String, List<SyncSeqGap>>{};
+    for (final deviceId in eventStore.deviceIds()) {
+      final gaps = eventStore.gapRangesForDevice(
+        deviceId,
+        afterSeq: base[deviceId] ?? 0,
+      );
+      if (gaps.isNotEmpty) {
+        result[deviceId] = gaps;
+      }
+    }
+    return result;
+  }
+
+  @override
+  List<LedgerEvent> eventsInRanges(
+    Map<String, List<SyncSeqGap>> ranges, {
+    int limit = 500,
+  }) {
+    return eventStore.eventsInRanges(ranges, limit: limit);
+  }
+
+  @override
   Hlc? currentHlcWatermark() {
     final eventWatermark = eventStore.currentHlcWatermark();
     final projectionWatermark = projectionStore.isBuilt

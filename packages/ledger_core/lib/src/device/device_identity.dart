@@ -58,6 +58,15 @@ final class DeviceKeyPair {
   /// 解码后的公钥字节。
   Uint8List get publicKeyBytes => base64Url.decode(publicKey);
 
+  /// 使用本机私钥对 [message] 做 Ed25519 签名，返回 base64url 签名。
+  Future<String> sign(List<int> message) async {
+    final SimpleKeyPair keyPair = await Ed25519().newKeyPairFromSeed(
+      privateKeyBytes,
+    );
+    final Signature signature = await Ed25519().sign(message, keyPair: keyPair);
+    return base64UrlEncode(signature.bytes);
+  }
+
   Map<String, Object?> toJson() => <String, Object?>{
     'private_key': privateKey,
     'public_key': publicKey,
@@ -194,4 +203,25 @@ String _defaultDisplayName(String deviceId) {
       ? deviceId
       : deviceId.substring(deviceId.length - 4);
   return '设备-$suffix';
+}
+
+/// 使用 [publicKey]（base64url）验证 [message] 的 Ed25519 [signature]
+/// （base64url）。签名或公钥格式损坏时返回 false。
+Future<bool> verifyDeviceSignature({
+  required String publicKey,
+  required List<int> message,
+  required String signature,
+}) async {
+  try {
+    final SimplePublicKey key = SimplePublicKey(
+      base64Url.decode(publicKey),
+      type: KeyPairType.ed25519,
+    );
+    return await Ed25519().verify(
+      message,
+      signature: Signature(base64Url.decode(signature), publicKey: key),
+    );
+  } on Object {
+    return false;
+  }
 }

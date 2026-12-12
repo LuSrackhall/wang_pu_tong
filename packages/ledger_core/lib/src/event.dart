@@ -312,6 +312,7 @@ abstract final class EventSchemaRegistry {
           allowedValues: <String>{'in', 'out', 'adjust'},
         ),
         'qty': PayloadField(PayloadFieldKind.number),
+        'delta': PayloadField(PayloadFieldKind.number, required: false),
         'reason': PayloadField(PayloadFieldKind.string),
         'reference': PayloadField(PayloadFieldKind.string),
         'operator_id': PayloadField(PayloadFieldKind.string, required: false),

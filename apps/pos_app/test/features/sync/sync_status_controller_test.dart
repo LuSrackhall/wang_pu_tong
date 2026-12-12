@@ -26,6 +26,7 @@ void main() {
       now = DateTime.utc(2026, 12, 13, 8);
       engine = SyncEngine(
         ledger: client,
+        verifyPeerIdentity: false,
         clock: () => now,
         connector: (SyncPeerAddress address) async {
           return switch (address.host) {

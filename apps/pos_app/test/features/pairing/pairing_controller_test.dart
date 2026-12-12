@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ledger_core/ledger_core.dart';
+import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/pairing/application/pairing_controller.dart';
 import 'package:pos_app/features/pairing/data/pairing_repository.dart';
 
@@ -10,11 +11,23 @@ void main() {
   late InMemoryPairingLocalStore localStore;
   late FakePeerDiscoveryService discovery;
   late PairingRepository repository;
+  late SqliteEventStore eventStore;
   late ProviderContainer container;
 
   setUp(() {
     localStore = InMemoryPairingLocalStore();
     discovery = FakePeerDiscoveryService();
+    eventStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'ledger-device',
+      type: 'store.settings_updated',
+      payload: <String, Object?>{
+        'key': 'test',
+        'value': <String, Object?>{'index': 1},
+        'operator_id': 'test',
+      },
+    );
     repository = PairingRepository(
       localStore: localStore,
       storeId: 'store-1',
@@ -23,6 +36,7 @@ void main() {
     );
     container = ProviderContainer(
       overrides: [
+        eventStoreProvider.overrideWith((Ref ref) async => eventStore),
         pairingRepositoryProvider.overrideWith((Ref ref) async => repository),
         peerDiscoveryServiceProvider.overrideWithValue(discovery),
         localAddressesProvider.overrideWith(
@@ -35,6 +49,7 @@ void main() {
   tearDown(() async {
     container.dispose();
     await discovery.dispose();
+    eventStore.database.dispose();
   });
 
   Future<PairingState> loadState() {
@@ -203,6 +218,55 @@ void main() {
     expect(state.discoveredPeers, hasLength(1));
     expect(state.discoveredPeers.single.deviceId, 'peer-device');
     expect(state.lastSeenFor('peer-device'), seenAt);
+  });
+
+  test('发现设备新地址后防抖持久化', () async {
+    await loadState();
+    final PairingInvite invite = await peerInvite();
+    await container
+        .read(pairingControllerProvider.notifier)
+        .pairWithCode(invite.encode());
+
+    discovery.emit(
+      DiscoveredPeer(
+        deviceId: 'peer-device',
+        displayName: '收银副机',
+        storeId: 'store-1',
+        addresses: const <String>['192.168.1.99:8765'],
+        source: PeerDiscoverySource.beacon,
+        lastSeenAt: DateTime.utc(2026, 12, 13, 4, 0, 0),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+
+    final PairingConfig persisted = await repository.load();
+    expect(
+      persisted.registry.find('peer-device')?.addresses,
+      contains('192.168.1.99:8765'),
+    );
+  });
+
+  test('发现设备地址未变化时不重复写盘', () async {
+    await loadState();
+    final PairingInvite invite = await peerInvite();
+    await container
+        .read(pairingControllerProvider.notifier)
+        .pairWithCode(invite.encode());
+    final int writeCountAfterPairing = localStore.writeCount;
+
+    discovery.emit(
+      DiscoveredPeer(
+        deviceId: 'peer-device',
+        displayName: '收银副机',
+        storeId: 'store-1',
+        addresses: const <String>['192.168.1.20:8765'],
+        source: PeerDiscoverySource.beacon,
+        lastSeenAt: DateTime.utc(2026, 12, 13, 4, 0, 0),
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+
+    expect(localStore.writeCount, writeCountAfterPairing);
   });
 
   test('修改设备名称会刷新显示名称与配对码', () async {

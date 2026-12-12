@@ -78,8 +78,18 @@ final class HubSyncCoordinator {
     DateTime Function()? clock,
     HubSyncStatusListener? onStatusChanged,
     HubBeforeServerStart? beforeServerStart,
-  }) : _server = server ?? StoreHostSyncServer(ledger: ledger),
-       _client = client ?? HubSyncClient(ledger: ledger),
+    DeviceKeyPair? deviceKeyPair,
+    Future<PairingRegistry> Function()? registryLoader,
+  }) : _server =
+           server ??
+           StoreHostSyncServer(
+             ledger: ledger,
+             registryLoader: registryLoader,
+             identityKeyPair: deviceKeyPair,
+           ),
+       _client =
+           client ??
+           HubSyncClient(ledger: ledger, deviceKeyPair: deviceKeyPair),
        _clock = clock ?? DateTime.now,
        _onStatusChanged = onStatusChanged,
        _beforeServerStart = beforeServerStart;
@@ -102,13 +112,20 @@ final class HubSyncCoordinator {
   Timer? _syncTimer;
   bool _syncing = false;
   bool _disposed = false;
+  int _generation = 0;
+  Future<void> _serial = Future<void>.value();
 
   /// 当前运行时状态。
   HubSyncStatus get status => _status;
 
   /// 应用店铺配置：店主机启动服务端，终端启动周期同步，其他拓扑停用。
-  Future<void> applyConfig(StoreConfig? config) async {
-    if (_disposed) {
+  Future<void> applyConfig(StoreConfig? config) {
+    final generation = ++_generation;
+    return _enqueue(() => _applyConfig(config, generation));
+  }
+
+  Future<void> _applyConfig(StoreConfig? config, int generation) async {
+    if (_disposed || generation != _generation) {
       return;
     }
     _config = config;
@@ -116,11 +133,14 @@ final class HubSyncCoordinator {
     _syncTimer = null;
 
     if (config != null && config.isStoreHost) {
-      await _startServer(config);
+      await _startServer(config, generation);
       return;
     }
 
     await _server.stop();
+    if (_disposed || generation != _generation) {
+      return;
+    }
 
     if (config != null && config.isHubTerminal) {
       _status = HubSyncStatus(
@@ -136,7 +156,7 @@ final class HubSyncCoordinator {
         syncInterval,
         (Timer timer) => unawaited(syncNow()),
       );
-      await syncNow();
+      await _syncNowInternal(generation);
       return;
     }
 
@@ -147,8 +167,13 @@ final class HubSyncCoordinator {
   /// 立即与店主机同步一次；失败只记录状态，不向调用方抛出。
   ///
   /// 返回 null 表示当前不是店主机档终端、店主机未配置或同步失败。
-  Future<SyncResult?> syncNow() async {
-    if (_disposed) {
+  Future<SyncResult?> syncNow() {
+    final generation = _generation;
+    return _enqueue(() => _syncNowInternal(generation));
+  }
+
+  Future<SyncResult?> _syncNowInternal(int generation) async {
+    if (_disposed || generation != _generation) {
       return null;
     }
     final config = _config;
@@ -175,12 +200,14 @@ final class HubSyncCoordinator {
     try {
       final result = await _client.syncHub(hub);
       if (!_disposed) {
+        final bool success = result.complete && result.rejected.isEmpty;
         _status = HubSyncStatus(
           mode: _status.mode,
           config: _status.config,
           syncing: false,
           lastResult: result,
-          lastSyncedAt: _clock(),
+          lastError: success ? null : describeIncompleteSync(result),
+          lastSyncedAt: success ? _clock() : _status.lastSyncedAt,
           peerStatus: _client.statusFor(hub),
         );
         _notify();
@@ -211,18 +238,19 @@ final class HubSyncCoordinator {
       return;
     }
     _disposed = true;
+    _generation++;
     _syncTimer?.cancel();
     _syncTimer = null;
     await _server.stop();
   }
 
-  Future<void> _startServer(StoreConfig config) async {
+  Future<void> _startServer(StoreConfig config, int generation) async {
     Object? lastError;
     for (var attempt = 0; attempt < 5; attempt++) {
       try {
         await _beforeServerStart?.call();
         final int port = await _server.start(port: serverPort);
-        if (_disposed) {
+        if (_disposed || generation != _generation) {
           await _server.stop();
           return;
         }
@@ -243,6 +271,18 @@ final class HubSyncCoordinator {
       }
     }
     throw lastError ?? StateError('无法启动店主机同步服务');
+  }
+
+  Future<T> _enqueue<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _serial = _serial.then((_) async {
+      try {
+        completer.complete(await action());
+      } on Object catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
   }
 
   void _notify() {

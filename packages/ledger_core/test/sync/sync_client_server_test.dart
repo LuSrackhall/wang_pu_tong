@@ -289,6 +289,100 @@ void main() {
       final outcome = await serverFuture;
       expect(outcome.failure?.code, SyncErrorCode.storeMismatch);
     });
+
+    test('客户端逐条拒绝其他店铺事件并继续导入正常事件', () async {
+      final client = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'client-device',
+      );
+      final normal = buildSettingsEvent(
+        deviceId: 'remote-device',
+        seq: 1,
+        order: 1,
+      );
+      final foreign = buildSettingsEvent(
+        storeId: 'other-store',
+        deviceId: 'remote-device',
+        seq: 2,
+        order: 2,
+      );
+
+      final result = await _runFakeServer(
+        client: client,
+        rawEvents: <Map<String, Object?>>[foreign.toJson(), normal.toJson()],
+      );
+
+      expect(result.received, 1);
+      expect(result.rejected, hasLength(1));
+      expect(
+        result.rejected.single.code,
+        SyncErrorCode.foreignStoreEvent.wireName,
+      );
+      expect(result.complete, isFalse);
+      expect(client.eventCount, 1);
+      expect(client.events.single.eventId, normal.eventId);
+    });
+
+    test('客户端遇未知事件类型不阻塞整批', () async {
+      final client = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'client-device',
+      );
+      final normal = buildSettingsEvent(
+        deviceId: 'remote-device',
+        seq: 1,
+        order: 1,
+      );
+      final unknown = buildSettingsEvent(
+        deviceId: 'remote-device',
+        seq: 2,
+        order: 2,
+      ).toJson()..['type'] = 'unknown.event';
+
+      final result = await _runFakeServer(
+        client: client,
+        rawEvents: <Map<String, Object?>>[unknown, normal.toJson()],
+      );
+
+      expect(result.received, 1);
+      expect(result.rejected, hasLength(1));
+      expect(
+        result.rejected.single.code,
+        SyncErrorCode.unsupportedEventType.wireName,
+      );
+      expect(result.complete, isFalse);
+      expect(client.eventCount, 1);
+    });
+
+    test('客户端逐条拒绝 schema 版本过高事件', () async {
+      final client = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'client-device',
+      );
+      final normal = buildSettingsEvent(
+        deviceId: 'remote-device',
+        seq: 1,
+        order: 1,
+      );
+      final highSchema = buildSettingsEvent(
+        deviceId: 'remote-device',
+        seq: 2,
+        order: 2,
+      ).toJson()..['schema_version'] = 99;
+
+      final result = await _runFakeServer(
+        client: client,
+        rawEvents: <Map<String, Object?>>[highSchema, normal.toJson()],
+      );
+
+      expect(result.received, 1);
+      expect(result.rejected, hasLength(1));
+      expect(
+        result.rejected.single.code,
+        SyncErrorCode.unsupportedSchemaVersion.wireName,
+      );
+      expect(result.complete, isFalse);
+    });
   });
 }
 
@@ -309,6 +403,65 @@ Future<SyncResult> _runSync({
     ledger: client,
     batchSize: batchSize,
     timeout: const Duration(seconds: 10),
+  ).sync(pair.client);
+  await serverFuture;
+  return result;
+}
+
+/// 手工应答的伪服务端：向客户端发送任意线路事件，验证客户端接收校验。
+Future<SyncResult> _runFakeServer({
+  required MemorySyncLedger client,
+  required List<Map<String, Object?>> rawEvents,
+}) async {
+  final pair = MemoryChannelPair();
+  final serverFuture = () async {
+    final helloMessage = await pair.server.receive(
+      timeout: const Duration(seconds: 5),
+    );
+    final hello = SyncHello.fromJson(helloMessage);
+    await pair.server.send(
+      SyncHello(
+        sessionId: hello.sessionId,
+        storeId: 'store-1',
+        deviceId: 'fake-server',
+        vector: const <String, int>{'remote-device': 99},
+        contiguousVector: const <String, int>{'remote-device': 99},
+      ).toJson(),
+    );
+    await pair.server.send(<String, Object?>{
+      'type': SyncMessageType.events,
+      'session_id': hello.sessionId,
+      'batch_index': 0,
+      'events': rawEvents,
+      'has_more': false,
+    });
+    await pair.server.send(<String, Object?>{
+      'type': SyncMessageType.eventsDone,
+      'session_id': hello.sessionId,
+      'batch_count': 1,
+      'event_count': rawEvents.length,
+    });
+    while (true) {
+      final message = await pair.server.receive(
+        timeout: const Duration(seconds: 5),
+      );
+      if (message['type'] == SyncMessageType.pushDone) {
+        break;
+      }
+    }
+    await pair.server.send(
+      SyncAck(
+        sessionId: hello.sessionId,
+        vector: const <String, int>{},
+        accepted: 0,
+        duplicates: 0,
+        rejected: const <SyncRejectedEvent>[],
+      ).toJson(),
+    );
+  }();
+  final result = await SyncClient(
+    ledger: client,
+    timeout: const Duration(seconds: 5),
   ).sync(pair.client);
   await serverFuture;
   return result;

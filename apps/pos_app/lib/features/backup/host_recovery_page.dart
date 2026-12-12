@@ -1,6 +1,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ledger_core/ledger_core.dart';
 
 import 'application/host_recovery_controller.dart';
 import 'data/host_recovery_service.dart';
@@ -52,7 +53,18 @@ class _HostRecoveryPageState extends ConsumerState<HostRecoveryPage> {
     final AsyncValue<HostRecoveryState> async = ref.watch(
       hostRecoveryControllerProvider,
     );
+    final AsyncValue<StoreConfig> asyncConfig = ref.watch(
+      hostRecoveryStoreConfigProvider,
+    );
     final HostRecoveryState state = async.value ?? const HostRecoveryState();
+    final bool isStoreHost = asyncConfig.value?.isStoreHost ?? false;
+    final String? exportDisabledReason = asyncConfig.hasError
+        ? '无法读取店铺配置：${asyncConfig.error}'
+        : asyncConfig.isLoading && !asyncConfig.hasValue
+        ? '正在读取店铺配置…'
+        : isStoreHost
+        ? null
+        : '仅店主机可以导出换机备份；请先在「店主机角色」页将本机设为店主机。';
     return Scaffold(
       appBar: AppBar(title: const Text('店主机备份与换机恢复')),
       body: ListView(
@@ -89,10 +101,23 @@ class _HostRecoveryPageState extends ConsumerState<HostRecoveryPage> {
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     key: const ValueKey<String>('host-recovery-export'),
-                    onPressed: state.busy ? null : _export,
+                    onPressed: state.busy || !isStoreHost ? null : _export,
                     icon: const Icon(Icons.download_outlined),
                     label: const Text('导出店主机全量备份'),
                   ),
+                  if (exportDisabledReason != null) ...<Widget>[
+                    const SizedBox(height: 8),
+                    Text(
+                      exportDisabledReason,
+                      key: const ValueKey<String>(
+                        'host-recovery-export-disabled-reason',
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
                   if (state.lastExport != null) ...<Widget>[
                     const SizedBox(height: 12),
                     Text(
@@ -125,7 +150,9 @@ class _HostRecoveryPageState extends ConsumerState<HostRecoveryPage> {
                   Text('换机恢复', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   const Text(
-                    '请在新店主机（空账本）上选择备份文件。'
+                    '换机恢复只能在空账本的新设备上执行。请在新店主机（空账本）上'
+                    '选择全量备份文件；按时间范围导出的文件仅用于审计，'
+                    '不能作为换机恢复包。'
                     '恢复过程会先校验文件完整性，再导入事件并逐条核对账本内容。',
                   ),
                   const SizedBox(height: 12),
@@ -163,6 +190,12 @@ class _RecoveryReportCard extends StatelessWidget {
 
   final HostRecoveryReport report;
 
+  String _rangeLabel(HostRecoveryReport report) {
+    final DateTime? from = report.rangeFrom?.toLocal();
+    final DateTime? to = report.rangeTo?.toLocal();
+    return '${from ?? '不限'} 至 ${to ?? '不限'}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final String storeIdLabel = report.verification.storeIdVerified
@@ -186,6 +219,12 @@ class _RecoveryReportCard extends StatelessWidget {
             style: Theme.of(context).textTheme.titleSmall,
           ),
           const SizedBox(height: 4),
+          Text(
+            report.isFullBackup
+                ? '备份类型：全量备份'
+                : '备份类型：范围导出（${_rangeLabel(report)}）',
+            key: const ValueKey<String>('host-recovery-report-type'),
+          ),
           Text('备份事件 ${report.backupEvents} · 恢复后账本 ${report.ledgerEvents}'),
           Text(
             '校验：内容一致 ${report.matchedEvents}/${report.backupEvents} · '

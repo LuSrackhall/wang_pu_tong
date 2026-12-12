@@ -74,9 +74,12 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    // 模拟应用启动进入收银页：先创建班次仓储并缓存占位店铺身份。
+    // 模拟应用启动进入收银页：先创建班次仓储并缓存首次启动生成的店铺身份。
     final before = await container.read(shiftRepositoryProvider.future);
-    expect(targetStore.meta('store_id'), BackupService.placeholderStoreId);
+    expect(
+      targetStore.meta('store_id'),
+      isNot(BackupService.placeholderStoreId),
+    );
 
     await container.read(backupControllerProvider.notifier).importBackup();
     expect(targetStore.meta('store_id'), 'store-1');

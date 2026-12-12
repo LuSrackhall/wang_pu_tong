@@ -752,11 +752,23 @@ final class _FilteringSyncLedger implements SyncLedger {
   VersionVector currentVector() => device.ledger.currentVector();
 
   @override
+  VersionVector contiguousVector() => device.ledger.contiguousVector();
+
+  @override
+  Map<String, List<SyncSeqGap>> gapRanges() => device.ledger.gapRanges();
+
+  @override
   Hlc? currentHlcWatermark() => device.ledger.currentHlcWatermark();
 
   @override
   List<LedgerEvent> eventsAfter(VersionVector vector, {int limit = 500}) =>
       device.ledger.eventsAfter(vector, limit: limit);
+
+  @override
+  List<LedgerEvent> eventsInRanges(
+    Map<String, List<SyncSeqGap>> ranges, {
+    int limit = 500,
+  }) => device.ledger.eventsInRanges(ranges, limit: limit);
 
   @override
   int appendBatch(Iterable<LedgerEvent> events) {

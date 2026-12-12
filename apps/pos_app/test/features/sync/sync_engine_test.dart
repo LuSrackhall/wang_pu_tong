@@ -26,6 +26,7 @@ void main() {
       final DateTime now = DateTime.utc(2026, 12, 13, 8);
       final SyncEngine engine = SyncEngine(
         ledger: client,
+        verifyPeerIdentity: false,
         clock: () => now,
         connector: (SyncPeerAddress address) async => pair.client,
       );
@@ -58,6 +59,7 @@ void main() {
       final List<String> attempts = <String>[];
       final SyncEngine engine = SyncEngine(
         ledger: client,
+        verifyPeerIdentity: false,
         connector: (SyncPeerAddress address) async {
           attempts.add('${address.host}:${address.port}');
           if (address.host == 'bad-host') {
@@ -93,6 +95,7 @@ void main() {
       var now = DateTime.utc(2026, 12, 13, 8);
       final SyncEngine engine = SyncEngine(
         ledger: client,
+        verifyPeerIdentity: false,
         clock: () => now,
         connector: (SyncPeerAddress address) async {
           if (fail) {
@@ -134,6 +137,7 @@ void main() {
       );
       final SyncEngine engine = SyncEngine(
         ledger: client,
+        verifyPeerIdentity: false,
         connector: (SyncPeerAddress address) async =>
             throw Exception('should not connect'),
       );

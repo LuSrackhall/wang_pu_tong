@@ -1,7 +1,7 @@
 import 'package:sqlite3/sqlite3.dart';
 
 /// 账本数据库当前 schema 版本，存储在 SQLite 的 `user_version` pragma 中。
-const int ledgerSchemaVersion = 2;
+const int ledgerSchemaVersion = 3;
 
 const List<String> _migrationV1 = <String>[
   '''
@@ -59,6 +59,23 @@ CREATE TABLE IF NOT EXISTS snapshots (
   'CREATE INDEX IF NOT EXISTS idx_import_batches_imported ON import_batches (imported_at_ms)',
 ];
 
+const List<String> _migrationV3 = <String>[
+  '''
+CREATE TABLE IF NOT EXISTS sync_streams (
+  device_id TEXT NOT NULL PRIMARY KEY,
+  contiguous_seq INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID
+''',
+  '''
+CREATE TABLE IF NOT EXISTS sync_gaps (
+  device_id TEXT NOT NULL,
+  start_seq INTEGER NOT NULL,
+  end_seq INTEGER NOT NULL,
+  PRIMARY KEY (device_id, start_seq)
+) WITHOUT ROWID
+''',
+];
+
 /// 应用待执行的 schema 迁移，可安全重复调用。
 ///
 /// [targetVersion] 默认迁移到最新版本；测试和排查时可只迁移到指定版本。
@@ -94,9 +111,57 @@ void migrateLedgerDatabase(
       version = 2;
       db.userVersion = 2;
     }
+    if (version < 3 && targetVersion >= 3) {
+      for (final statement in _migrationV3) {
+        db.execute(statement);
+      }
+      rebuildSyncStreamState(db);
+      version = 3;
+      db.userVersion = 3;
+    }
     db.execute('COMMIT');
   } catch (_) {
     db.execute('ROLLBACK');
     rethrow;
+  }
+}
+
+/// 按既有事件重建每台设备的连续水位与缺口（迁移与测试辅助使用）。
+void rebuildSyncStreamState(Database db) {
+  db.execute('DELETE FROM sync_streams');
+  db.execute('DELETE FROM sync_gaps');
+  final devices = db.select('SELECT DISTINCT device_id FROM events');
+  for (final device in devices) {
+    final deviceId = device['device_id'] as String;
+    final rows = db.select(
+      'SELECT seq FROM events WHERE device_id = ? ORDER BY seq ASC',
+      <Object?>[deviceId],
+    );
+    final seqs = <int>[for (final row in rows) row['seq'] as int];
+    var contiguous = 0;
+    for (final seq in seqs) {
+      if (seq == contiguous + 1) {
+        contiguous = seq;
+      } else if (seq > contiguous + 1) {
+        break;
+      }
+    }
+    var expected = contiguous + 1;
+    for (final seq in seqs) {
+      if (seq < expected) {
+        continue;
+      }
+      if (seq > expected) {
+        db.execute(
+          'INSERT INTO sync_gaps (device_id, start_seq, end_seq) VALUES (?, ?, ?)',
+          <Object?>[deviceId, expected, seq - 1],
+        );
+      }
+      expected = seq + 1;
+    }
+    db.execute(
+      'INSERT INTO sync_streams (device_id, contiguous_seq) VALUES (?, ?)',
+      <Object?>[deviceId, contiguous],
+    );
   }
 }

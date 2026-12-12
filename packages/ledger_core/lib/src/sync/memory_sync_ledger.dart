@@ -54,6 +54,93 @@ final class MemorySyncLedger implements SyncLedger {
   }
 
   @override
+  VersionVector contiguousVector() {
+    final result = <String, int>{};
+    final devices = <String>{
+      ..._baseVector.keys,
+      ..._ledger.allEvents().map((event) => event.deviceId),
+    };
+    for (final deviceId in devices) {
+      result[deviceId] = _streamFor(deviceId).contiguous;
+    }
+    return result;
+  }
+
+  @override
+  Map<String, List<SyncSeqGap>> gapRanges() {
+    final result = <String, List<SyncSeqGap>>{};
+    final devices = <String>{
+      ..._baseVector.keys,
+      ..._ledger.allEvents().map((event) => event.deviceId),
+    };
+    for (final deviceId in devices) {
+      final gaps = _streamFor(deviceId).gaps;
+      if (gaps.isNotEmpty) {
+        result[deviceId] = gaps;
+      }
+    }
+    return result;
+  }
+
+  @override
+  List<LedgerEvent> eventsInRanges(
+    Map<String, List<SyncSeqGap>> ranges, {
+    int limit = 500,
+  }) {
+    final result = <LedgerEvent>[];
+    for (final event in _ledger.allEvents()) {
+      final deviceRanges = ranges[event.deviceId];
+      if (deviceRanges == null) {
+        continue;
+      }
+      for (final gap in deviceRanges) {
+        if (gap.contains(event.seq)) {
+          result.add(event);
+          break;
+        }
+      }
+    }
+    result.sort((a, b) {
+      final byDevice = a.deviceId.compareTo(b.deviceId);
+      return byDevice != 0 ? byDevice : a.seq.compareTo(b.seq);
+    });
+    return result.take(limit).toList(growable: false);
+  }
+
+  _DeviceStream _streamFor(String deviceId) {
+    final base = _baseVector[deviceId] ?? 0;
+    final seqs = <int>[
+      for (final event in _ledger.allEvents())
+        if (event.deviceId == deviceId) event.seq,
+    ]..sort();
+    final seqSet = seqs.toSet();
+    var contiguous = base;
+    final gaps = <SyncSeqGap>[];
+    var expected = base + 1;
+    for (final seq in seqs) {
+      if (seq < expected) {
+        continue;
+      }
+      if (seq > expected) {
+        gaps.add(
+          SyncSeqGap(deviceId: deviceId, startSeq: expected, endSeq: seq - 1),
+        );
+      }
+      expected = seq + 1;
+    }
+    // 计算从 base 起连续存在的前缀水位。
+    while (true) {
+      final next = contiguous + 1;
+      if (seqSet.contains(next)) {
+        contiguous = next;
+      } else {
+        break;
+      }
+    }
+    return _DeviceStream(contiguous: contiguous, gaps: gaps);
+  }
+
+  @override
   Hlc? currentHlcWatermark() {
     var watermark = _baseWatermark;
     for (final event in _ledger.allEvents()) {
@@ -122,4 +209,11 @@ VersionVector _mergeVectors(VersionVector left, VersionVector right) {
     }
   }
   return merged;
+}
+
+final class _DeviceStream {
+  const _DeviceStream({required this.contiguous, required this.gaps});
+
+  final int contiguous;
+  final List<SyncSeqGap> gaps;
 }

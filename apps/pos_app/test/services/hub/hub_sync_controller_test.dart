@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_core/ledger_core.dart';
+import 'package:pos_app/features/pairing/application/pairing_controller.dart';
+import 'package:pos_app/features/pairing/data/pairing_local_store.dart';
+import 'package:pos_app/features/pairing/data/pairing_repository.dart';
 import 'package:pos_app/features/settings/application/store_role_controller.dart';
 import 'package:pos_app/features/settings/data/store_config_local_store.dart';
 import 'package:pos_app/features/settings/data/store_config_repository.dart';
@@ -17,10 +20,19 @@ void main() {
       deviceId: 'hub-1',
     );
     final ledger = MemorySyncLedger(storeId: 'store-1', deviceId: 'hub-1');
+    final pairingRepository = PairingRepository(
+      localStore: _MemoryPairingLocalStore(),
+      storeId: 'store-1',
+      ledgerDeviceId: 'hub-1',
+      defaultDisplayName: 'hub',
+    );
     final container = ProviderContainer(
       overrides: [
         storeConfigRepositoryProvider.overrideWith(
           (Ref ref) async => repository,
+        ),
+        pairingRepositoryProvider.overrideWith(
+          (Ref ref) async => pairingRepository,
         ),
         hubSyncLedgerProvider.overrideWith((Ref ref) async => ledger),
         hubSyncServerPortProvider.overrideWithValue(0),
@@ -59,10 +71,19 @@ void main() {
       deviceId: 'hub-1',
     );
     final ledger = MemorySyncLedger(storeId: 'store-1', deviceId: 'hub-1');
+    final pairingRepository = PairingRepository(
+      localStore: _MemoryPairingLocalStore(),
+      storeId: 'store-1',
+      ledgerDeviceId: 'hub-1',
+      defaultDisplayName: 'hub',
+    );
     final container = ProviderContainer(
       overrides: [
         storeConfigRepositoryProvider.overrideWith(
           (Ref ref) async => repository,
+        ),
+        pairingRepositoryProvider.overrideWith(
+          (Ref ref) async => pairingRepository,
         ),
         hubSyncLedgerProvider.overrideWith((Ref ref) async => ledger),
         hubSyncServerPortProvider.overrideWithValue(0),
@@ -113,6 +134,18 @@ Future<void> _waitUntil(bool Function() condition) async {
 }
 
 class _MemoryStoreConfigLocalStore implements StoreConfigLocalStore {
+  String? content;
+
+  @override
+  Future<String?> read() async => content;
+
+  @override
+  Future<void> write(String value) async {
+    content = value;
+  }
+}
+
+class _MemoryPairingLocalStore implements PairingLocalStore {
   String? content;
 
   @override

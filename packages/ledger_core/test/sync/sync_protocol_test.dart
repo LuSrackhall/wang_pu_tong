@@ -69,6 +69,25 @@ void main() {
         ),
       );
     });
+
+    test('JSON 往返保留连续水位与缺口', () {
+      final hello = SyncHello(
+        sessionId: 'session-1',
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        vector: <String, int>{'device-a': 200},
+        contiguousVector: <String, int>{'device-a': 99},
+        gaps: <SyncSeqGap>[
+          const SyncSeqGap(deviceId: 'device-a', startSeq: 100, endSeq: 199),
+        ],
+      );
+
+      final decoded = SyncHello.fromJson(hello.toJson());
+
+      expect(decoded.vector, <String, int>{'device-a': 200});
+      expect(decoded.contiguousVector, <String, int>{'device-a': 99});
+      expect(decoded.gaps, hello.gaps);
+    });
   });
 
   group('SyncBatch', () {

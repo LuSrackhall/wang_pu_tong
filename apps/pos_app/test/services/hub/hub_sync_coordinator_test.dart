@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_core/ledger_core.dart';
+import 'package:pos_app/services/hub/hub_sync_client.dart';
 import 'package:pos_app/services/hub/hub_sync_coordinator.dart';
 import 'package:pos_app/services/hub/store_host_sync_server.dart';
 
@@ -125,4 +128,140 @@ void main() {
     expect(coordinator.status.serverRunning, isFalse);
     expect(await coordinator.syncNow(), isNull);
   });
+
+  test('不完整同步不更新 lastSyncedAt 并记录错误', () async {
+    final terminal = MemorySyncLedger(
+      storeId: 'store-1',
+      deviceId: 'terminal-1',
+    );
+    final pair = _TestChannelPair();
+    final serverFuture = _fakeIncompleteServer(pair.server);
+    final client = HubSyncClient(
+      ledger: terminal,
+      connector: (SyncPeerAddress address) async => pair.client,
+    );
+    final coordinator = HubSyncCoordinator(
+      ledger: terminal,
+      client: client,
+      serverPort: 0,
+      syncInterval: const Duration(hours: 1),
+    );
+    addTearDown(coordinator.dispose);
+    final config = StoreConfig(
+      storeId: 'store-1',
+      deviceId: 'terminal-1',
+      topology: StoreTopology.hub,
+      role: StoreRole.terminal,
+      hub: StoreHubEndpoint(addresses: <String>['127.0.0.1:1']),
+    );
+
+    await coordinator.applyConfig(config);
+    await serverFuture;
+
+    expect(coordinator.status.lastSyncedAt, isNull);
+    expect(coordinator.status.lastError, contains('incomplete'));
+  });
+}
+
+Future<void> _fakeIncompleteServer(SyncMessageChannel channel) async {
+  final helloMessage = await channel.receive(
+    timeout: const Duration(seconds: 5),
+  );
+  final hello = SyncHello.fromJson(helloMessage);
+  await channel.send(
+    SyncHello(
+      sessionId: hello.sessionId,
+      storeId: 'store-1',
+      deviceId: 'hub-1',
+      vector: const <String, int>{'hub-1': 5},
+      contiguousVector: const <String, int>{'hub-1': 5},
+    ).toJson(),
+  );
+  await channel.send(<String, Object?>{
+    'type': SyncMessageType.eventsDone,
+    'session_id': hello.sessionId,
+    'batch_count': 0,
+    'event_count': 0,
+  });
+  while (true) {
+    final message = await channel.receive(timeout: const Duration(seconds: 5));
+    if (message['type'] == SyncMessageType.pushDone) {
+      break;
+    }
+  }
+  await channel.send(
+    SyncAck(
+      sessionId: hello.sessionId,
+      vector: const <String, int>{},
+      accepted: 0,
+      duplicates: 0,
+      rejected: const <SyncRejectedEvent>[],
+    ).toJson(),
+  );
+}
+
+final class _TestChannelPair {
+  _TestChannelPair() {
+    client = _TestChannel();
+    server = _TestChannel();
+    client.peer = server;
+    server.peer = client;
+  }
+
+  late final _TestChannel client;
+  late final _TestChannel server;
+}
+
+final class _TestChannel implements SyncMessageChannel {
+  _TestChannel? peer;
+  final List<Map<String, Object?>> _inbox = <Map<String, Object?>>[];
+  Completer<void>? _signal;
+  bool _closed = false;
+
+  @override
+  Future<void> send(Map<String, Object?> message) async {
+    final target = peer;
+    if (_closed || target == null) {
+      throw const SyncException(
+        SyncErrorCode.transportClosed,
+        'channel closed',
+      );
+    }
+    target._inbox.add(Map<String, Object?>.from(message));
+    target._wake();
+  }
+
+  @override
+  Future<Map<String, Object?>> receive({Duration? timeout}) async {
+    while (_inbox.isEmpty) {
+      if (_closed) {
+        throw const SyncException(
+          SyncErrorCode.transportClosed,
+          'channel closed',
+        );
+      }
+      final signal = _signal ??= Completer<void>();
+      await signal.future;
+    }
+    return _inbox.removeAt(0);
+  }
+
+  void _wake() {
+    final signal = _signal;
+    if (signal != null && !signal.isCompleted) {
+      signal.complete();
+    }
+    _signal = null;
+  }
+
+  @override
+  Future<void> close() async {
+    _closed = true;
+    _wake();
+    final target = peer;
+    if (target != null && !target._closed) {
+      target._closed = true;
+      target._wake();
+    }
+  }
 }

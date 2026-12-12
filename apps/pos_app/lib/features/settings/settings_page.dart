@@ -1,12 +1,16 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:ledger_core/ledger_core.dart';
 
 import '../../app/app_info.dart';
 import '../../app/device/device_info.dart';
 import '../../app/logging/app_logger.dart';
 import '../checkout/data/checkout_repository_provider.dart';
+import '../store_identity/application/store_identity_controller.dart';
+import '../store_identity/data/store_identity_service.dart';
 
 /// 设置页：展示设备信息入口、诊断日志摘要与应用信息。
 class SettingsPage extends ConsumerWidget {
@@ -34,6 +38,7 @@ class SettingsPage extends ConsumerWidget {
               onTap: () => context.push('/settings/device'),
             ),
           ),
+          const _StoreIdentityCard(),
           Card(
             child: ListTile(
               key: const ValueKey<String>('settings-shifts'),
@@ -121,6 +126,254 @@ class SettingsPage extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 店铺身份卡片：展示可复制的店铺 ID，并提供建店/入店入口。
+class _StoreIdentityCard extends ConsumerWidget {
+  const _StoreIdentityCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<StoreIdentity> asyncIdentity = ref.watch(
+      storeIdentityControllerProvider,
+    );
+    return Card(
+      key: const ValueKey<String>('settings-store-identity'),
+      child: asyncIdentity.when(
+        loading: () => const ListTile(
+          leading: Icon(Icons.storefront_outlined),
+          title: Text('店铺身份'),
+          subtitle: Text('正在加载店铺 ID…'),
+        ),
+        error: (Object error, StackTrace stackTrace) => ListTile(
+          leading: const Icon(Icons.storefront_outlined),
+          title: const Text('店铺身份'),
+          subtitle: Text('加载失败：$error'),
+          trailing: IconButton(
+            key: const ValueKey<String>('store-identity-retry'),
+            tooltip: '重试',
+            icon: const Icon(Icons.refresh),
+            onPressed: () => ref.invalidate(storeIdentityControllerProvider),
+          ),
+        ),
+        data: (StoreIdentity identity) =>
+            _StoreIdentityBody(identity: identity),
+      ),
+    );
+  }
+}
+
+class _StoreIdentityBody extends ConsumerWidget {
+  const _StoreIdentityBody({required this.identity});
+
+  final StoreIdentity identity;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              const Icon(Icons.storefront_outlined),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '店铺身份',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '店铺 ID：${identity.storeId}',
+                      key: const ValueKey<String>('store-identity-value'),
+                    ),
+                    Text(
+                      _sourceLabel(identity.source),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                key: const ValueKey<String>('store-identity-copy'),
+                tooltip: '复制店铺 ID',
+                icon: const Icon(Icons.copy_all_outlined),
+                onPressed: () async {
+                  await Clipboard.setData(
+                    ClipboardData(text: identity.storeId),
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(const SnackBar(content: Text('店铺 ID 已复制')));
+                  }
+                },
+              ),
+            ],
+          ),
+          if (!identity.isMultiDeviceAllowed) ...<Widget>[
+            const SizedBox(height: 8),
+            Text(
+              identity.isLegacyLocal
+                  ? '当前账本为历史 local-store 数据，不能使用多机配对/同步；请先导出备份并创建店铺。'
+                  : '尚未建立真实店铺身份，请先创建店铺或加入店主机店铺。',
+              key: const ValueKey<String>('store-identity-legacy-warning'),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 12,
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: <Widget>[
+              OutlinedButton.icon(
+                key: const ValueKey<String>('store-identity-create'),
+                icon: const Icon(Icons.add_business_outlined),
+                label: const Text('创建店铺'),
+                onPressed: () => _createStore(context, ref),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                key: const ValueKey<String>('store-identity-join'),
+                icon: const Icon(Icons.login_outlined),
+                label: const Text('加入店铺'),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (BuildContext context) => const _JoinStoreDialog(),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _createStore(BuildContext context, WidgetRef ref) async {
+    try {
+      final StoreIdentity created = await ref
+          .read(storeIdentityControllerProvider.notifier)
+          .createStore();
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('已创建店铺 ${created.storeId}')));
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('创建店铺失败：$error')));
+      }
+    }
+  }
+}
+
+String _sourceLabel(StoreIdentitySource source) {
+  return switch (source) {
+    StoreIdentitySource.created => '本机创建',
+    StoreIdentitySource.joined => '已加入店铺',
+    StoreIdentitySource.legacyLocal => '历史 local-store 账本',
+  };
+}
+
+/// 加入店铺对话框：接受配对邀请码或裸店铺 ID。
+class _JoinStoreDialog extends ConsumerStatefulWidget {
+  const _JoinStoreDialog();
+
+  @override
+  ConsumerState<_JoinStoreDialog> createState() => _JoinStoreDialogState();
+}
+
+class _JoinStoreDialogState extends ConsumerState<_JoinStoreDialog> {
+  final TextEditingController _controller = TextEditingController();
+  String? _errorText;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final String raw = _controller.text.trim();
+    if (raw.isEmpty) {
+      setState(() => _errorText = '请输入店主机邀请码或店铺 ID');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _errorText = null;
+    });
+    try {
+      final StoreIdentity joined = await ref
+          .read(storeIdentityControllerProvider.notifier)
+          .joinStore(raw);
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('已加入店铺 ${joined.storeId}')));
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _errorText = error is PairingException ? error.message : '$error';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('加入店铺'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          TextField(
+            key: const ValueKey<String>('store-identity-join-input'),
+            controller: _controller,
+            autofocus: true,
+            minLines: 1,
+            maxLines: 3,
+            decoration: InputDecoration(
+              labelText: '店主机邀请码 / 店铺 ID',
+              hintText: '粘贴配对邀请码，或直接输入店铺 ID',
+              errorText: _errorText,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '仅空账本允许加入店铺；已有业务数据时请先导出备份。',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('store-identity-join-submit'),
+          onPressed: _busy ? null : _submit,
+          child: const Text('加入'),
+        ),
+      ],
     );
   }
 }

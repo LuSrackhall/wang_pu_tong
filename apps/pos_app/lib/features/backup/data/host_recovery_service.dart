@@ -46,6 +46,8 @@ final class HostRecoveryReport {
     required this.exportedAt,
     required this.recoveredAt,
     required this.contentHash,
+    this.rangeFrom,
+    this.rangeTo,
     required this.importReport,
     required this.verification,
     required this.becameStoreHost,
@@ -65,6 +67,15 @@ final class HostRecoveryReport {
 
   /// 备份 manifest 的内容哈希。
   final String contentHash;
+
+  /// 备份按时间范围导出时的起始时间；全量备份为 null。
+  final DateTime? rangeFrom;
+
+  /// 备份按时间范围导出时的结束时间；全量备份为 null。
+  final DateTime? rangeTo;
+
+  /// 是否为全量备份（而非按时间范围导出的审计包）。
+  bool get isFullBackup => rangeFrom == null && rangeTo == null;
 
   /// 事件导入报告（数量、重复、冲突与拒绝明细）。
   final ImportReport importReport;
@@ -102,6 +113,9 @@ final class HostRecoveryReport {
     'exported_at': exportedAt.toUtc().toIso8601String(),
     'recovered_at': recoveredAt.toUtc().toIso8601String(),
     'content_hash': contentHash,
+    'range_from': rangeFrom?.toUtc().toIso8601String(),
+    'range_to': rangeTo?.toUtc().toIso8601String(),
+    'is_full_backup': isFullBackup,
     'backup_events': backupEvents,
     'ledger_events': ledgerEvents,
     'matched_events': matchedEvents,
@@ -133,19 +147,24 @@ typedef StoreHostPromoter = Future<void> Function();
 
 /// 店主机全量备份与换机恢复服务。
 ///
-/// 导出复用 [BackupService.export] 的全量事件与 manifest 哈希；恢复在
-/// [BackupService.importBundle] 的幂等导入之后，再逐事件比对内容、店铺
-/// 身份与版本向量，确认「备份/恢复后账本一致」，最后把本机切换为店主机，
-/// 供店内终端重新发现并连接。
+/// 导出复用 [BackupService.export] 的全量事件与 manifest 哈希，且只允许
+/// 店主机角色执行；恢复在 [BackupService.importBundle] 的幂等导入之前，
+/// 先拒绝按时间范围导出的审计包，并只允许空账本（或显式开启的恢复模式），
+/// 之后逐事件比对内容、店铺身份与版本向量，确认「备份/恢复后账本一致」，
+/// 最后把本机切换为店主机，供店内终端重新发现并连接。
 final class HostRecoveryService {
   HostRecoveryService({
     required SqliteEventStore eventStore,
     required BackupFileService fileService,
+    Future<StoreConfig> Function()? storeConfigLoader,
     StoreHostPromoter? promoteToStoreHost,
+    bool allowNonEmptyRestore = false,
     DateTime Function()? clock,
   }) : _eventStore = eventStore,
        _fileService = fileService,
+       _storeConfigLoader = storeConfigLoader,
        _promoteToStoreHost = promoteToStoreHost,
+       _allowNonEmptyRestore = allowNonEmptyRestore,
        _clock = clock ?? DateTime.now;
 
   /// 换机备份的文件名前缀。
@@ -156,7 +175,9 @@ final class HostRecoveryService {
 
   final SqliteEventStore _eventStore;
   final BackupFileService _fileService;
+  final Future<StoreConfig> Function()? _storeConfigLoader;
   final StoreHostPromoter? _promoteToStoreHost;
+  final bool _allowNonEmptyRestore;
   final DateTime Function() _clock;
 
   BackupService get _backupService => BackupService(
@@ -166,7 +187,14 @@ final class HostRecoveryService {
   );
 
   /// 导出店主机全量备份文件。
-  Future<BackupExportResult> exportHostBackup() {
+  ///
+  /// 只有店主机（[StoreConfig.isStoreHost]）可以导出；其他角色导出的账本
+  /// 可能不完整，不能作为换机恢复源。
+  Future<BackupExportResult> exportHostBackup() async {
+    final StoreConfig? config = await _storeConfigLoader?.call();
+    if (config?.isStoreHost != true) {
+      throw const HostRecoveryException('只有店主机可以导出换机备份');
+    }
     return _backupService.export(fileNamePrefix: exportFileNamePrefix);
   }
 
@@ -200,11 +228,16 @@ final class HostRecoveryService {
     } on LedgerExportException catch (error) {
       throw HostRecoveryException('备份文件校验失败：${error.message}');
     }
+    _rejectRangeExport(bundle);
     return restoreBundle(bundle);
   }
 
   /// 导入已解析并校验过完整性的备份包，并完成恢复校验与角色接管。
   Future<HostRecoveryReport> restoreBundle(LedgerExportBundle bundle) async {
+    _rejectRangeExport(bundle);
+    if (!_allowNonEmptyRestore && _eventStore.count() != 0) {
+      throw const HostRecoveryException('换机恢复只能在空账本的新设备上执行');
+    }
     final ImportReport importReport;
     try {
       importReport = await _backupService.importBundle(bundle);
@@ -221,6 +254,8 @@ final class HostRecoveryService {
       exportedAt: bundle.manifest.exportedAt,
       recoveredAt: _clock().toUtc(),
       contentHash: bundle.manifest.contentHash,
+      rangeFrom: bundle.manifest.rangeFrom,
+      rangeTo: bundle.manifest.rangeTo,
       importReport: importReport,
       verification: verification,
       becameStoreHost: false,
@@ -240,6 +275,8 @@ final class HostRecoveryService {
         exportedAt: report.exportedAt,
         recoveredAt: report.recoveredAt,
         contentHash: report.contentHash,
+        rangeFrom: report.rangeFrom,
+        rangeTo: report.rangeTo,
         importReport: report.importReport,
         verification: report.verification,
         becameStoreHost: true,
@@ -247,6 +284,15 @@ final class HostRecoveryService {
       _record(report);
     }
     return report;
+  }
+
+  /// 拒绝按时间范围导出的审计包。
+  ///
+  /// 范围包只包含部分事件，恢复后会缺少历史数据，不能作为换机恢复源。
+  void _rejectRangeExport(LedgerExportBundle bundle) {
+    if (bundle.manifest.rangeFrom != null || bundle.manifest.rangeTo != null) {
+      throw const HostRecoveryException('按时间范围导出的包仅用于审计，不能作为换机恢复包');
+    }
   }
 
   HostRecoveryVerification _verify(LedgerExportBundle bundle) {

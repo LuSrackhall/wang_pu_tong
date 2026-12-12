@@ -7,6 +7,7 @@ import '../../../app/ledger/ledger_providers.dart';
 import '../../pairing/application/pairing_controller.dart';
 import '../../pairing/data/mdns_peer_discovery_service.dart';
 import '../../pairing/data/pairing_repository.dart';
+import '../../store_identity/data/store_identity_service.dart';
 import '../data/store_config_local_store.dart';
 import '../data/store_config_repository.dart';
 import '../data/store_host_discovery_service.dart';
@@ -18,7 +19,7 @@ final storeConfigLocalStoreProvider = Provider<StoreConfigLocalStore>(
   (Ref ref) => FileStoreConfigLocalStore(),
 );
 
-/// 店铺配置仓储：店铺与设备 ID 来自账本元数据。
+/// 店铺配置仓储：店铺 ID 来自店铺身份服务，设备 ID 来自账本元数据。
 final storeConfigRepositoryProvider = FutureProvider<StoreConfigRepository>((
   Ref ref,
 ) async {
@@ -27,10 +28,12 @@ final storeConfigRepositoryProvider = FutureProvider<StoreConfigRepository>((
   if (deviceId == null || deviceId.isEmpty) {
     throw StateError('账本缺少 device_id，无法加载店铺配置');
   }
-  final String storeId = eventStore.meta('store_id') ?? 'local-store';
+  final StoreIdentity identity = StoreIdentityService().ensureInitialized(
+    eventStore,
+  );
   return StoreConfigRepository(
     localStore: ref.watch(storeConfigLocalStoreProvider),
-    storeId: storeId,
+    storeId: identity.storeId,
     deviceId: deviceId,
   );
 });
@@ -82,6 +85,10 @@ class StoreRoleState {
 
   final bool busy;
 
+  /// 当前店铺身份是否允许多机拓扑（local-store/未建店时禁止）。
+  bool get multiDeviceAllowed =>
+      StoreIdentity.isMultiDeviceAllowedStoreId(config.storeId);
+
   StoreRoleState copyWith({
     StoreConfig? config,
     List<DiscoveredPeer>? discoveredHosts,
@@ -123,7 +130,13 @@ class StoreRoleController extends AsyncNotifier<StoreRoleState> {
     final List<String> addresses = await ref.watch(
       localAddressesProvider.future,
     );
-    final StoreConfig config = await repository.load();
+    StoreConfig config = await repository.load();
+    if (!StoreIdentity.isMultiDeviceAllowedStoreId(repository.storeId) &&
+        config.topology != StoreTopology.standalone) {
+      // 旧版 local-store 账本即使保存过多机配置也必须降级为单机档。
+      config = config.withTopology(StoreTopology.standalone);
+      await repository.save(config);
+    }
 
     _repository = repository;
     _config = config;
@@ -150,6 +163,9 @@ class StoreRoleController extends AsyncNotifier<StoreRoleState> {
     if (config == null || config.topology == topology) {
       return;
     }
+    if (topology != StoreTopology.standalone) {
+      _assertMultiDeviceAllowed();
+    }
     await _applyConfig(config.withTopology(topology));
   }
 
@@ -159,6 +175,7 @@ class StoreRoleController extends AsyncNotifier<StoreRoleState> {
     if (config == null || config.isStoreHost) {
       return;
     }
+    _assertMultiDeviceAllowed();
     await _applyConfig(config.enableStoreHost());
   }
 
@@ -168,6 +185,7 @@ class StoreRoleController extends AsyncNotifier<StoreRoleState> {
     if (config == null || config.isHubTerminal) {
       return;
     }
+    _assertMultiDeviceAllowed();
     await _applyConfig(config.enableHubTerminal());
   }
 
@@ -177,6 +195,7 @@ class StoreRoleController extends AsyncNotifier<StoreRoleState> {
     if (config == null) {
       throw StateError('店铺配置尚未加载完成');
     }
+    _assertMultiDeviceAllowed();
     if (!peer.isStoreHost) {
       throw StateError('目标设备不是店主机：${peer.displayName}');
     }
@@ -200,6 +219,7 @@ class StoreRoleController extends AsyncNotifier<StoreRoleState> {
     if (config == null) {
       throw StateError('店铺配置尚未加载完成');
     }
+    _assertMultiDeviceAllowed();
     final ManualPeerAddress address = ManualPeerAddress.parse(rawAddress);
     final StoreHubEndpoint endpoint = StoreHubEndpoint(
       addresses: <String>[address.authority],
@@ -229,6 +249,14 @@ class StoreRoleController extends AsyncNotifier<StoreRoleState> {
       return;
     }
     await _syncDiscovery(config);
+  }
+
+  void _assertMultiDeviceAllowed() {
+    final StoreConfigRepository? repository = _repository;
+    if (repository == null) {
+      throw StateError('店铺配置尚未加载完成');
+    }
+    StoreIdentity.assertMultiDeviceAllowedForStoreId(repository.storeId);
   }
 
   Future<void> _ensureReachable(StoreHubEndpoint endpoint) async {

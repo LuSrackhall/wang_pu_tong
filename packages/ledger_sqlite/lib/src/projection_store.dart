@@ -33,6 +33,15 @@ class SqliteProjectionStore {
   LedgerProjection? _projection;
   Map<String, num> _initialStock = <String, num>{};
 
+  /// 当前投影所基于的快照基线向量；非快照路径为空。
+  Map<String, int> _baseVector = <String, int>{};
+
+  /// 投影是否由同步快照构建（事件账本可能不覆盖快照之前的全部历史）。
+  bool get isSnapshotBacked => _baseVector.isNotEmpty;
+
+  /// 当前投影的快照基线向量。
+  Map<String, int> get baseVector => Map<String, int>.unmodifiable(_baseVector);
+
   /// 当前已构建的投影；未构建时抛出 [StateError]。
   LedgerProjection get projection {
     final current = _projection;
@@ -60,6 +69,7 @@ class SqliteProjectionStore {
     final projection = LedgerProjection(initialStock: _initialStock);
     projection.applyAll(_readAllEvents());
     _projection = projection;
+    _baseVector = <String, int>{};
     _materialize();
     _saveSnapshot(projection);
     return projection;
@@ -93,8 +103,9 @@ class SqliteProjectionStore {
       return rebuild();
     }
     final tail = _readAllEventsAfterVector(record.vector);
-    if (_containsInventoryAdjust(tail)) {
-      // 盘点差额依赖全量 HLC 重放顺序，增量路径不可交换，必须重建。
+    _baseVector = Map<String, int>.from(record.vector);
+    if (_containsInventoryAdjust(tail) && _eventLedgerCoversBase()) {
+      // 事件账本完整覆盖快照基线时允许全量重建。
       return rebuild();
     }
     final projection = LedgerProjection.fromSnapshot(snapshot);
@@ -116,6 +127,8 @@ class SqliteProjectionStore {
   void restoreFromSnapshot(LedgerProjectionSnapshot snapshot) {
     final projection = LedgerProjection.fromSnapshot(snapshot);
     _projection = projection;
+    _baseVector = Map<String, int>.from(snapshot.vector);
+    _adoptSnapshotInitialStock(snapshot);
     _materialize();
     _saveSnapshot(projection);
   }
@@ -126,10 +139,14 @@ class SqliteProjectionStore {
     if (current == null) {
       return restore();
     }
-    final tail = _readAllEventsAfterVector(current.versionVector);
+    final tail = _readAllEventsAfterVector(_refreshCursor(current));
     if (_containsInventoryAdjust(tail)) {
-      // 盘点差额依赖全量 HLC 重放顺序，增量路径不可交换，必须重建。
-      return rebuild();
+      if (_baseVector.isEmpty || _eventLedgerCoversBase()) {
+        // 没有快照基线，或事件账本完整覆盖基线时，全量重建最可靠。
+        return rebuild();
+      }
+      // 快照设备的本地账本只有尾部事件：用 payload delta 增量回放，
+      // 不得按不完整账本全量重建，否则会丢失快照基线库存。
     }
     if (tail.isNotEmpty) {
       current.catchUp(tail);
@@ -137,6 +154,50 @@ class SqliteProjectionStore {
       _saveSnapshot(current);
     }
     return current;
+  }
+
+  /// 刷新读取游标：快照设备从事件账本全量读取（投影按基线与 event_id
+  /// 去重），普通设备按已应用版本向量读起。
+  VersionVector _refreshCursor(LedgerProjection projection) {
+    if (_baseVector.isEmpty) {
+      return projection.versionVector;
+    }
+    return const <String, int>{};
+  }
+
+  /// 事件账本是否连续覆盖当前快照基线向量。
+  bool _eventLedgerCoversBase() {
+    if (_baseVector.isEmpty) {
+      return true;
+    }
+    final contiguous = eventStore.contiguousVector();
+    for (final entry in _baseVector.entries) {
+      if ((contiguous[entry.key] ?? 0) < entry.value) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _adoptSnapshotInitialStock(LedgerProjectionSnapshot snapshot) {
+    final inventory = snapshot.state['inventory'];
+    if (inventory is! Map) {
+      return;
+    }
+    final rawStock = inventory['initial_stock'];
+    if (rawStock is! Map) {
+      return;
+    }
+    _initialStock = <String, num>{
+      for (final entry in rawStock.entries)
+        if (entry.value is num) entry.key.toString(): entry.value as num,
+    };
+    _writeMeta(
+      _initialStockKey,
+      jsonEncode(<String, Object?>{
+        for (final entry in _initialStock.entries) entry.key: entry.value,
+      }),
+    );
   }
 
   bool _containsInventoryAdjust(List<LedgerEvent> events) {

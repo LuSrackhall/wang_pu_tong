@@ -64,7 +64,117 @@ void main() {
       expect(status.lastError, contains('injected failure'));
       expect(service.stateFor('peer-2'), SyncLinkState.unreachable);
     });
+
+    test('拉取不完整不记成功且累计失败次数', () async {
+      final ledger = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'client-device',
+      );
+      final now = DateTime.utc(2026, 12, 13, 8);
+      final service = SyncService(ledger: ledger, clock: () => now);
+      final pair = _MemoryChannelPair();
+      final serverFuture = _fakeServer(
+        pair.server,
+        remoteVector: const <String, int>{'server-device': 5},
+      );
+
+      final result = await service.syncWith('peer-3', pair.client);
+      await serverFuture;
+
+      expect(result.complete, isFalse);
+      expect(result.missingPeerEvents, 5);
+      final status = service.statusFor('peer-3');
+      expect(status.lastSuccessAt, isNull);
+      expect(status.lastFailureAt, now);
+      expect(status.consecutiveFailures, 1);
+      expect(status.lastError, contains('incomplete'));
+      expect(service.stateFor('peer-3', now: now), SyncLinkState.unreachable);
+    });
+
+    test('事件被拒绝时记录 rejected 明细且不记成功', () async {
+      final ledger = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'client-device',
+      );
+      final now = DateTime.utc(2026, 12, 13, 8);
+      final service = SyncService(ledger: ledger, clock: () => now);
+      final pair = _MemoryChannelPair();
+      final foreign = LedgerEvent.create(
+        storeId: 'other-store',
+        deviceId: 'server-device',
+        seq: 1,
+        type: 'store.settings_updated',
+        payload: <String, Object?>{
+          'key': 'sync.test',
+          'value': <String, Object?>{'index': 1},
+          'operator_id': 'test',
+        },
+        now: DateTime.utc(2026, 1, 1),
+      );
+      final serverFuture = _fakeServer(
+        pair.server,
+        remoteVector: const <String, int>{'server-device': 1},
+        events: <Map<String, Object?>>[foreign.toJson()],
+      );
+
+      final result = await service.syncWith('peer-4', pair.client);
+      await serverFuture;
+
+      expect(result.rejected, hasLength(1));
+      final status = service.statusFor('peer-4');
+      expect(status.lastSuccessAt, isNull);
+      expect(status.lastRejected, hasLength(1));
+      expect(status.lastError, contains('rejected'));
+    });
   });
+}
+
+Future<void> _fakeServer(
+  SyncMessageChannel channel, {
+  required Map<String, int> remoteVector,
+  List<Map<String, Object?>> events = const <Map<String, Object?>>[],
+}) async {
+  final helloMessage = await channel.receive(
+    timeout: const Duration(seconds: 5),
+  );
+  final hello = SyncHello.fromJson(helloMessage);
+  await channel.send(
+    SyncHello(
+      sessionId: hello.sessionId,
+      storeId: 'store-1',
+      deviceId: 'server-device',
+      vector: remoteVector,
+      contiguousVector: remoteVector,
+    ).toJson(),
+  );
+  await channel.send(<String, Object?>{
+    'type': SyncMessageType.events,
+    'session_id': hello.sessionId,
+    'batch_index': 0,
+    'events': events,
+    'has_more': false,
+  });
+  await channel.send(<String, Object?>{
+    'type': SyncMessageType.eventsDone,
+    'session_id': hello.sessionId,
+    'batch_count': 1,
+    'event_count': events.length,
+  });
+  while (true) {
+    final message = await channel.receive(timeout: const Duration(seconds: 5));
+    if (message['type'] == SyncMessageType.pushDone) {
+      break;
+    }
+  }
+  await channel.send(
+    SyncAck(
+      sessionId: hello.sessionId,
+      vector: const <String, int>{},
+      accepted: 0,
+      duplicates: 0,
+      rejected: const <SyncRejectedEvent>[],
+    ).toJson(),
+  );
 }
 
 void appendEvents(MemorySyncLedger ledger, int count) {

@@ -48,6 +48,9 @@ final class LedgerProjection {
 
   final Set<String> _appliedEventIds = <String>{};
   final Map<String, int> _vector = <String, int>{};
+
+  /// 快照基线向量：这些 seq 已包含在快照状态中，回放时直接跳过。
+  final Map<String, int> _baseVector = <String, int>{};
   Hlc? _watermark;
   int _appliedEventCount = 0;
 
@@ -63,10 +66,11 @@ final class LedgerProjection {
   bool hasApplied(String eventId) => _appliedEventIds.contains(eventId);
 
   /// 应用单个事件。重复 event_id 会被幂等忽略；对于从快照恢复的投影，
-  /// 已被版本向量 `(device_id, seq)` 覆盖的事件也视为已应用。
+  /// 已包含在快照基线向量 `(device_id, seq)` 中的事件跳过，其余低 seq
+  /// 的补拉事件仍会应用（快照之后才发现缺口时可回填投影）。
   void apply(DomainEvent event) {
-    final currentSeq = _vector[event.deviceId] ?? 0;
-    if (event.seq <= currentSeq) {
+    final baseSeq = _baseVector[event.deviceId] ?? 0;
+    if (event.seq <= baseSeq) {
       return;
     }
     if (!_appliedEventIds.add(event.eventId)) {
@@ -80,7 +84,10 @@ final class LedgerProjection {
     if (currentWatermark == null || event.hlc.compareTo(currentWatermark) > 0) {
       _watermark = event.hlc;
     }
-    _vector[event.deviceId] = event.seq;
+    final currentSeq = _vector[event.deviceId] ?? 0;
+    if (event.seq > currentSeq) {
+      _vector[event.deviceId] = event.seq;
+    }
     _appliedEventCount++;
   }
 
@@ -110,6 +117,7 @@ final class LedgerProjection {
     schemaVersion: LedgerProjectionSnapshot.currentSchemaVersion,
     watermark: _watermark,
     vector: _vector,
+    baseVector: _baseVector,
     appliedEventCount: _appliedEventCount,
     state: <String, Object?>{
       'products': products.toJson(),
@@ -136,6 +144,7 @@ final class LedgerProjection {
     );
     projection._watermark = snapshot.watermark;
     projection._vector.addAll(snapshot.vector);
+    projection._baseVector.addAll(snapshot.vector);
     projection._appliedEventCount = snapshot.appliedEventCount;
     return projection;
   }

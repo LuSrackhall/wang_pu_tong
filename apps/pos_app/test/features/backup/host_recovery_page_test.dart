@@ -9,6 +9,17 @@ import 'package:pos_app/features/backup/data/backup_service.dart';
 import 'package:pos_app/features/backup/data/host_recovery_service.dart';
 import 'package:pos_app/features/backup/host_recovery_page.dart';
 
+StoreConfig _storeHostConfig({String deviceId = 'device-old-host'}) =>
+    StoreConfig(
+      storeId: 'store-1',
+      deviceId: deviceId,
+      topology: StoreTopology.hub,
+      role: StoreRole.storeHost,
+    );
+
+StoreConfig _terminalConfig({String deviceId = 'device-a'}) =>
+    StoreConfig.initial(storeId: 'store-1', deviceId: deviceId);
+
 class _FakeBackupFileService implements BackupFileService {
   final Map<String, String> files = <String, String>{};
   String? nextImportPath;
@@ -55,6 +66,7 @@ void main() {
     final sourceService = HostRecoveryService(
       eventStore: sourceStore,
       fileService: fileService,
+      storeConfigLoader: () async => _storeHostConfig(),
     );
     final BackupExportResult exported = await sourceService.exportHostBackup();
 
@@ -74,6 +86,9 @@ void main() {
         overrides: [
           hostRecoveryServiceProvider.overrideWith(
             (Ref ref) async => sourceService,
+          ),
+          hostRecoveryStoreConfigProvider.overrideWith(
+            (Ref ref) async => _storeHostConfig(),
           ),
         ],
         child: const MaterialApp(home: HostRecoveryPage()),
@@ -100,6 +115,9 @@ void main() {
           hostRecoveryServiceProvider.overrideWith(
             (Ref ref) async => targetService,
           ),
+          hostRecoveryStoreConfigProvider.overrideWith(
+            (Ref ref) async => _terminalConfig(deviceId: 'device-new-host'),
+          ),
         ],
         child: const MaterialApp(home: HostRecoveryPage()),
       ),
@@ -115,9 +133,49 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('校验：内容一致 2/2'), findsOneWidget);
+    expect(find.textContaining('备份类型：全量备份'), findsOneWidget);
     expect(find.textContaining('店铺 ID 一致'), findsOneWidget);
     expect(find.textContaining('版本向量 完整'), findsOneWidget);
     expect(find.textContaining('导入：新增 2'), findsOneWidget);
     expect(find.textContaining('本机已切换为店主机并开始广播'), findsOneWidget);
+  });
+
+  testWidgets('非店主机禁用导出并显示原因', (WidgetTester tester) async {
+    final fileService = _FakeBackupFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final service = HostRecoveryService(
+      eventStore: store,
+      fileService: fileService,
+      storeConfigLoader: () async => _terminalConfig(),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostRecoveryServiceProvider.overrideWith((Ref ref) async => service),
+          hostRecoveryStoreConfigProvider.overrideWith(
+            (Ref ref) async => _terminalConfig(),
+          ),
+        ],
+        child: const MaterialApp(home: HostRecoveryPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final FilledButton exportButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey<String>('host-recovery-export')),
+    );
+    expect(exportButton.onPressed, isNull);
+    expect(
+      find.byKey(
+        const ValueKey<String>('host-recovery-export-disabled-reason'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('仅店主机可以导出换机备份'), findsOneWidget);
+    expect(find.textContaining('换机恢复只能在空账本的新设备上执行'), findsOneWidget);
   });
 }

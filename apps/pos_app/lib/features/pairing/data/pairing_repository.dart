@@ -49,16 +49,24 @@ final class PairingConfig {
 class PairingRepository {
   PairingRepository({
     required PairingLocalStore localStore,
-    required this.storeId,
+    required String storeId,
     required this.ledgerDeviceId,
     required String defaultDisplayName,
   }) : _localStore = localStore,
+       _storeId = storeId,
        _defaultDisplayName = defaultDisplayName;
 
   final PairingLocalStore _localStore;
 
-  /// 当前店铺 ID。
-  final String storeId;
+  String _storeId;
+
+  /// 当前店铺 ID；加入店铺后可通过 [adoptStoreId] 更新。
+  String get storeId => _storeId;
+
+  /// 加入店铺后切换本机使用的店铺 ID。
+  void adoptStoreId(String storeId) {
+    _storeId = storeId;
+  }
 
   /// 账本中的设备 ID；设备身份复用它，避免产生第二套设备标识。
   final String ledgerDeviceId;

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
 import '../../products/data/product_repository.dart';
+import '../../store_identity/data/store_identity_service.dart';
 import '../domain/checkout_permissions.dart';
 import '../domain/checkout_models.dart';
 import '../domain/receipt.dart';
@@ -44,13 +45,13 @@ class CheckoutRepository {
        _deviceId = deviceId,
        _clock = clock ?? DateTime.now;
 
-  /// 从事件存储打开收银仓储，并复用商品的 store_id / device_id。
+  /// 从事件存储打开收银仓储，店铺身份统一由 [StoreIdentityService] 初始化。
   factory CheckoutRepository.open(
     SqliteEventStore eventStore, {
     DateTime Function()? clock,
   }) {
     final productRepository = ProductRepository.open(eventStore, clock: clock);
-    final storeId = eventStore.meta('store_id') ?? 'local-store';
+    final StoreIdentity identity = ensureStoreIdentity(eventStore);
     final deviceId = eventStore.meta('device_id');
     if (deviceId == null || deviceId.isEmpty) {
       throw StateError('账本缺少 device_id');
@@ -60,7 +61,7 @@ class CheckoutRepository {
       localStore: CheckoutLocalStore(eventStore.database),
       productRepository: productRepository,
       permissions: CheckoutPermissions(eventStore),
-      storeId: storeId,
+      storeId: identity.storeId,
       deviceId: deviceId,
       clock: clock,
     );

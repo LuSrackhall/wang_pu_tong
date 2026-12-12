@@ -57,13 +57,20 @@ class SyncStatusPage extends ConsumerWidget {
   }
 
   Future<void> _syncAll(BuildContext context, WidgetRef ref) async {
-    await ref.read(syncStatusControllerProvider.notifier).syncAll();
+    final SyncAllSummary summary = await ref
+        .read(syncStatusControllerProvider.notifier)
+        .syncAll();
     if (!context.mounted) {
       return;
     }
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('全部同步已执行')));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '同步结束：成功 ${summary.success} 台 / '
+          '不完整 ${summary.incomplete} 台 / 失败 ${summary.failed} 台',
+        ),
+      ),
+    );
   }
 }
 
@@ -209,6 +216,23 @@ class _PeerStatusCard extends ConsumerWidget {
               Text(
                 '最近错误：${peer.lastError}',
                 key: ValueKey<String>('sync-error-${peer.device.deviceId}'),
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            ],
+            if (peer.missingPeerEvents > 0) ...<Widget>[
+              const SizedBox(height: 2),
+              Text(
+                '缺口事件：${peer.missingPeerEvents} 条',
+                key: ValueKey<String>('sync-gaps-${peer.device.deviceId}'),
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            ],
+            if (peer.rejected.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 2),
+              Text(
+                '拒绝事件：${peer.rejected.length} 条 · '
+                '${peer.rejected.first.code}: ${peer.rejected.first.message}',
+                key: ValueKey<String>('sync-rejected-${peer.device.deviceId}'),
                 style: TextStyle(color: theme.colorScheme.error),
               ),
             ],

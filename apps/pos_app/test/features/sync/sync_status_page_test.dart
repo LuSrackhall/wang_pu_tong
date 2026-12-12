@@ -24,6 +24,7 @@ void main() {
     failConnections = false;
     engine = SyncEngine(
       ledger: client,
+      verifyPeerIdentity: false,
       connector: (SyncPeerAddress address) async {
         if (failConnections) {
           throw Exception('offline');
@@ -136,4 +137,113 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('不完整同步显示缺口与拒绝详情', (WidgetTester tester) async {
+    final MemoryChannelPair incompletePair = MemoryChannelPair();
+    engine = SyncEngine(
+      ledger: client,
+      verifyPeerIdentity: false,
+      connector: (SyncPeerAddress address) async => incompletePair.client,
+    );
+    final Future<void> serverFuture = _fakeIncompleteServer(
+      incompletePair.server,
+      remoteVector: const <String, int>{'server-device': 5},
+    );
+    await pumpPage(
+      tester,
+      devices: <PairedDevice>[testPairedDevice(deviceId: 'peer-1')],
+    );
+
+    await tester.tap(find.byKey(const ValueKey<String>('sync-now-peer-1')));
+    await tester.pumpAndSettle();
+    await serverFuture;
+
+    expect(
+      find.byKey(const ValueKey<String>('sync-gaps-peer-1')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('缺口事件：5 条'), findsOneWidget);
+  });
+
+  testWidgets('同步全部按结果汇总成功/不完整/失败台数', (WidgetTester tester) async {
+    final MemoryChannelPair successPair = MemoryChannelPair();
+    engine = SyncEngine(
+      ledger: client,
+      verifyPeerIdentity: false,
+      connector: (SyncPeerAddress address) async {
+        if (address.host == '192.168.1.21') {
+          return successPair.client;
+        }
+        throw Exception('offline');
+      },
+    );
+    final Future<SyncServerOutcome> serverFuture = SyncServerSession(
+      ledger: server,
+      timeout: const Duration(seconds: 5),
+      snapshotPolicy: SyncSnapshotPolicy.disabled,
+    ).serve(successPair.server);
+    await pumpPage(
+      tester,
+      devices: <PairedDevice>[
+        testPairedDevice(
+          deviceId: 'peer-1',
+          displayName: '收银副机',
+          addresses: const <String>['192.168.1.21:8765'],
+        ),
+        testPairedDevice(
+          deviceId: 'peer-2',
+          displayName: '仓库平板',
+          addresses: const <String>['192.168.1.22:8765'],
+        ),
+      ],
+    );
+
+    await tester.tap(find.byKey(const ValueKey<String>('sync-all')));
+    await tester.pumpAndSettle();
+    await serverFuture;
+
+    expect(find.text('同步结束：成功 1 台 / 不完整 0 台 / 失败 1 台'), findsOneWidget);
+  });
+}
+
+Future<void> _fakeIncompleteServer(
+  SyncMessageChannel channel, {
+  required Map<String, int> remoteVector,
+}) async {
+  final helloMessage = await channel.receive(
+    timeout: const Duration(seconds: 5),
+  );
+  final SyncHello hello = SyncHello.fromJson(helloMessage);
+  await channel.send(
+    SyncHello(
+      sessionId: hello.sessionId,
+      storeId: 'store-1',
+      deviceId: 'server-device',
+      vector: remoteVector,
+      contiguousVector: remoteVector,
+    ).toJson(),
+  );
+  await channel.send(<String, Object?>{
+    'type': SyncMessageType.eventsDone,
+    'session_id': hello.sessionId,
+    'batch_count': 0,
+    'event_count': 0,
+  });
+  while (true) {
+    final Map<String, Object?> message = await channel.receive(
+      timeout: const Duration(seconds: 5),
+    );
+    if (message['type'] == SyncMessageType.pushDone) {
+      break;
+    }
+  }
+  await channel.send(
+    SyncAck(
+      sessionId: hello.sessionId,
+      vector: const <String, int>{},
+      accepted: 0,
+      duplicates: 0,
+      rejected: const <SyncRejectedEvent>[],
+    ).toJson(),
+  );
 }

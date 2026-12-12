@@ -1,5 +1,7 @@
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
+import '../../store_identity/data/store_identity_service.dart';
+
 /// 班次业务错误。
 final class ShiftException implements Exception {
   ShiftException(this.message);
@@ -27,13 +29,12 @@ class ShiftRepository {
        _deviceId = deviceId,
        _clock = clock ?? DateTime.now;
 
-  /// 从事件存储打开班次仓储，补齐本机的 store_id / device_id。
+  /// 从事件存储打开班次仓储，店铺身份由 [StoreIdentityService] 统一初始化。
   factory ShiftRepository.open(
     SqliteEventStore eventStore, {
     DateTime Function()? clock,
   }) {
-    final String storeId = eventStore.meta('store_id') ?? 'local-store';
-    eventStore.setMeta('store_id', storeId);
+    final StoreIdentity identity = ensureStoreIdentity(eventStore);
     String? deviceId = eventStore.meta('device_id');
     if (deviceId == null || deviceId.isEmpty) {
       deviceId = newEventId();
@@ -42,7 +43,7 @@ class ShiftRepository {
     return ShiftRepository(
       eventStore: eventStore,
       projectionStore: SqliteProjectionStore(eventStore),
-      storeId: storeId,
+      storeId: identity.storeId,
       deviceId: deviceId,
       clock: clock,
     );
@@ -53,6 +54,9 @@ class ShiftRepository {
   final String _storeId;
   final String _deviceId;
   final DateTime Function() _clock;
+
+  /// 当前店铺 ID。
+  String get storeId => _storeId;
 
   /// 最新未关班的班次；没有打开班次时返回 null。
   ShiftRecord? currentOpenShift() {

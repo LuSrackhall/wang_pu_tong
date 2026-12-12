@@ -84,7 +84,28 @@ class SqliteEventStore
   /// 写入单个事件；若 `event_id` 已存在则忽略并返回 `inserted=false`。
   AppendOutcome append(DomainEvent event) {
     final stopwatch = Stopwatch()..start();
-    final inserted = _insert(event);
+    var inserted = false;
+    // 调用方可能已开启事务（如收银提交需要事件与草稿表原子写入），
+    // 此时复用外层事务，不能再嵌套 BEGIN。
+    final bool ownsTransaction = _db.autocommit;
+    if (ownsTransaction) {
+      _db.execute('BEGIN IMMEDIATE');
+    }
+    try {
+      inserted = _insert(event);
+      if (inserted) {
+        _rebuildStreamStateForDevice(event.deviceId);
+        _advanceLocalHlcTo(event.hlc);
+      }
+      if (ownsTransaction) {
+        _db.execute('COMMIT');
+      }
+    } catch (_) {
+      if (ownsTransaction) {
+        _db.execute('ROLLBACK');
+      }
+      rethrow;
+    }
     stopwatch.stop();
     return AppendOutcome(
       inserted: inserted,
@@ -103,17 +124,33 @@ class SqliteEventStore
     final batchReceivedAt = assignLocalReceivedAt
         ? DateTime.now().toUtc()
         : null;
+    final eventList = events.toList(growable: false);
     var inserted = 0;
-    _db.execute('BEGIN IMMEDIATE');
+    final affectedDevices = <String>{};
+    final receivedHlcs = <DomainEvent>[];
+    final bool ownsTransaction = _db.autocommit;
+    if (ownsTransaction) {
+      _db.execute('BEGIN IMMEDIATE');
+    }
     try {
-      for (final event in events) {
+      for (final event in eventList) {
         if (_insert(event, receivedAt: batchReceivedAt)) {
           inserted++;
+          affectedDevices.add(event.deviceId);
+          receivedHlcs.add(event);
         }
       }
-      _db.execute('COMMIT');
+      for (final deviceId in affectedDevices) {
+        _rebuildStreamStateForDevice(deviceId);
+      }
+      _receiveHlc(receivedHlcs);
+      if (ownsTransaction) {
+        _db.execute('COMMIT');
+      }
     } catch (_) {
-      _db.execute('ROLLBACK');
+      if (ownsTransaction) {
+        _db.execute('ROLLBACK');
+      }
       rethrow;
     }
     return inserted;
@@ -197,7 +234,7 @@ ON CONFLICT (event_id) DO NOTHING
     DateTime? now,
   }) {
     final base = now ?? DateTime.now();
-    final previous = _latestHlc(deviceId);
+    final previous = _localClock(deviceId);
     final event = LedgerEvent.create(
       storeId: storeId,
       deviceId: deviceId,
@@ -223,7 +260,7 @@ ON CONFLICT (event_id) DO NOTHING
   }) {
     final base = DateTime.now();
     final startSeq = nextSeq(deviceId);
-    var previous = _latestHlc(deviceId);
+    var previous = _localClock(deviceId);
     final events = <LedgerEvent>[];
     for (var index = 0; index < count; index++) {
       final hlc = Hlc.now(deviceId: deviceId, previous: previous, now: base);
@@ -264,6 +301,223 @@ LIMIT 1
       logical: row['hlc_logical'] as int,
       deviceId: deviceId,
     );
+  }
+
+  /// 本地 HLC 水位 = max(持久化状态, 该设备已存储的最大 HLC)。
+  Hlc? _localClock(String deviceId) {
+    final physical = int.tryParse(meta('hlc.physical') ?? '');
+    final logical = int.tryParse(meta('hlc.logical') ?? '');
+    final latest = _latestHlc(deviceId);
+    Hlc? persisted;
+    if (physical != null && logical != null) {
+      persisted = Hlc(physical: physical, logical: logical, deviceId: deviceId);
+    }
+    if (persisted == null) {
+      return latest;
+    }
+    if (latest == null) {
+      return persisted;
+    }
+    return latest.compareTo(persisted) > 0 ? latest : persisted;
+  }
+
+  /// 接收远端事件后按 HLC receive 规则推进本地时钟并持久化。
+  void _receiveHlc(Iterable<DomainEvent> events) {
+    Hlc? maxRemote;
+    for (final event in events) {
+      if (maxRemote == null || event.hlc.compareTo(maxRemote) > 0) {
+        maxRemote = event.hlc;
+      }
+    }
+    if (maxRemote == null) {
+      return;
+    }
+    final localDeviceId = meta('device_id') ?? maxRemote.deviceId;
+    final local = _localClock(localDeviceId);
+    final Hlc received;
+    if (local == null) {
+      received = maxRemote;
+    } else {
+      final nowMs = math.max(local.physical, maxRemote.physical);
+      received = Hlc.receive(
+        local: local,
+        remote: maxRemote,
+        deviceId: localDeviceId,
+        now: DateTime.fromMillisecondsSinceEpoch(nowMs, isUtc: true),
+      );
+    }
+    _persistHlc(received);
+  }
+
+  /// 把本地 HLC 水位推进到至少 [hlc]（本地事件生成路径使用）。
+  void _advanceLocalHlcTo(Hlc hlc) {
+    final physical = int.tryParse(meta('hlc.physical') ?? '');
+    final logical = int.tryParse(meta('hlc.logical') ?? '');
+    if (physical != null && logical != null) {
+      final current = Hlc(
+        physical: physical,
+        logical: logical,
+        deviceId: hlc.deviceId,
+      );
+      if (current.compareTo(hlc) >= 0) {
+        return;
+      }
+    }
+    _persistHlc(hlc);
+  }
+
+  void _persistHlc(Hlc hlc) {
+    setMeta('hlc.physical', '${hlc.physical}');
+    setMeta('hlc.logical', '${hlc.logical}');
+  }
+
+  void _rebuildStreamStateForDevice(String deviceId) {
+    final rows = _db.select(
+      'SELECT seq FROM events WHERE device_id = ? ORDER BY seq ASC',
+      <Object?>[deviceId],
+    );
+    final seqs = <int>[for (final row in rows) row['seq'] as int];
+    var contiguous = 0;
+    for (final seq in seqs) {
+      if (seq == contiguous + 1) {
+        contiguous = seq;
+      } else if (seq > contiguous + 1) {
+        break;
+      }
+    }
+    _db.execute(
+      '''
+INSERT INTO sync_streams (device_id, contiguous_seq) VALUES (?, ?)
+ON CONFLICT (device_id) DO UPDATE SET contiguous_seq = excluded.contiguous_seq
+''',
+      <Object?>[deviceId, contiguous],
+    );
+    _db.execute('DELETE FROM sync_gaps WHERE device_id = ?', <Object?>[
+      deviceId,
+    ]);
+    var expected = contiguous + 1;
+    for (final seq in seqs) {
+      if (seq < expected) {
+        continue;
+      }
+      if (seq > expected) {
+        _db.execute(
+          'INSERT INTO sync_gaps (device_id, start_seq, end_seq) VALUES (?, ?, ?)',
+          <Object?>[deviceId, expected, seq - 1],
+        );
+      }
+      expected = seq + 1;
+    }
+  }
+
+  /// 连续前缀水位：设备 ID -> 从 seq 1 起连续存在的最大的 N。
+  VersionVector contiguousVector() {
+    final rows = _db.select(
+      'SELECT device_id, contiguous_seq FROM sync_streams',
+    );
+    return <String, int>{
+      for (final row in rows)
+        row['device_id'] as String: row['contiguous_seq'] as int,
+    };
+  }
+
+  /// 本端已知缺口区间，按设备分组。
+  Map<String, List<SyncSeqGap>> gapRanges() {
+    final rows = _db.select(
+      'SELECT device_id, start_seq, end_seq FROM sync_gaps '
+      'ORDER BY device_id ASC, start_seq ASC',
+    );
+    final result = <String, List<SyncSeqGap>>{};
+    for (final row in rows) {
+      final deviceId = row['device_id'] as String;
+      result
+          .putIfAbsent(deviceId, () => <SyncSeqGap>[])
+          .add(
+            SyncSeqGap(
+              deviceId: deviceId,
+              startSeq: row['start_seq'] as int,
+              endSeq: row['end_seq'] as int,
+            ),
+          );
+    }
+    return result;
+  }
+
+  /// 指定设备从 [afterSeq] 起连续存在的前缀水位。
+  int contiguousSeqForDevice(String deviceId, {int afterSeq = 0}) {
+    final rows = _db.select(
+      'SELECT seq FROM events WHERE device_id = ? AND seq > ? ORDER BY seq ASC',
+      <Object?>[deviceId, afterSeq],
+    );
+    var contiguous = afterSeq;
+    for (final row in rows) {
+      final seq = row['seq'] as int;
+      if (seq == contiguous + 1) {
+        contiguous = seq;
+      } else if (seq > contiguous + 1) {
+        break;
+      }
+    }
+    return contiguous;
+  }
+
+  /// 指定设备从 [afterSeq] 起的缺口区间。
+  List<SyncSeqGap> gapRangesForDevice(String deviceId, {int afterSeq = 0}) {
+    final rows = _db.select(
+      'SELECT seq FROM events WHERE device_id = ? AND seq > ? ORDER BY seq ASC',
+      <Object?>[deviceId, afterSeq],
+    );
+    final gaps = <SyncSeqGap>[];
+    var expected = afterSeq + 1;
+    for (final row in rows) {
+      final seq = row['seq'] as int;
+      if (seq < expected) {
+        continue;
+      }
+      if (seq > expected) {
+        gaps.add(
+          SyncSeqGap(deviceId: deviceId, startSeq: expected, endSeq: seq - 1),
+        );
+      }
+      expected = seq + 1;
+    }
+    return gaps;
+  }
+
+  /// 事件账本中出现过的全部设备 ID。
+  List<String> deviceIds() {
+    final rows = _db.select(
+      'SELECT DISTINCT device_id FROM events ORDER BY device_id ASC',
+    );
+    return <String>[for (final row in rows) row['device_id'] as String];
+  }
+
+  /// 返回指定设备/seq 区间内的事件，供同步补拉。
+  List<LedgerEvent> eventsInRanges(
+    Map<String, List<SyncSeqGap>> ranges, {
+    int limit = 500,
+  }) {
+    final clauses = <String>[];
+    final parameters = <Object?>[];
+    for (final entry in ranges.entries) {
+      for (final gap in entry.value) {
+        clauses.add('(device_id = ? AND seq BETWEEN ? AND ?)');
+        parameters
+          ..add(entry.key)
+          ..add(gap.startSeq)
+          ..add(gap.endSeq);
+      }
+    }
+    if (clauses.isEmpty) {
+      return const <LedgerEvent>[];
+    }
+    parameters.add(limit);
+    final rows = _db.select(
+      'SELECT * FROM events WHERE ${clauses.join(' OR ')} '
+      'ORDER BY device_id ASC, seq ASC LIMIT ?',
+      parameters,
+    );
+    return rows.map(_eventFromRow).toList(growable: false);
   }
 
   /// 当前版本向量：每台设备已存储的最大 seq。

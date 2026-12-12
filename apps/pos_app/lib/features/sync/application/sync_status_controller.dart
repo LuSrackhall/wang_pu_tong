@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/pairing/application/pairing_controller.dart';
+import 'package:pos_app/features/pairing/data/pairing_repository.dart';
 import 'package:pos_app/services/sync/sqlite_sync_ledger.dart';
 import 'package:pos_app/services/sync/sync_service.dart';
 
@@ -12,7 +13,14 @@ import '../data/sync_engine.dart';
 /// 生产环境同步引擎：SQLite 账本 + WebSocket 传输。
 final syncEngineProvider = FutureProvider<SyncEngine>((Ref ref) async {
   final eventStore = await ref.watch(eventStoreProvider.future);
-  return SyncEngine(ledger: SqliteSyncLedger.fromEventStore(eventStore));
+  final PairingRepository pairingRepository = await ref.watch(
+    pairingRepositoryProvider.future,
+  );
+  final PairingConfig pairingConfig = await pairingRepository.load();
+  return SyncEngine(
+    ledger: SqliteSyncLedger.fromEventStore(eventStore),
+    deviceKeyPair: pairingConfig.identity.keyPair,
+  );
 });
 
 /// 当前已配对设备列表。
@@ -35,6 +43,8 @@ final class SyncPeerView {
     required this.consecutiveFailures,
     required this.lastError,
     required this.sinceLastSuccess,
+    this.missingPeerEvents = 0,
+    this.rejected = const <SyncRejectedEvent>[],
   });
 
   final PairedDevice device;
@@ -46,6 +56,25 @@ final class SyncPeerView {
 
   /// 距最近一次成功同步的时长；从未成功时为 null。
   final Duration? sinceLastSuccess;
+
+  /// 最近一次不完整同步的缺口事件数。
+  final int missingPeerEvents;
+
+  /// 最近一次同步被拒绝的事件明细。
+  final List<SyncRejectedEvent> rejected;
+}
+
+/// 一次“同步全部设备”的结果汇总。
+final class SyncAllSummary {
+  const SyncAllSummary({
+    required this.success,
+    required this.incomplete,
+    required this.failed,
+  });
+
+  final int success;
+  final int incomplete;
+  final int failed;
 }
 
 /// 同步状态页数据：每台设备独立的状态集合。
@@ -142,15 +171,30 @@ class SyncStatusController extends AsyncNotifier<SyncStatusState> {
     }
   }
 
-  /// 依次同步全部已配对设备。
-  Future<void> syncAll() async {
+  /// 依次同步全部已配对设备，并按结果汇总成功/不完整/失败台数。
+  Future<SyncAllSummary> syncAll() async {
     final SyncStatusState? current = state.value;
     if (current == null) {
-      return;
+      return const SyncAllSummary(success: 0, incomplete: 0, failed: 0);
     }
+    var success = 0;
+    var incomplete = 0;
+    var failed = 0;
     for (final SyncPeerView peer in current.peers) {
-      await syncPeer(peer.device.deviceId);
+      final SyncResult? result = await syncPeer(peer.device.deviceId);
+      if (result == null) {
+        failed++;
+      } else if (result.complete && result.rejected.isEmpty) {
+        success++;
+      } else {
+        incomplete++;
+      }
     }
+    return SyncAllSummary(
+      success: success,
+      incomplete: incomplete,
+      failed: failed,
+    );
   }
 
   void _refresh() {
@@ -189,6 +233,8 @@ class SyncStatusController extends AsyncNotifier<SyncStatusState> {
       lastSuccessAt: lastSuccessAt,
       consecutiveFailures: status.consecutiveFailures,
       lastError: status.lastError,
+      missingPeerEvents: status.lastMissingPeerEvents,
+      rejected: status.lastRejected,
       sinceLastSuccess: lastSuccessAt == null
           ? null
           : now.difference(lastSuccessAt),

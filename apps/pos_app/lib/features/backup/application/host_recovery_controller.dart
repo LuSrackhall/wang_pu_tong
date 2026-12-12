@@ -26,6 +26,12 @@ final hostRecoveryServiceProvider = FutureProvider<HostRecoveryService>((
   return HostRecoveryService(
     eventStore: eventStore,
     fileService: ref.watch(backupFileServiceProvider),
+    storeConfigLoader: () async {
+      final StoreConfigRepository repository = await ref.read(
+        storeConfigRepositoryProvider.future,
+      );
+      return repository.load();
+    },
     promoteToStoreHost: () async {
       // 导入已改变账本 store_id：先丢弃按旧身份构建的仓储与同步配置。
       ref.invalidate(storeConfigRepositoryProvider);
@@ -38,6 +44,16 @@ final hostRecoveryServiceProvider = FutureProvider<HostRecoveryService>((
       ref.invalidate(hubSyncControllerProvider);
     },
   );
+});
+
+/// 当前店铺配置：店主机备份页据此判断本机是否为店主机。
+final hostRecoveryStoreConfigProvider = FutureProvider<StoreConfig>((
+  Ref ref,
+) async {
+  final StoreConfigRepository repository = await ref.watch(
+    storeConfigRepositoryProvider.future,
+  );
+  return repository.load();
 });
 
 /// 店主机换机恢复页状态。

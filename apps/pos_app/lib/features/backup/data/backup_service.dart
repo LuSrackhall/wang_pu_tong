@@ -47,6 +47,12 @@ class BackupService {
   /// 本地账本占位店铺 ID；视为「尚未配置」，导入时允许被 manifest 采纳。
   static const String placeholderStoreId = 'local-store';
 
+  /// 按时间范围导出的包被导入端硬性拒绝时的提示。
+  ///
+  /// 范围包只包含部分事件，仅用于审计与人工核对，不能作为恢复包导入。
+  static const String rangeExportRejectionMessage =
+      '按时间范围导出仅用于审计与人工核对，不得作为恢复包导入';
+
   final SqliteEventStore _eventStore;
   final BackupFileService _fileService;
   final DateTime Function() _clock;
@@ -117,23 +123,31 @@ class BackupService {
   }
 
   /// 导入已解析并校验过完整性的备份包。
+  ///
+  /// 按时间范围导出的包在导入端硬性拒绝：这类包只用于审计与人工核对，
+  /// 缺失历史事件，不能作为恢复包写入账本。
   Future<ImportReport> importBundle(LedgerExportBundle bundle) async {
+    if (bundle.manifest.rangeFrom != null || bundle.manifest.rangeTo != null) {
+      throw BackupException(rangeExportRejectionMessage);
+    }
     final String? rawLocalStoreId = _eventStore.meta('store_id');
     final String localStoreId = rawLocalStoreId ?? '';
+    final bool ledgerEmpty = _eventStore.count() == 0;
+    // 空账本上的店铺身份（含首次启动自动生成）可被备份 manifest 采纳：
+    // 换机恢复的目标就是一台尚未写入业务数据的新设备。
     final bool hasRealStoreId =
-        localStoreId.isNotEmpty && localStoreId != placeholderStoreId;
+        !ledgerEmpty &&
+        localStoreId.isNotEmpty &&
+        localStoreId != placeholderStoreId;
     final String manifestStoreId = bundle.manifest.storeId;
-    if (!hasRealStoreId &&
-        _eventStore.count() > 0 &&
-        manifestStoreId != localStoreId) {
+    if (!hasRealStoreId && !ledgerEmpty && manifestStoreId != localStoreId) {
       throw BackupException(
         '当前设备已有 ${_eventStore.count()} 条本地账本事件，'
         '无法直接恢复为店铺 $manifestStoreId 的备份；'
         '请先在空设备上恢复，或导出并清空本地数据后再导入',
       );
     }
-    final bool needsAdoption =
-        !hasRealStoreId && localStoreId != manifestStoreId;
+    final bool needsAdoption = ledgerEmpty && localStoreId != manifestStoreId;
     if (needsAdoption) {
       // 让导入器把 manifest.storeId 采纳为本地店铺身份。
       _eventStore.setMeta('store_id', '');

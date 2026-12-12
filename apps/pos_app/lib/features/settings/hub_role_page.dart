@@ -122,6 +122,7 @@ class _TopologyCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final bool multiDeviceAllowed = state.multiDeviceAllowed;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -134,21 +135,34 @@ class _TopologyCard extends ConsumerWidget {
               '单机档仅本地使用；同店多机档设备两两同步；店主机档由一台常开设备作为同步中枢。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
+            if (!multiDeviceAllowed) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(
+                '当前店铺为 local-store 占位身份，不能使用多机拓扑；请先在设置页“店铺身份”中创建店铺或加入店铺。',
+                key: const ValueKey<String>('hub-multi-device-blocked'),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontSize: 12,
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             SegmentedButton<StoreTopology>(
               key: const ValueKey<String>('hub-topology-selector'),
-              segments: const <ButtonSegment<StoreTopology>>[
-                ButtonSegment<StoreTopology>(
+              segments: <ButtonSegment<StoreTopology>>[
+                const ButtonSegment<StoreTopology>(
                   value: StoreTopology.standalone,
                   label: Text('单机档'),
                 ),
                 ButtonSegment<StoreTopology>(
                   value: StoreTopology.peer,
-                  label: Text('同店多机档'),
+                  label: const Text('同店多机档'),
+                  enabled: multiDeviceAllowed,
                 ),
                 ButtonSegment<StoreTopology>(
                   value: StoreTopology.hub,
-                  label: Text('店主机档'),
+                  label: const Text('店主机档'),
+                  enabled: multiDeviceAllowed,
                 ),
               ],
               selected: <StoreTopology>{state.config.topology},
@@ -175,6 +189,7 @@ class _RoleCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final bool multiDeviceAllowed = state.multiDeviceAllowed;
     return Card(
       key: const ValueKey<String>('hub-role-card'),
       child: SwitchListTile(
@@ -182,12 +197,14 @@ class _RoleCard extends ConsumerWidget {
         secondary: const Icon(Icons.settings_ethernet_outlined),
         title: const Text('本机作为店主机'),
         subtitle: Text(
-          state.config.isStoreHost
+          !multiDeviceAllowed
+              ? '当前店铺为 local-store 占位身份，不能启用多机角色；请先创建或加入店铺'
+              : state.config.isStoreHost
               ? '本机将作为店内同步中枢，向终端广播店主机身份'
               : '关闭时本机作为终端，只与店主机同步',
         ),
         value: state.config.isStoreHost,
-        onChanged: state.busy
+        onChanged: state.busy || !multiDeviceAllowed
             ? null
             : (bool value) async {
                 final StoreRoleController controller = ref.read(
