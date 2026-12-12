@@ -6,9 +6,12 @@ import 'package:go_router/go_router.dart';
 import '../features/backup/backup_page.dart';
 import '../features/checkout/checkout_page.dart';
 import '../features/inventory/inventory_page.dart';
+import '../features/pairing/pairing_page.dart';
+import '../features/pairing/pairing_scan_page.dart';
 import '../features/products/products_page.dart';
 import '../features/reports/reports_page.dart';
 import '../features/settings/device_info_page.dart';
+import '../features/settings/hub_role_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/shifts/shift_page.dart';
 import 'shell/app_shell.dart';
@@ -97,6 +100,26 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
                     name: 'backup',
                     builder: (BuildContext context, GoRouterState state) =>
                         const BackupPage(),
+                  ),
+                  GoRoute(
+                    path: 'pairing',
+                    name: 'pairing',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const PairingPage(),
+                    routes: <RouteBase>[
+                      GoRoute(
+                        path: 'scan',
+                        name: 'pairingScan',
+                        builder: (BuildContext context, GoRouterState state) =>
+                            const PairingScanPage(),
+                      ),
+                    ],
+                  ),
+                  GoRoute(
+                    path: 'hub',
+                    name: 'hubRole',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const HubRolePage(),
                   ),
                 ],
               ),
