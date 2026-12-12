@@ -1,0 +1,276 @@
+---
+plan_slug: offline-pos
+phase: implementation-plan
+rig: wang_pu_tong
+rig_root: /Volumes/SSD980/dsh-safe/wang_pu_tong
+artifact_root: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans
+requirements_file: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans/offline-pos/requirements.md
+status: approved
+created_at: 2026-12-12T07:05:00Z
+updated_at: 2026-12-12T07:30:00Z
+---
+
+# Implementation Plan: 旺铺通（离线优先收银系统）第一版
+
+## Summary
+
+- 技术路线：**Flutter + Dart**。核心逻辑做成**纯 Dart 包**（事件账本、投影、同步协议、HLC、确定性模拟器），Flutter 只承担 UI 与平台适配层。
+- 第一版范围：**单机档 + 同店多机档 + 店主机档**；Android + HarmonyOS NEXT 首发，Windows 后续，iOS/macOS 后续可选。
+- 数据模型：**一切皆事件 + 投影可重放**；库存/余额不存可变字段；事件全局唯一 ID、导入幂等。
+- 同步：事件触发为主、定时兜底；局域网 P2P / 店主机；不做实时。
+- 许可证：Apache-2.0。仓库：https://github.com/LuSrackhall/wang_pu_tong （无 README）。
+- 发布模型：**edge 持续部署 + stable 持续交付**（主干开发、自动出 edge 包、stable 审批后提升同一产物）。
+- 验证方式：**GitHub Actions 为第一验证环境**（公开仓库标准 runner 免费）；整体采用**风险驱动的分层测试策略**（核心逻辑测试先行，不强制全项目 TDD），本地只做编辑与轻量检查。
+
+## Current System
+
+- 仓库 `wang_pu_tong`：空项目，仅初始提交 `acd487b`，无任何代码。
+- GitHub 公开仓库已创建：`LuSrackhall/wang_pu_tong`，无 README。
+- 本机环境：macOS 27.2.1；已安装 Node、Rust、Python；**未安装 Flutter/Dart**；**未安装完整 Xcode**（仅 Command Line Tools）。开发前需安装 Flutter SDK（建议用 fvm 固定版本）。
+- 本地资源有限：重构建、模拟器、多平台打包全部交给 GitHub Actions；本地仅做编辑和轻量 `dart test`。
+- 无现有应用、无数据库、无 CI。
+
+## Proposed Implementation
+
+### 1. 仓库结构
+
+```text
+wang_pu_tong/
+├── apps/
+│   └── pos_app/                 # Flutter 应用：Android/iOS/Windows/macOS/鸿蒙
+├── packages/
+│   ├── ledger_core/             # 纯 Dart：事件模型、投影、同步协议、HLC、模拟器
+│   └── ledger_sqlite/           # SQLite 事件存储与查询（纯 Dart + FFI）
+├── tools/
+│   └── simulator/               # 确定性模拟器 CLI（可独立运行于 CI）
+├── docs/                        # 架构说明、ADR、硬件适配说明
+├── plans/
+│   └── offline-pos/             # requirements.md / implementation-plan.md / tasks.md
+└── .github/
+    └── workflows/
+        ├── ci.yml
+        ├── edge.yml
+        ├── release.yml
+        ├── build-apple.yml
+        └── sim-nightly.yml
+```
+
+使用 Dart pub workspace 管理 monorepo；`ledger_core` 与 `ledger_sqlite` 不得 import Flutter。
+
+### 2. 事件账本
+
+#### 2.1 事件通用字段
+
+所有事件只增不改，字段至少包含：
+
+| 字段 | 说明 |
+|---|---|
+| `event_id` | UUIDv7（全局唯一，含时间前缀） |
+| `store_id` | 店铺 ID |
+| `device_id` | 产生事件的设备 ID |
+| `seq` | 每设备单调递增序号（用于缺口检测） |
+| `type` | 事件类型，如 `sale.committed` |
+| `schema_version` | 事件 schema 版本 |
+| `hlc` | 混合逻辑时钟：物理毫秒 + 逻辑计数 + device_id 决胜 |
+| `occurred_at` | 设备本地时间（仅展示/审计用，不用于合并排序） |
+| `payload` | JSON 事件体 |
+| `received_at` | 本地入库时间 |
+
+约束：
+
+- `PRIMARY KEY(event_id)`；`UNIQUE(device_id, seq)`；按 `hlc` 建索引。
+- 任何业务修正（退货、冲正、改价）都产生新事件，绝不 update/delete 历史事件。
+- 事件 `payload` 的 schema 一旦发布必须向后兼容；新增字段允许，删除/改义禁止。
+
+#### 2.2 第一版事件类型
+
+| 事件 | 关键 payload |
+|---|---|
+| `sale.committed` | `sale_id`, `lines[{product_id, sku, name, qty, unit_price, discount}]`, `payments[{method, amount}]`, `total`, `operator_id`, `shift_id` |
+| `sale.voided` | `sale_id`, `reason`, `operator_id` |
+| `return.committed` | `return_id`, `original_sale_id`, `lines`, `refund_method`, `operator_id` |
+| `stock.moved` | `movement_id`, `product_id`, `direction`(in/out/adjust), `qty`, `reason`, `reference` |
+| `product.created` | `product_id`, `sku`, `name`, `category`, `unit`, `initial_price` |
+| `product.updated` | `product_id`, `changed_fields`, `old_values` |
+| `price.changed` | `product_id`, `old_price`, `new_price`, `effective_at`, `operator_id` |
+| `shift.opened` | `shift_id`, `operator_id`, `opening_cash` |
+| `shift.closed` | `shift_id`, `closing_cash`, `expected_cash`, `variance` |
+| `store.settings_updated` | `key`, `value`, `operator_id` |
+
+#### 2.3 投影
+
+- 库存 = 初始库存 + Σ(入库 − 出库)；不存 `inventory.qty` 可变字段。
+- 销售汇总 = Σ(收银 − 退货 − 冲正)。
+- 投影表可随时从事件重建；保留 `projection_meta`（已应用的最大 `hlc` / 事件位置）。
+- 快照：按 `hlc` 水位生成快照，快照只用于加速恢复，事件账本永远是权威。
+
+### 3. 同步协议
+
+#### 3.1 版本向量与水位
+
+- 每台设备维护 `vector: Map<device_id, max_seq>`，表示「已见过该设备的哪些事件」。
+- 每台设备维护 `hlc_watermark`（本地已见最大 HLC）。
+- 同步握手交换 `Hello {store_id, device_id, protocol_version, vector, hlc_watermark}`。
+
+#### 3.2 同步流程
+
+1. 双方交换 `Hello`，计算各自缺少的 `(device_id, seq)` 区间。
+2. 按 `(device_id, seq)` 批量发送事件（默认 500 条/批），接收方逐条校验：
+   - `event_id` 是否重复 → 幂等跳过；
+   - `store_id` 是否匹配；
+   - `schema_version` 是否支持；
+   - `seq` 是否连续（缺口记录，等待补拉）。
+3. 接收方写入事件，更新 vector；返回 `Ack {vector, accepted_count, duplicate_count}`。
+4. 双方重复直到无新事件；同步完成记录 `last_success_at`。
+
+#### 3.3 快照与历史回拉
+
+- 新设备或落后超过阈值（例如 30 天 / 10 万条事件）时，对方发送**快照 + 快照水位之后的事件**。
+- 快照包含：投影表、vector、hlc_watermark、schema_version、内容哈希（BLAKE3/SHA-256）。
+- 快照只作为加速手段，校验失败可退回全量事件回放。
+
+#### 3.4 冲突边界
+
+- 收银单/退货单/出入库：只增事件，合并=并集，无冲突。
+- 商品资料/价格：字段级 LWW（按 HLC，高者胜；HLC 相同按 device_id 字典序），保留全部历史事件供审计。
+- 库存/余额：永远由投影计算，不合并数值。
+- 唯一性冲突（同一手机号/条码重复）：列出冲突，人工去重，不自动合并。
+
+#### 3.5 传输与配对
+
+- 局域网：mDNS/Zeroconf 发现 + WebSocket（或 QUIC）连接；配对二维码包含 `store_id`、`device_id`、设备公钥。
+- 首次配对需双方确认；后续自动发现；允许手动输入 IP 兜底。
+- 云端中继不在第一版；`sync_peer` 角色预留 `cloud_relay` 配置。
+
+### 4. 拓扑配置
+
+同一 App 通过 `StoreConfig` 支持：
+
+- `standalone`：单机档，仅本地库 + 导出导入。
+- `peer`：同店多机档，设备两两同步。
+- `hub`：店主机档，`role = store_host` 的设备作为同步中枢；终端只与店主机同步，店主机可持有全量账本。
+- `cloud_relay`：预留（第一版不实现）。
+
+「一雇人，就建议上主机」作为产品内提示，不作为强制。
+
+### 5. 离线/在线状态模型
+
+- 不做全局 `isOnline`；每条链路独立维护 `last_success_at`、`last_attempt_at`、`consecutive_failures`、`last_error`、`peer_vector`。
+- 链路状态：`connected` / `fresh` / `stale` / `unreachable` / `unknown`。
+- UI 展示：每台对端最后同步时间与数据新鲜度；本机永远显示「可用」。
+- 储值/会员第一版不做；后续如做，必须要求权威节点实时授权，不依赖终端在线判断。
+
+### 6. Flutter 应用架构
+
+- 状态管理：Riverpod；路由：go_router；UI：Material 3，按 POS 大按钮/高对比度设计。
+- `ledger_core`：纯 Dart，无 Flutter import；可在 `dart test` 与模拟器 CLI 中运行。
+- `ledger_sqlite`：基于 `sqlite3` FFI 的轻量 DAO；Android/iOS/Windows/macOS 使用系统或打包 SQLite；鸿蒙通过 `libsqlite3.so` + NAPI/FFI 适配（spike 验证）。
+- 平台适配层（`apps/pos_app/lib/platform/`）：
+  - `BarcodeScanner` 接口：Android CameraX + ML Kit/ZXing；鸿蒙 CameraKit/Scan Kit 或 ZXing-C++；Windows USB HID 键盘楔入；iOS AVFoundation（后续）。
+  - `ReceiptPrinter` 接口（后续）：ESC/POS over USB/网络/蓝牙；Windows 走 Win32 打印 API。
+  - `DeviceInfo`、`Paths`、`Permissions` 等 expect/actual 封装。
+- 同步服务：`SyncService` 管理 peer 发现、连接、重试、状态；与 UI 解耦，可在纯 Dart 测试中模拟。
+
+### 7. CI / 发布（按确认的策略）
+
+#### 7.1 日常 CI
+
+`ci.yml`（push/PR，Ubuntu + Windows）：
+
+- Ubuntu：`dart format --set-exit-if-changed`、`flutter analyze`、`dart test packages/ledger_core`、模拟器短跑、`flutter build apk --release --split-per-abi`。
+- Ubuntu（可选）：`reactivecircus/android-emulator-runner` 启动 Android 模拟器，跑 `flutter test integration_test` 冒烟。
+- Windows：`flutter build windows --release`。
+- 两个 job 是主门禁；通过才算主路线 OK。
+
+#### 7.2 Apple 异步构建
+
+`build-apple.yml`：
+
+- 独立 workflow；`workflow_run` 监听 `ci.yml` 成功（或 `workflow_dispatch` / tag）。
+- `macos-latest`：`flutter build ios --no-codesign`、`flutter build macos`。
+- 非 required check，不阻塞日常 PR；失败在 Actions 中可见。
+- 第一版 iOS/macOS 不在交付范围，workflow 可先不启用。
+
+#### 7.3 鸿蒙构建
+
+- 标准 GitHub runner 无 DevEco/ohpm/hvigor 环境。
+- 先在本地 Mac 上手动构建 HAP；后续尝试在 `macos-latest`/`windows-latest` 安装 Flutter-OH + OpenHarmony SDK 命令行工具，或使用自托管 runner。
+- `build-harmony.yml` 独立、非阻塞，不放进日常门禁。
+
+#### 7.4 edge / stable 发布
+
+- `edge.yml`：push `main` → 构建 Android APK/AAB、Windows 安装包 → 发布 GitHub Pre-release `edge-<sha>`（自动）。
+- `release.yml`：tag `v*` → 把 edge 已测试产物提升为 stable Release（不重编，校验哈希）→ 上传安装包、校验和、自动 changelog。
+- 版本号：Conventional Commits + `release-please`；`pubspec.yaml` 的 `version` 由 release PR 更新；构建号用 GitHub run number。
+- 渠道：`edge` → `beta` → `stable`；stable 需 GitHub Environment 人工审批。
+- Android/鸿蒙商店分阶段放量；Windows 自动更新分波；保留上一版安装包用于回滚。
+
+### 8. 关键模块与接口
+
+```dart
+// packages/ledger_core/lib/src/event.dart
+abstract class DomainEvent {
+  String get eventId;
+  String get storeId;
+  String get deviceId;
+  int get seq;
+  String get type;
+  int get schemaVersion;
+  Hlc get hlc;
+  Map<String, Object?> get payload;
+}
+
+// packages/ledger_core/lib/src/event_store.dart
+abstract interface class EventStore {
+  Future<void> append(DomainEvent event);
+  Future<List<DomainEvent>> eventsAfter(VersionVector vector, {int limit});
+  Future<VersionVector> currentVector();
+  Future<void> applySnapshot(Snapshot snapshot);
+}
+
+// packages/ledger_core/lib/src/sync/sync_peer.dart
+abstract interface class SyncTransport {
+  Future<void> connect(PeerAddress address);
+  Future<Hello> exchangeHello(Hello hello);
+  Future<SyncBatch> sendBatch(SyncBatch batch);
+}
+```
+
+具体实现按上述接口拆分，便于纯 Dart 模拟器替换传输层与存储层。
+
+## Testing
+
+- **开发方式：风险驱动的分层测试（不强制全项目 TDD）**。核心域模型（事件 schema、HLC、投影、金额/库存）采用 spec-first + 测试先行；UI/交互用 widget/验收/探索式测试；平台/硬件用 spike + 设备冒烟；分布式同步以确定性模拟为主。PR 不通过 CI 不合并。
+- **CI 优先**：所有可自动化的验证跑 GitHub Actions（公开仓库标准 runner 免费）；本地只做编辑和轻量 `dart test`，不承担重构建/模拟器/设备验证。
+- **单元测试**：事件序列化/反序列化、HLC 排序、投影计算、金额计算。
+- **属性测试**：事件并集满足交换律/结合律/幂等；任意顺序重放投影一致；重复导入不改变账目。
+- **确定性模拟器**：种子化虚拟设备、虚拟时钟、网络（延迟/丢包/乱序/重复/分区）、崩溃恢复、手工导出导入；每次运行生成可复现报告（seed、操作日志、设备事件集差异）。
+- **黄金账目测试**：构造一天营业数据，手工计算总额/库存，与投影结果逐项比对。
+- **导入幂等测试**：同一批次导入两次、重叠批次、断点续传。
+- **设备集成测试**：Android 模拟器/真机；鸿蒙真机（相机扫码 + SQLite + 局域网）；Windows 构建与硬件冒烟。
+- **覆盖率门槛**：`packages/ledger_core` 行覆盖率 ≥85%，核心同步/投影模块分支覆盖率 ≥75%；报告作为 CI artifact。
+- **CI 门禁**：PR 跑短模拟；`sim-nightly.yml` 跑长随机模拟并保留失败种子。
+- **性能门槛**（鸿蒙 spike 与后续回归）：冷启动 ≤2s、列表 ≥58fps、内存峰值 ≤200MB、扫码中位 ≤300ms、单事件写入 ≤50ms、双机 1000 事件同步 ≤5s。
+
+## Rollout
+
+- **Phase 0（技术验证）**：安装 Flutter SDK；创建项目骨架；在鸿蒙真机完成「扫码 + SQLite + 局域网」最小切片；记录实测数据，决定是否锁定 Flutter。
+- **Phase 1（核心账本）**：`ledger_core` 事件模型、SQLite 存储、投影、确定性模拟器、属性测试。
+- **Phase 2（单机档）**：商品、收银、退货、库存、日结、导出导入；单机档完整可用。
+- **Phase 3（同店多机）**：设备配对、局域网同步、状态 UI、冲突处理；双机/三机验收。
+- **Phase 4（店主机档）**：主机角色配置、终端发现、店主机全量账本、换机恢复、数据不依赖员工手机。
+- **Phase 5（Windows）**：Flutter Windows 适配、USB 扫码枪/ESC-POS 打印/钱箱、安装包与自动更新。
+- **后续（iOS/macOS）**：Xcode 环境、签名、本地网络权限、蓝牙打印机 MFi 评估；不纳入第一版。
+
+发布节奏：`edge` 随 main 自动出；`beta` 每周；`stable` 按质量门禁审批，分阶段放量；hotfix 从最近 stable tag 修，修复合入 main。
+
+## Open Questions
+
+- Flutter-OH 在目标鸿蒙真机上的相机扫码、SQLite、局域网稳定性（Phase 0 决定）。
+- 鸿蒙上 SQLite 库的打包方式与 ABI（`libsqlite3.so` 或系统 RDB）。
+- 扫码库选型（ML Kit 是否依赖 GMS；ZXing-C++ 的鸿蒙封装）。
+- 同步传输选 WebSocket 还是 QUIC（鸿蒙端库支持情况）。
+- 店主机硬件形态（专用小主机 / 旧电脑 / 常驻平板）与最低配置。
+- 第一版是否包含小票打印（当前 requirements 列为 Out of Scope，需用户确认优先级）。
+- 目标设备最低配置（Android 版本/内存，鸿蒙 API 版本）。
+- 商店上架渠道与账号（国内 Android 商店、AppGallery、Windows 签名）。

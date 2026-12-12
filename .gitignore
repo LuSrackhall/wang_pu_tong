@@ -1,16 +1,193 @@
-# Beads / Dolt files (added by bd init)
+# ============================================================
+# Gas City / Beads（保留原有规则）
+# ============================================================
 .dolt/
 *.db
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
-
-# Gas City
 .beads/*
 !.beads/identity.toml
-
-# Gas City / Claude 本地产物
 .claude/
 .gc/
 worktrees/
+
+# ============================================================
+# 操作系统
+# ============================================================
 .DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# ============================================================
+# IDE / 编辑器
+# ============================================================
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+*.swp
+*.swo
+*~
+.history/
+
+# ============================================================
+# Dart / Flutter
+# ============================================================
+.dart_tool/
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+**/Flutter/ephemeral/
+**/flutter_export_environment.sh
+
+# 生成代码（build_runner / freezed / drift / mockito 等）
+*.g.dart
+*.freezed.dart
+*.gr.dart
+*.mocks.dart
+
+# 注意：pubspec.lock 对应用/workspace 要提交，不要忽略；
+# .metadata 是 Flutter 迁移元数据，也要提交。
+
+# ============================================================
+# 测试 / 覆盖率
+# ============================================================
+coverage/
+lcov.info
+test-results/
+*.test-report.json
+**/test/failures/
+
+# ============================================================
+# Android
+# ============================================================
+**/.gradle/
+**/android/local.properties
+**/android/key.properties
+**/android/app/debug/
+**/android/app/profile/
+**/android/app/release/
+**/android/captures/
+**/google-services.json
+*.jks
+*.keystore
+*.apk
+*.aab
+
+# ============================================================
+# iOS / macOS
+# ============================================================
+**/ios/Pods/
+**/macos/Pods/
+**/ios/.symlinks/
+**/macos/.symlinks/
+**/ios/Flutter/ephemeral/
+**/macos/Flutter/ephemeral/
+**/ios/Flutter/Generated.xcconfig
+**/macos/Flutter/Generated.xcconfig
+**/ios/Flutter/flutter_export_environment.sh
+**/macos/Flutter/flutter_export_environment.sh
+**/DerivedData/
+**/xcuserdata/
+*.xcuserdata/
+*.xcuserdatad/
+*.xcuserstate
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.pfx
+*.p8
+
+# 注意：Podfile.lock 对应用要提交，不要忽略。
+
+# ============================================================
+# Windows
+# ============================================================
+**/windows/flutter/ephemeral/
+**/windows/.vs/
+**/windows/*.vcxproj.user
+**/windows/runner/Debug/
+**/windows/runner/Profile/
+**/windows/runner/Release/
+
+# ============================================================
+# HarmonyOS / OpenHarmony
+# ============================================================
+**/oh_modules/
+**/.hvigor/
+**/.preview/
+**/ohosApp/build/
+**/ohosApp/entry/build/
+**/ohosApp/local.properties
+**/ohosApp/**/build/
+**/ohos/build/
+**/ohos/entry/build/
+**/ohos/local.properties
+**/ohos/**/build/
+*.hap
+*.har
+
+# 注意：oh-package-lock.json5 / build-profile.json5 是源码/锁文件，要提交。
+
+# ============================================================
+# 密钥 / 本地环境（绝不提交）
+# ============================================================
+.env
+.env.*
+!.env.example
+**/key.properties
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.pfx
+**/*.pem
+**/*.key
+**/*.p8
+**/*.mobileprovision
+**/*.provisionprofile
+**/GoogleService-Info.plist
+dart_defines.local.json
+dart_defines.*.local.json
+
+# ============================================================
+# 日志 / 临时文件
+# ============================================================
+*.log
+logs/
+*.tmp
+*.temp
+*.bak
+*.pid
+*.seed
+
+# ============================================================
+# 构建产物 / 发布包
+# ============================================================
+dist/
+out/
+*.ipa
+*.msix
+*.msi
+*.dmg
+*.pkg
+*.deb
+*.rpm
+*.AppImage
+
+# ============================================================
+# 本地 Flutter SDK（FVM）
+# ============================================================
+.fvm/
