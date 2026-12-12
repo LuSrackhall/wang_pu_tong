@@ -36,14 +36,29 @@ class _MetricsPageState extends State<MetricsPage>
   );
   Timer? _soakTimer;
   Timer? _soakLimitTimer;
+  Timer? _eventCountTimer;
   int _soakCount = 0;
+  int _eventCount = 0;
   DateTime? _soakStartedAt;
   String _exportPath = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _eventCount = widget.store.count();
+    _eventCountTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final count = widget.store.count();
+      if (mounted && count != _eventCount) {
+        setState(() => _eventCount = count);
+      }
+    });
+  }
 
   @override
   void dispose() {
     _soakTimer?.cancel();
     _soakLimitTimer?.cancel();
+    _eventCountTimer?.cancel();
     _animationController.dispose();
     _labelController.dispose();
     super.dispose();
@@ -117,7 +132,7 @@ class _MetricsPageState extends State<MetricsPage>
       animation: widget.metrics,
       builder: (context, _) {
         final metrics = widget.metrics;
-        final eventCount = widget.store.count();
+        final eventCount = _eventCount;
         return ListView(
           padding: const EdgeInsets.all(16),
           children: <Widget>[

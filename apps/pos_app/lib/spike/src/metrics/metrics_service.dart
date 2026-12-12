@@ -33,6 +33,7 @@ class MetricsService extends ChangeNotifier {
   int _peakMemoryBytes = 0;
   Timer? _memoryTimer;
   final List<int> _scanLatencyMicros = <int>[];
+  final List<int> _systemScanLatencyMicros = <int>[];
   final List<int> _writeLatencyMicros = <int>[];
   String? _lastBarcode;
 
@@ -43,6 +44,8 @@ class MetricsService extends ChangeNotifier {
   int get peakMemoryBytes => _peakMemoryBytes;
 
   int get scanCount => _scanLatencyMicros.length;
+
+  int get systemScanCount => _systemScanLatencyMicros.length;
 
   int get writeCount => _writeLatencyMicros.length;
 
@@ -67,16 +70,27 @@ class MetricsService extends ChangeNotifier {
 
   int? get p95ScanLatencyMicros => _percentileInt(_scanLatencyMicros, 95);
 
+  int? get medianSystemScanDurationMicros => _median(_systemScanLatencyMicros);
+
+  int? get p95SystemScanDurationMicros =>
+      _percentileInt(_systemScanLatencyMicros, 95);
+
   int? get medianWriteLatencyMicros => _median(_writeLatencyMicros);
 
   int? get p95WriteLatencyMicros => _percentileInt(_writeLatencyMicros, 95);
 
   void recordScan({
-    required Duration scanLatency,
+    Duration? scanLatency,
+    Duration? systemScanDuration,
     required int writeLatencyMicros,
     required String barcode,
   }) {
-    _scanLatencyMicros.add(scanLatency.inMicroseconds);
+    if (scanLatency != null) {
+      _scanLatencyMicros.add(scanLatency.inMicroseconds);
+    }
+    if (systemScanDuration != null) {
+      _systemScanLatencyMicros.add(systemScanDuration.inMicroseconds);
+    }
     _writeLatencyMicros.add(writeLatencyMicros);
     _lastBarcode = barcode;
     notifyListeners();
@@ -115,6 +129,12 @@ class MetricsService extends ChangeNotifier {
         'median_latency_ms': _microsToMillis(medianScanLatencyMicros),
         'p95_latency_ms': _microsToMillis(p95ScanLatencyMicros),
         'last_barcode': _lastBarcode,
+      },
+      'system_scan': <String, Object?>{
+        'count': systemScanCount,
+        'median_duration_ms': _microsToMillis(medianSystemScanDurationMicros),
+        'p95_duration_ms': _microsToMillis(p95SystemScanDurationMicros),
+        'note': '系统扫码耗时（含系统 UI 与人工操作）',
       },
       'write': <String, Object?>{
         'count': writeCount,

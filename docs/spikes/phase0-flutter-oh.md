@@ -159,7 +159,9 @@ ls -lh build/ohos/hap/
 | 冷启动 | 进程启动（`main()` 入口）到首帧回调 | `MetricsService.processStart` + `addPostFrameCallback` |
 | FPS | 指标页动画探针持续运行时的帧间隔均值 | `SchedulerBinding.addTimingsCallback` |
 | 内存峰值 | `ProcessInfo.currentRss` 每 2 秒采样，取峰值 | `MetricsService` |
-| 扫码延迟 | 摄像头预览启动（或上一次扫码）到识别回调 | `ScanPage` 记录 |
+| 扫码识别延迟（Android 相机） | 摄像头预览就绪（`MobileScannerController.isRunning == true`）→ `onDetect` 回调，仅统计相机识别事件；无原生识别打点时该值为上界（含取景时间），不得与系统扫码耗时混合 | `ScanLatencyTracker` + `ScanPage` 记录 |
+| 系统扫码耗时（HarmonyOS） | `scanWithOhosScanKit()` 调用前后 `Stopwatch`，包含系统扫码 UI 停留与人工操作，仅作参考，不参与扫码识别延迟统计 | `ScanPage._invokeOhosScan` 记录 |
+| 手动输入 | 不进入任何扫码延迟统计 | `ScanPage` 手动输入路径 |
 | 写入延迟 | 单事件 `INSERT` 前后 `Stopwatch` | `SqliteEventStore.append` |
 | 1000 条同步 | 客户端连接开始到 Ack 完成 | `SyncResult.duration` |
 | 包体 | APK / HAP 文件大小 | 构建产物 |
@@ -200,7 +202,7 @@ ls -lh build/ohos/hap/
 - `sqlite3_flutter_libs` 不支持鸿蒙，HAP 需自带 `libsqlite3.so`；ABI 与系统库版本需真机确认。本切片固定 `sqlite3 2.9.x + sqlite3_flutter_libs 0.5.x` 的 FFI 路线（3.x 的 native assets 构建暂无鸿蒙目标）。
 - 局域网发现本切片仅支持手输 IP，mDNS 留待 Phase 3；Android 9+ 的明文 HTTP/WS 限制对本机 WebSocket 无影响，但正式版仍需网络策略评估。
 - 2 小时浸泡为应用内自动写入，不能替代人工操作路径；真机验收仍需按验收标准执行一次完整人工流程。
-- 本环境未安装 Flutter/Android SDK，无法在本地跑 `flutter analyze`/真机；实现以纯 Dart 测试与代码评审验证，真机验证由具备设备的执行者完成。
+- 本机已安装 Flutter 3.50.3 / Dart 3.14.3，已执行 `flutter analyze` 与 `flutter test`；本环境无 Android SDK 与真机，无法完成 Android 构建/真机运行，真机验证由具备设备的执行者完成。
 
 ## 8. 真机执行记录归档
 
