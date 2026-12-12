@@ -35,6 +35,7 @@ enum DraftStatus {
 /// 购物车中的一行。
 final class CheckoutLine {
   const CheckoutLine({
+    this.lineId,
     required this.productId,
     required this.sku,
     required this.name,
@@ -47,6 +48,7 @@ final class CheckoutLine {
 
   factory CheckoutLine.fromProduct(ProductRecord product, {num qty = 1}) {
     return CheckoutLine(
+      lineId: newEventId(),
       productId: product.productId,
       sku: product.sku,
       name: product.name,
@@ -58,7 +60,9 @@ final class CheckoutLine {
   factory CheckoutLine.fromJson(Map<String, Object?> json) {
     final originalPrice = json['original_price'];
     final overriddenBy = json['price_overridden_by'];
+    final rawLineId = json['line_id'];
     return CheckoutLine(
+      lineId: rawLineId is String && rawLineId.isNotEmpty ? rawLineId : null,
       productId: _requireString(json, 'product_id'),
       sku: _requireString(json, 'sku'),
       name: _requireString(json, 'name'),
@@ -75,6 +79,9 @@ final class CheckoutLine {
           : _asString(overriddenBy, 'price_overridden_by'),
     );
   }
+
+  /// 行标识；进入 `sale.committed` 事件后保持稳定，供按行退货使用。
+  final String? lineId;
 
   final String productId;
   final String sku;
@@ -96,6 +103,7 @@ final class CheckoutLine {
 
   CheckoutLine withQty(num value) {
     return CheckoutLine(
+      lineId: lineId,
       productId: productId,
       sku: sku,
       name: name,
@@ -112,6 +120,7 @@ final class CheckoutLine {
     required String authorizedBy,
   }) {
     return CheckoutLine(
+      lineId: lineId,
       productId: productId,
       sku: sku,
       name: name,
@@ -124,6 +133,7 @@ final class CheckoutLine {
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
+    if (lineId != null) 'line_id': lineId,
     'product_id': productId,
     'sku': sku,
     'name': name,

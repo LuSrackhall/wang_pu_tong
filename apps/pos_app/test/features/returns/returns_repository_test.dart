@@ -103,9 +103,13 @@ ReturnAudit _commit(
   String pin = CheckoutPermissions.defaultManagerPin,
   String refundMethod = PaymentMethods.cash,
 }) {
+  final SaleReturnView view = harness.returns.saleView(saleId)!;
+  final ReturnableLine line = view.lines.firstWhere(
+    (ReturnableLine candidate) => candidate.line.productId == productId,
+  );
   return harness.returns.commitReturn(
     saleId: saleId,
-    quantities: <String, num>{productId: qty},
+    quantities: <String, num>{line.lineId: qty},
     refundMethod: refundMethod,
     reason: reason,
     operatorId: operator,
@@ -348,6 +352,155 @@ void main() {
         ),
         throwsA(isA<ReturnsException>()),
       );
+    });
+  });
+
+  group('ReturnsRepository 按行退货', () {
+    test('同一商品多行按行退货不重复退款', () {
+      final harness = _Harness();
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct();
+      final CartDraft draft = harness.checkout.createDraft();
+      final CartDraft populated = draft.copyWith(
+        lines: <CheckoutLine>[
+          CheckoutLine(
+            productId: product.productId,
+            sku: product.sku,
+            name: product.name,
+            qty: 1,
+            unitPrice: 10,
+          ),
+          CheckoutLine(
+            productId: product.productId,
+            sku: product.sku,
+            name: product.name,
+            qty: 1,
+            unitPrice: 10,
+          ),
+        ],
+      );
+      harness.checkout.saveDraft(populated);
+      final CommitSaleResult sale = harness.checkout.commitSale(
+        draft: populated,
+        operatorId: '店员',
+        payments: <CheckoutPayment>[
+          CheckoutPayment(method: PaymentMethods.cash, amount: 20),
+        ],
+      );
+
+      final SaleReturnView initial = harness.returns.saleView(sale.saleId)!;
+      expect(initial.lines, hasLength(2));
+      final String firstLineId = initial.lines[0].lineId;
+      final String secondLineId = initial.lines[1].lineId;
+      expect(firstLineId, isNot(secondLineId));
+
+      final ReturnAudit first = harness.returns.commitReturn(
+        saleId: sale.saleId,
+        quantities: <String, num>{firstLineId: 1},
+        refundMethod: PaymentMethods.cash,
+        reason: '客户退货',
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
+      );
+      expect(first.total, 10);
+      final SaleReturnView afterFirst = harness.returns.saleView(sale.saleId)!;
+      expect(
+        afterFirst.lines.map((ReturnableLine line) => line.remainingQty),
+        <num>[0, 1],
+      );
+      expect(afterFirst.status, SaleReturnStatus.partiallyReturned);
+
+      final ReturnAudit second = harness.returns.commitReturn(
+        saleId: sale.saleId,
+        quantities: <String, num>{secondLineId: 1},
+        refundMethod: PaymentMethods.cash,
+        reason: '客户退货',
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: CheckoutPermissions.defaultManagerPin,
+      );
+      expect(second.total, 10);
+      final SaleReturnView afterBoth = harness.returns.saleView(sale.saleId)!;
+      expect(
+        afterBoth.lines.map((ReturnableLine line) => line.remainingQty),
+        <num>[0, 0],
+      );
+      expect(afterBoth.status, SaleReturnStatus.fullyReturned);
+      expect(
+        afterBoth.lines.map((ReturnableLine line) => line.returnedQty),
+        <num>[1, 1],
+      );
+    });
+
+    test('旧事件无 line_id 时按原单同商品行顺序回退匹配', () {
+      final harness = _Harness();
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct();
+      harness.store.appendNew(
+        storeId: 'store-test',
+        deviceId: 'device-test',
+        type: 'sale.committed',
+        payload: <String, Object?>{
+          'sale_id': 'legacy-sale-1',
+          'lines': <Object?>[
+            <String, Object?>{
+              'product_id': product.productId,
+              'sku': product.sku,
+              'name': product.name,
+              'qty': 1,
+              'unit_price': 10,
+              'discount': 0,
+            },
+            <String, Object?>{
+              'product_id': product.productId,
+              'sku': product.sku,
+              'name': product.name,
+              'qty': 1,
+              'unit_price': 10,
+              'discount': 0,
+            },
+          ],
+          'payments': <Object?>[
+            <String, Object?>{'method': 'cash', 'amount': 20},
+          ],
+          'total': 20,
+          'operator_id': '店员',
+          'shift_id': 'shift-x',
+        },
+      );
+      harness.store.appendNew(
+        storeId: 'store-test',
+        deviceId: 'device-test',
+        type: 'return.committed',
+        payload: <String, Object?>{
+          'return_id': 'legacy-return-1',
+          'original_sale_id': 'legacy-sale-1',
+          'lines': <Object?>[
+            <String, Object?>{
+              'product_id': product.productId,
+              'sku': product.sku,
+              'name': product.name,
+              'qty': 1,
+              'unit_price': 10,
+              'discount': 0,
+            },
+          ],
+          'refund_method': 'cash',
+          'operator_id': '店员',
+        },
+      );
+
+      final SaleReturnView view = harness.returns.saleView('legacy-sale-1')!;
+      expect(view.returns.single.legacy, isTrue);
+      expect(view.lines.map((ReturnableLine line) => line.returnedQty), <num>[
+        1,
+        0,
+      ]);
+      expect(view.lines.map((ReturnableLine line) => line.remainingQty), <num>[
+        0,
+        1,
+      ]);
     });
   });
 

@@ -242,6 +242,7 @@ class CheckoutRepository {
       'lines': <Object?>[
         for (final line in draft.lines)
           <String, Object?>{
+            'line_id': line.lineId ?? newEventId(),
             'product_id': line.productId,
             'sku': line.sku,
             'name': line.name,

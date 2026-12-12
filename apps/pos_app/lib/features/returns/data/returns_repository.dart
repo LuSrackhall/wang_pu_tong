@@ -100,8 +100,9 @@ class ReturnsRepository {
 
   /// 按原收银单发起退货，追加 `return.committed` 事件。
   ///
-  /// [quantities] 的键是原单商品 ID，值是本次退货数量；只允许退原单中
-  /// 存在且尚未退完的商品，累计退货数量不得超过原单数量。
+  /// [quantities] 的键是原单行标识 `lineId`，值是本次退货数量；同一商品
+  /// 多行时按行独立统计，只允许退原单中存在且尚未退完的行，累计退货数量
+  /// 不得超过该行原单数量。
   ReturnAudit commitReturn({
     required String saleId,
     required Map<String, num> quantities,
@@ -128,7 +129,7 @@ class ReturnsRepository {
     final List<Map<String, Object?>> lines = <Map<String, Object?>>[];
     var selectedCount = 0;
     for (final ReturnableLine line in view.lines) {
-      final num qty = quantities[line.line.productId] ?? 0;
+      final num qty = quantities[line.lineId] ?? 0;
       if (qty == 0) {
         continue;
       }
@@ -147,6 +148,7 @@ class ReturnsRepository {
           ? line.remainingDiscount
           : roundMoney(line.remainingDiscount * qty / line.remainingQty);
       lines.add(<String, Object?>{
+        'line_id': line.lineId,
         'product_id': line.line.productId,
         'sku': line.line.sku,
         'name': line.line.name,

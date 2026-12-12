@@ -27,10 +27,14 @@ enum SaleReturnStatus {
 /// 原收银单中一行商品的可退情况。
 final class ReturnableLine {
   const ReturnableLine({
+    required this.lineId,
     required this.line,
     required this.returnedQty,
     required this.returnedDiscount,
   });
+
+  /// 行标识，退货数量按此统计（同一商品多行互不影响）。
+  final String lineId;
 
   final SaleLine line;
   final num returnedQty;
@@ -64,6 +68,7 @@ final class ReturnAudit {
     required this.reason,
     required this.eventId,
     required this.occurredAt,
+    this.legacy = false,
   });
 
   factory ReturnAudit.fromEvent(LedgerEvent event) => ReturnAudit.fromPayload(
@@ -77,16 +82,18 @@ final class ReturnAudit {
     required String eventId,
     required DateTime occurredAt,
   }) {
+    final List<SaleLine> lines = _parseLines(payload['lines']);
     return ReturnAudit(
       returnId: _requireString(payload, 'return_id'),
       originalSaleId: _requireString(payload, 'original_sale_id'),
-      lines: _parseLines(payload['lines']),
+      lines: lines,
       refundMethod: _requireString(payload, 'refund_method'),
       operatorId: _requireString(payload, 'operator_id'),
       authorizedBy: _optionalString(payload['authorized_by']),
       reason: _optionalString(payload['reason']),
       eventId: eventId,
       occurredAt: occurredAt,
+      legacy: lines.any((SaleLine line) => line.lineId == null),
     );
   }
 
@@ -99,6 +106,9 @@ final class ReturnAudit {
   final String reason;
   final String eventId;
   final DateTime occurredAt;
+
+  /// 旧事件没有行标识，只能按原单同商品行顺序回退匹配。
+  final bool legacy;
 
   num get total => lines.fold<num>(0, (sum, line) => sum + line.total);
 }
@@ -158,14 +168,64 @@ final class SaleReturnView {
     required List<ReturnAudit> returns,
     required SaleVoidAudit? voidRecord,
   }) {
-    final Map<String, num> returnedQty = <String, num>{};
-    final Map<String, num> returnedDiscount = <String, num>{};
+    final List<String> lineIds = <String>[
+      for (var index = 0; index < sale.lines.length; index++)
+        sale.lines[index].lineId ?? '${sale.eventId}:$index',
+    ];
+    final Map<String, int> lineIndexById = <String, int>{
+      for (var index = 0; index < lineIds.length; index++)
+        lineIds[index]: index,
+    };
+    final Map<String, List<int>> indexesByProduct = <String, List<int>>{};
+    for (var index = 0; index < sale.lines.length; index++) {
+      indexesByProduct
+          .putIfAbsent(sale.lines[index].productId, () => <int>[])
+          .add(index);
+    }
+    final List<num> returnedQty = List<num>.filled(sale.lines.length, 0);
+    final List<num> returnedDiscount = List<num>.filled(sale.lines.length, 0);
+    final Map<String, int> legacyCursor = <String, int>{};
     for (final ReturnAudit record in returns) {
       for (final SaleLine line in record.lines) {
-        returnedQty[line.productId] =
-            (returnedQty[line.productId] ?? 0) + line.qty;
-        returnedDiscount[line.productId] =
-            (returnedDiscount[line.productId] ?? 0) + line.discount;
+        final String? returnLineId = line.lineId;
+        final int? exactIndex = returnLineId == null
+            ? null
+            : lineIndexById[returnLineId];
+        if (exactIndex != null) {
+          returnedQty[exactIndex] += line.qty;
+          returnedDiscount[exactIndex] += line.discount;
+          continue;
+        }
+        // 旧事件没有行标识：按原单同商品行顺序回退匹配剩余数量。
+        final List<int> candidates =
+            indexesByProduct[line.productId] ?? const <int>[];
+        var cursor = legacyCursor[line.productId] ?? 0;
+        var qtyLeft = line.qty;
+        var discountLeft = line.discount;
+        while (qtyLeft > 0 && cursor < candidates.length) {
+          final int index = candidates[cursor];
+          final num available = sale.lines[index].qty - returnedQty[index];
+          if (available <= 0) {
+            cursor++;
+            continue;
+          }
+          final num take = qtyLeft < available ? qtyLeft : available;
+          final num takeDiscount = take == qtyLeft
+              ? discountLeft
+              : roundMoney(discountLeft * take / qtyLeft);
+          returnedQty[index] += take;
+          returnedDiscount[index] += takeDiscount;
+          qtyLeft -= take;
+          discountLeft = roundMoney(discountLeft - takeDiscount);
+          if (available <= take) {
+            cursor++;
+          }
+        }
+        if (qtyLeft > 0 && candidates.isNotEmpty) {
+          returnedQty[candidates.first] += qtyLeft;
+          returnedDiscount[candidates.first] += discountLeft;
+        }
+        legacyCursor[line.productId] = cursor;
       }
     }
     return SaleReturnView(
@@ -178,11 +238,12 @@ final class SaleReturnView {
       ),
       voidRecord: voidRecord,
       lines: List<ReturnableLine>.unmodifiable(<ReturnableLine>[
-        for (final SaleLine line in sale.lines)
+        for (var index = 0; index < sale.lines.length; index++)
           ReturnableLine(
-            line: line,
-            returnedQty: returnedQty[line.productId] ?? 0,
-            returnedDiscount: returnedDiscount[line.productId] ?? 0,
+            lineId: lineIds[index],
+            line: sale.lines[index],
+            returnedQty: returnedQty[index],
+            returnedDiscount: returnedDiscount[index],
           ),
       ]),
     );

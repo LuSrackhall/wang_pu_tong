@@ -178,7 +178,10 @@ void main() {
     await tester.pumpAndSettle();
 
     final qtyField = find.byKey(
-      ValueKey<String>('return-qty-field-${product.productId}'),
+      ValueKey<String>(
+        'return-qty-field-'
+        '${harness.returns.saleView(sale.saleId)!.lines.single.lineId}',
+      ),
     );
     expect(tester.widget<TextField>(qtyField).controller!.text, '2');
     await tester.enterText(qtyField, '1');

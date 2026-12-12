@@ -56,7 +56,7 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
       if (!line.canReturn) {
         continue;
       }
-      _qtyControllers[line.line.productId] = TextEditingController(
+      _qtyControllers[line.lineId] = TextEditingController(
         text: _formatQty(line.remainingQty),
       );
     }
@@ -66,8 +66,7 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
   Future<void> _submit(SaleReturnView view) async {
     final Map<String, num> quantities = <String, num>{};
     for (final ReturnableLine line in view.lines) {
-      final TextEditingController? controller =
-          _qtyControllers[line.line.productId];
+      final TextEditingController? controller = _qtyControllers[line.lineId];
       if (controller == null) {
         continue;
       }
@@ -81,7 +80,7 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
         return;
       }
       if (qty > 0) {
-        quantities[line.line.productId] = qty;
+        quantities[line.lineId] = qty;
       }
     }
     if (quantities.isEmpty) {
@@ -291,10 +290,8 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
             SizedBox(
               width: 110,
               child: TextField(
-                key: ValueKey<String>(
-                  'return-qty-field-${line.line.productId}',
-                ),
-                controller: _qtyControllers[line.line.productId],
+                key: ValueKey<String>('return-qty-field-${line.lineId}'),
+                controller: _qtyControllers[line.lineId],
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),

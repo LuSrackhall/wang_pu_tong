@@ -86,6 +86,7 @@ final class PayloadField {
     this.required = true,
     this.allowedValues,
     this.listElementFields = const <String, PayloadFieldKind>{},
+    this.listElementOptionalFields = const <String>{},
   });
 
   final PayloadFieldKind kind;
@@ -94,8 +95,14 @@ final class PayloadField {
   /// 当 [kind] 为 [PayloadFieldKind.string] 时允许的枚举值。
   final Set<String>? allowedValues;
 
-  /// 当 [kind] 为 [PayloadFieldKind.list] 且元素为对象时，每个元素的必填字段。
+  /// 当 [kind] 为 [PayloadFieldKind.list] 且元素为对象时的各字段类型。
+  ///
+  /// 默认所有列出的字段都是必填；列在 [listElementOptionalFields] 中的
+  /// 字段可省略（用于只增不改的向后兼容演进）。
   final Map<String, PayloadFieldKind> listElementFields;
+
+  /// [listElementFields] 中允许省略的字段名。
+  final Set<String> listElementOptionalFields;
 }
 
 /// 某一种事件类型的 payload schema。
@@ -189,6 +196,9 @@ final class EventPayloadSchema {
             final elementName = '$name[$index].${elementField.key}';
             if (!element.containsKey(elementField.key) ||
                 element[elementField.key] == null) {
+              if (field.listElementOptionalFields.contains(elementField.key)) {
+                continue;
+              }
               throw FormatException(
                 '${eventType.wireName} payload is missing required field '
                 '"$elementName"',
@@ -240,6 +250,7 @@ abstract final class EventSchemaRegistry {
             'lines': PayloadField(
               PayloadFieldKind.list,
               listElementFields: <String, PayloadFieldKind>{
+                'line_id': PayloadFieldKind.string,
                 'product_id': PayloadFieldKind.string,
                 'sku': PayloadFieldKind.string,
                 'name': PayloadFieldKind.string,
@@ -247,6 +258,7 @@ abstract final class EventSchemaRegistry {
                 'unit_price': PayloadFieldKind.number,
                 'discount': PayloadFieldKind.number,
               },
+              listElementOptionalFields: <String>{'line_id'},
             ),
             'payments': PayloadField(
               PayloadFieldKind.list,
@@ -276,6 +288,7 @@ abstract final class EventSchemaRegistry {
             'lines': PayloadField(
               PayloadFieldKind.list,
               listElementFields: <String, PayloadFieldKind>{
+                'line_id': PayloadFieldKind.string,
                 'product_id': PayloadFieldKind.string,
                 'sku': PayloadFieldKind.string,
                 'name': PayloadFieldKind.string,
@@ -283,6 +296,7 @@ abstract final class EventSchemaRegistry {
                 'unit_price': PayloadFieldKind.number,
                 'discount': PayloadFieldKind.number,
               },
+              listElementOptionalFields: <String>{'line_id'},
             ),
             'refund_method': PayloadField(PayloadFieldKind.string),
             'operator_id': PayloadField(PayloadFieldKind.string),
