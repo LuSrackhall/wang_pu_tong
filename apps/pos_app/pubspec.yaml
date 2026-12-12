@@ -11,6 +11,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_riverpod: ^3.4.3
+  go_router: ^17.5.0
   ledger_core:
     path: ../../packages/ledger_core
   ledger_sqlite:
