@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app/app.dart';
 import 'app/errors/app_error_handler.dart';
+import 'app/hub_sync_bootstrap.dart';
 import 'app/logging/app_logger.dart';
 
 void main() {
@@ -19,7 +20,7 @@ void main() {
       runApp(
         ProviderScope(
           overrides: [appLoggerProvider.overrideWithValue(logger)],
-          child: const WangPuTongApp(),
+          child: const HubSyncBootstrap(child: WangPuTongApp()),
         ),
       );
     },

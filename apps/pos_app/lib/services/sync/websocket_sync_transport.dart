@@ -137,9 +137,12 @@ final class WebSocketSyncTransport {
 ///
 /// 每条连接创建独立的 [SyncServerSession]，多设备并发由传输层处理。
 final class WebSocketSyncServer {
-  WebSocketSyncServer({required this.sessionFactory});
+  WebSocketSyncServer({required this.sessionFactory, this.httpHandler});
 
   final SyncServerSession Function() sessionFactory;
+
+  /// 非 WebSocket 的普通 HTTP 请求处理器；为空时返回 400。
+  final Future<void> Function(HttpRequest request)? httpHandler;
 
   HttpServer? _server;
   StreamSubscription<HttpRequest>? _subscription;
@@ -179,6 +182,11 @@ final class WebSocketSyncServer {
 
   Future<void> _handleRequest(HttpRequest request) async {
     if (!WebSocketTransformer.isUpgradeRequest(request)) {
+      final handler = httpHandler;
+      if (handler != null) {
+        await handler(request);
+        return;
+      }
       request.response.statusCode = HttpStatus.badRequest;
       await request.response.close();
       return;
