@@ -4,6 +4,10 @@
 /// 不依赖 Flutter。
 library;
 
+export 'src/device/device_identity.dart';
+export 'src/device/paired_device.dart';
+export 'src/device/pairing_invite.dart';
+export 'src/device/peer_discovery.dart';
 export 'src/event.dart';
 export 'src/hlc.dart';
 export 'src/import_export/export_manifest.dart';
@@ -27,6 +31,8 @@ export 'src/simulation/simulation_plan.dart';
 export 'src/simulation/simulation_report.dart';
 export 'src/simulation/simulation_scheduler.dart';
 export 'src/simulation/virtual_clock.dart';
+export 'src/store_config.dart';
+export 'src/sync/sync.dart';
 
 /// 事件账本核心库版本。
 const String ledgerCoreVersion = '0.1.0';

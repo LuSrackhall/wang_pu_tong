@@ -8,8 +8,5 @@ import 'package:ledger_core/ledger_core.dart';
 
 export 'package:ledger_core/ledger_core.dart';
 
-/// 事件版本向量：设备 ID -> 已见最大 seq。
-typedef VersionVector = Map<String, int>;
-
 /// Phase 0 名称，等价于 [LedgerEvent]。
 typedef StoredEvent = LedgerEvent;
