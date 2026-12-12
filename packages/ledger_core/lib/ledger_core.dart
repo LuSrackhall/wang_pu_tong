@@ -6,6 +6,16 @@ library;
 
 export 'src/event.dart';
 export 'src/hlc.dart';
+export 'src/simulation/deterministic_random.dart';
+export 'src/simulation/event_id_generator.dart';
+export 'src/simulation/network.dart';
+export 'src/simulation/simulated_device.dart';
+export 'src/simulation/simulated_ledger.dart';
+export 'src/simulation/simulation.dart';
+export 'src/simulation/simulation_plan.dart';
+export 'src/simulation/simulation_report.dart';
+export 'src/simulation/simulation_scheduler.dart';
+export 'src/simulation/virtual_clock.dart';
 
 /// 事件账本核心库版本。
 const String ledgerCoreVersion = '0.1.0';
