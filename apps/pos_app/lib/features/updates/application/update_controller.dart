@@ -1,0 +1,167 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/github_release_source.dart';
+import '../data/update_settings_store.dart';
+import '../domain/update_channel.dart';
+import 'update_service.dart';
+
+/// 更新偏好存储。
+final updateSettingsStoreProvider = Provider<UpdateSettingsStore>(
+  (Ref ref) => FileUpdateSettingsStore(),
+);
+
+/// GitHub Release 数据源。
+final releaseSourceProvider = Provider<ReleaseSource>(
+  (Ref ref) => GitHubReleaseSource(),
+);
+
+/// 更新服务。
+final updateServiceProvider = Provider<UpdateService>(
+  (Ref ref) => UpdateService(
+    source: ref.watch(releaseSourceProvider),
+    settingsStore: ref.watch(updateSettingsStoreProvider),
+  ),
+);
+
+/// 应用更新页状态。
+class UpdateViewState {
+  const UpdateViewState({
+    required this.settings,
+    this.result,
+    this.busy = false,
+    this.progress,
+    this.message,
+  });
+
+  final UpdateSettings settings;
+  final UpdateCheckResult? result;
+  final bool busy;
+
+  /// 下载进度 0.0～1.0；总大小未知时为 null。
+  final double? progress;
+  final String? message;
+
+  UpdateViewState copyWith({
+    UpdateSettings? settings,
+    UpdateCheckResult? result,
+    bool? busy,
+    double? progress,
+    String? message,
+    bool clearResult = false,
+    bool clearProgress = false,
+    bool clearMessage = false,
+  }) {
+    return UpdateViewState(
+      settings: settings ?? this.settings,
+      result: clearResult ? null : (result ?? this.result),
+      busy: busy ?? this.busy,
+      progress: clearProgress ? null : (progress ?? this.progress),
+      message: clearMessage ? null : (message ?? this.message),
+    );
+  }
+}
+
+/// 更新控制器：渠道切换、检查与安装。
+class UpdateController extends AsyncNotifier<UpdateViewState> {
+  @override
+  Future<UpdateViewState> build() async {
+    final UpdateService service = ref.watch(updateServiceProvider);
+    final UpdateSettings settings = await service.loadSettings();
+    return UpdateViewState(settings: settings);
+  }
+
+  Future<void> setChannel(UpdateChannel channel) async {
+    final UpdateViewState? current = state.value;
+    if (current == null || current.settings.channel == channel) {
+      return;
+    }
+    state = AsyncData(
+      current.copyWith(
+        settings: UpdateSettings(channel: channel),
+        busy: true,
+        clearResult: true,
+        clearMessage: true,
+      ),
+    );
+    try {
+      final UpdateService service = ref.read(updateServiceProvider);
+      await service.setChannel(channel);
+      final UpdateCheckResult result = await service.checkForUpdate();
+      state = AsyncData(
+        UpdateViewState(
+          settings: UpdateSettings(channel: channel),
+          result: result,
+        ),
+      );
+    } catch (error) {
+      state = AsyncData(
+        current.copyWith(busy: false, message: '切换渠道失败：$error'),
+      );
+    }
+  }
+
+  Future<void> refresh() async {
+    final UpdateViewState? current = state.value;
+    if (current == null) {
+      return;
+    }
+    state = AsyncData(
+      current.copyWith(busy: true, clearMessage: true, clearProgress: true),
+    );
+    try {
+      final UpdateService service = ref.read(updateServiceProvider);
+      final UpdateSettings settings = await service.loadSettings();
+      final UpdateCheckResult result = await service.checkForUpdate();
+      state = AsyncData(UpdateViewState(settings: settings, result: result));
+    } catch (error) {
+      state = AsyncData(
+        current.copyWith(busy: false, message: '检查更新失败：$error'),
+      );
+    }
+  }
+
+  Future<void> installLatest() async {
+    final UpdateViewState? current = state.value;
+    final UpdateCheckResult? result = current?.result;
+    if (current == null || result == null || result.latest == null) {
+      return;
+    }
+    state = AsyncData(
+      current.copyWith(busy: true, clearMessage: true, clearProgress: true),
+    );
+    try {
+      final UpdateService service = ref.read(updateServiceProvider);
+      final UpdateInstallResult install = await service.downloadInstaller(
+        result.latest!,
+        onProgress: (int received, int total) {
+          final UpdateViewState? latestState = state.value;
+          if (latestState == null) {
+            return;
+          }
+          state = AsyncData(
+            latestState.copyWith(progress: total > 0 ? received / total : null),
+          );
+        },
+      );
+      await service.launchInstaller(install);
+      state = AsyncData(
+        current.copyWith(
+          busy: false,
+          clearProgress: true,
+          message: install.checksumVerified
+              ? '安装包已下载并通过 SHA-256 校验，安装程序已启动。'
+              : '安装包已下载（未提供校验和），安装程序已启动。',
+        ),
+      );
+    } catch (error) {
+      state = AsyncData(
+        current.copyWith(busy: false, message: '安装更新失败：$error'),
+      );
+    }
+  }
+}
+
+final updateControllerProvider =
+    AsyncNotifierProvider<UpdateController, UpdateViewState>(
+      UpdateController.new,
+    );

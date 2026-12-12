@@ -6,7 +6,8 @@
 
 | 工作流 | 文件 | 触发条件 | 作用 | 是否必需检查 |
 | --- | --- | --- | --- | --- |
-| CI | `.github/workflows/ci.yml` | `pull_request`（main）、`push`（main）、手动 | Ubuntu + Windows 主门禁：格式、分析、测试、构建 | 是 |
+| CI | `.github/workflows/ci.yml` | `pull_request`（main）、`push`（main）、手动 | Ubuntu + Windows 主门禁：格式、分析、测试、构建与 Windows 安装包检查 | 是 |
+| Build Windows | `.github/workflows/build-windows.yml` | `workflow_call`（Edge）、手动 | Windows release + Inno Setup 安装包 + 便携 zip，上传 `windows-dist` 产物 | 否（被 Edge 调用） |
 | Edge | `.github/workflows/edge.yml` | `push`（main）、手动 | 构建并发布 `edge-<YYYYMMDD-HHMM>-<sha>` Pre-release | 否 |
 | Release | `.github/workflows/release.yml` | `push` tag `v*`、手动 | 将 edge 已验证产物提升为 stable Release（不重编，校验 SHA256） | 否（需 Environment 审批） |
 | Build Apple | `.github/workflows/build-apple.yml` | `workflow_run`（CI 完成后）、手动 | macOS 异步构建 iOS/macOS，非阻塞 | 否 |
@@ -64,6 +65,14 @@
 2. edge 至少稳定运行 3 天、无 P0/P1 缺陷后，用 Conventional Commits + `release-please` 生成版本号与 changelog，并给版本提交打 `v*` 标签。
 3. `release.yml` 按标签指向的 commit 找到对应 `edge-<YYYYMMDD-HHMM>-<short sha>`，下载同一批产物并校验 SHA256（不重新编译），经 `stable` Environment 审批后发布 stable GitHub Release。
 4. 回滚：保留上一版 stable 安装包与 `SHA256SUMS`，需要时重新上传上一版资产。
+
+## Windows 安装包与自动更新
+
+- `build-windows.yml` 在 `windows-latest` 上执行 `flutter build windows --release`，并用 Inno Setup 6 生成按用户安装的 `wangputong-setup-<version>-x64.exe`（无需管理员权限），同时产出 `wangputong-windows-x64-portable-<version>.zip` 与 `SHA256SUMS-windows.txt`。
+- 安装包与便携包作为 `windows-dist` 产物上传，由 `edge.yml` 的发布 job 一并写入 edge Pre-release；`release.yml` 继续按标签提升同一批产物到 stable Release。
+- 构建时通过 `--dart-define=GC_APP_VERSION`、`--dart-define=GC_BUILD_COMMIT` 与 `--dart-define=GC_BUILD_TIMESTAMP=<utc 秒>` 固化版本、提交和构建时间，用于判断 edge 更新；应用内“设置 → 应用更新”默认使用 stable 渠道，可在 edge/stable 间切换、检查 GitHub Release、下载并校验 SHA-256 后静默启动安装包。
+- Windows 桌面适配包括：窗口尺寸/位置记忆、关闭进托盘、托盘菜单显示/退出、`Ctrl+Alt+P` 全局显示/隐藏，以及 `F1`～`F5` 切换收银/商品/库存/报表/设置页。
+- 安装包当前未签名；签名 Secrets 落地前仅用于内部与种子店测试。
 
 ## 运行环境
 
