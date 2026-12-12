@@ -1,15 +1,15 @@
 # CI 与发布
 
-本文档描述旺铺通的 GitHub Actions CI 基线、发布骨架、分支保护与 GitHub Environment 设置，对应 [ADR-0002](./decisions/ADR-0002-release-strategy.md) 与 [ADR-0003](./decisions/ADR-0003-ci-first-testing.md)。
+本文档描述旺铺通的 GitHub Actions CI 基线、发布骨架、分支保护与 GitHub Environment 设置，对应 [ADR-0002](./decisions/ADR-0002-release-strategy.md) 与 [ADR-0003](./decisions/ADR-0003-ci-first-testing.md)。发布渠道、版本管理、签名 Secrets、分阶段放量与回滚细节见 [release.md](./release.md)。
 
 ## 工作流一览
 
 | 工作流 | 文件 | 触发条件 | 作用 | 是否必需检查 |
 | --- | --- | --- | --- | --- |
 | CI | `.github/workflows/ci.yml` | `pull_request`（main）、`push`（main）、手动 | Ubuntu + Windows 主门禁：格式、分析、测试、构建与 Windows 安装包检查 | 是 |
-| Build Windows | `.github/workflows/build-windows.yml` | `workflow_call`（Edge）、手动 | Windows release + Inno Setup 安装包 + 便携 zip，上传 `windows-dist` 产物 | 否（被 Edge 调用） |
-| Edge | `.github/workflows/edge.yml` | `push`（main）、手动 | 构建并发布 `edge-<YYYYMMDD-HHMM>-<sha>` Pre-release | 否 |
-| Release | `.github/workflows/release.yml` | `push` tag `v*`、手动 | 将 edge 已验证产物提升为 stable Release（不重编，校验 SHA256） | 否（需 Environment 审批） |
+| Release Please | `.github/workflows/release-please.yml` | `push`（main）、手动 | 维护版本 PR（`pubspec.yaml` 版本 + `CHANGELOG.md`），合并后创建 `v*` 标签 | 否 |
+| Edge | `.github/workflows/edge.yml` | `workflow_run`（CI 在 main 成功后）、手动 | 构建并发布 `edge-<YYYYMMDD-HHMM>-<sha>` Pre-release | 否 |
+| Release | `.github/workflows/release.yml` | `push` tag `v*`、手动 | 将 edge 已验证产物提升为 beta/stable Release（不重编，校验 SHA256） | 否（stable 需 Environment 审批） |
 | Build Apple | `.github/workflows/build-apple.yml` | `workflow_run`（CI 完成后）、手动 | macOS 异步构建 iOS/macOS，非阻塞 | 否 |
 | Build HarmonyOS | `.github/workflows/build-harmony.yml` | `workflow_run`（CI 完成后）、手动 | Ubuntu 异步构建 HarmonyOS NEXT HAP，非阻塞 | 否 |
 | Attach Platform Artifacts | `.github/workflows/attach-platform-artifacts.yml` | `workflow_run`（Build Apple / Build HarmonyOS 完成后） | 将未签名 Apple/鸿蒙产物附加到对应 `edge-<YYYYMMDD-HHMM>-<sha>` Release | 否 |
@@ -27,7 +27,7 @@
 ## 触发与并发
 
 - `ci.yml` 在 PR 与 main push 时运行；同一 PR/分支的旧运行会被 `concurrency` 自动取消，避免重复占用 runner。
-- `edge.yml` 仅在 main push 或手动触发时运行；同一分支的新构建会取消旧构建。
+- `edge.yml` 由 `CI` 在 main 成功后的 `workflow_run` 事件触发，也可手动触发；同一分支的新构建会取消旧构建。
 - `release.yml` 仅由 `v*` 标签（或手动指定标签）触发，发布过程不取消（`cancel-in-progress: false`），避免中断正在进行的 stable 发布。
 - `build-apple.yml` 通过 `workflow_run` 监听 `CI` 工作流完成事件，只在其成功后、且分支为 main 时启动；它是独立的异步 workflow，不会出现在 PR 的必需检查中，也不会阻塞 ci。其 concurrency 按 commit SHA 隔离，不取消历史版本的构建。
 - `build-harmony.yml` 同样通过 `workflow_run` 在 `CI` 成功后启动，使用 Ubuntu runner 安装华为命令行工具与 CPF-Flutter 构建 `ohos-arm64` HAP；非必需检查、不阻塞主流程，产物以 `harmonyos-hap` artifact 保存。
@@ -107,7 +107,7 @@ env-bootstrap 完成后无需修改工作流，真实构建会自动接管。
 
 ## 验证
 
-- `gh workflow list` 应列出 CI、Edge、Release、Build Apple、Build HarmonyOS、Attach Platform Artifacts、Sim Nightly 七个工作流且状态为 `active`。
+- `gh workflow list` 应列出 CI、Release Please、Edge、Release、Build Apple、Build HarmonyOS、Attach Platform Artifacts、Sim Nightly 八个工作流且状态为 `active`。
 - 新建 PR 后，`ci.yml` 的 `CI / Ubuntu` 与 `CI / Windows` 应出现在 PR 检查列表并运行。
 - 手动验证：`gh workflow run ci.yml`，再用 `gh run watch` 观察结果。
 - 修改工作流后，建议在本地用 `actionlint` 做语法与表达式检查（可选，不强制）。
