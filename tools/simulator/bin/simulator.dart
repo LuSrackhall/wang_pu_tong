@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:ledger_core/ledger_core.dart';
+import 'package:simulator/simulator.dart';
 
-void main(List<String> arguments) {
-  stdout.writeln('旺铺通确定性模拟器 $ledgerCoreVersion（骨架）');
+Future<void> main(List<String> arguments) async {
+  exitCode = await runSimulatorCli(arguments);
 }
