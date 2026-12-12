@@ -52,6 +52,10 @@
 3. `release.yml` 按标签指向的 commit 找到对应 `edge-<short sha>`，下载同一批产物并校验 SHA256（不重新编译），经 `stable` Environment 审批后发布 stable GitHub Release。
 4. 回滚：保留上一版 stable 安装包与 `SHA256SUMS`，需要时重新上传上一版资产。
 
+## 运行环境
+
+- Android 构建 job 显式安装 Temurin JDK 17（`actions/setup-java@v4`）。`ubuntu-latest` 已迁移至 Ubuntu 26.04（默认 JDK 25），AGP 8.x 在 JDK 25 下会导致 Gradle 启动失败并只输出裸版本号。
+
 ## 缓存与加速
 
 - `subosito/flutter-action@v2` 开启 `cache: true` 与 `pub-cache: true`，缓存 Flutter SDK 与 pub 依赖（缓存 key 基于版本与 `pubspec.lock`）。
