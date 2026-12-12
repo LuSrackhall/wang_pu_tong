@@ -153,6 +153,51 @@ void main() {
     expect(projectionStore.stockMovements('p1'), hasLength(2));
   });
 
+  test('restore 与 refresh 按版本向量补齐晚到的低 HLC 跨设备事件', () {
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'product.created',
+      payload: _productPayload('p1'),
+      now: DateTime.utc(2026, 4, 1, 10),
+    );
+
+    final projectionStore = SqliteProjectionStore(eventStore);
+    final initial = projectionStore.rebuild(
+      initialStock: <String, num>{'p1': 10},
+    );
+    expect(initial.appliedEventCount, 1);
+    final oldHash = eventStore
+        .latestSnapshot(SqliteProjectionStore.projectionName)!
+        .contentHash;
+
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-b',
+      type: 'stock.moved',
+      payload: _stockPayload('m-late', 'p1', 'in', 5),
+      now: DateTime.utc(2026, 4, 1, 9),
+    );
+
+    final refreshed = projectionStore.refresh();
+    expect(refreshed.appliedEventCount, 2);
+    expect(projectionStore.stockFor('p1'), 15);
+    final refreshedHash = eventStore
+        .latestSnapshot(SqliteProjectionStore.projectionName)!
+        .contentHash;
+    expect(refreshedHash, refreshed.snapshot().contentHash);
+    expect(refreshedHash, isNot(oldHash));
+
+    final restoredStore = SqliteProjectionStore(eventStore);
+    final restored = restoredStore.restore();
+    expect(restored.appliedEventCount, 2);
+    expect(restoredStore.stockFor('p1'), 15);
+
+    final rebuilt = SqliteProjectionStore(eventStore).rebuild();
+    expect(rebuilt.appliedEventCount, 2);
+    expect(rebuilt.inventory.stockFor('p1'), 15);
+  });
+
   test('rebuild 可重复执行且结果确定', () {
     _append(eventStore, 'product.created', _productPayload('p1'), 1);
     _append(eventStore, 'stock.moved', _stockPayload('m1', 'p1', 'in', 5), 2);

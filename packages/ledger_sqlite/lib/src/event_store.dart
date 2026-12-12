@@ -423,7 +423,7 @@ ON CONFLICT (batch_id) DO NOTHING
     return rows.map(_importBatchFromRow).toList(growable: false);
   }
 
-  /// 保存一条投影快照；同一 `snapshot_id` 重复保存会被幂等忽略。
+  /// 保存一条投影快照；同一 `snapshot_id` 重复保存会用最新内容替换旧快照。
   bool saveSnapshot({
     required String snapshotId,
     required String projection,
@@ -440,7 +440,16 @@ INSERT INTO snapshots (
   snapshot_id, projection, hlc_physical, hlc_logical, hlc_device_id,
   vector_json, schema_version, content_hash, state_json, created_at_ms
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (snapshot_id) DO NOTHING
+ON CONFLICT (snapshot_id) DO UPDATE SET
+  projection = excluded.projection,
+  hlc_physical = excluded.hlc_physical,
+  hlc_logical = excluded.hlc_logical,
+  hlc_device_id = excluded.hlc_device_id,
+  vector_json = excluded.vector_json,
+  schema_version = excluded.schema_version,
+  content_hash = excluded.content_hash,
+  state_json = excluded.state_json,
+  created_at_ms = excluded.created_at_ms
 ''',
       <Object?>[
         snapshotId,

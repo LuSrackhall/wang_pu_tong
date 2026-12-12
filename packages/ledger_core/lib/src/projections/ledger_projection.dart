@@ -63,10 +63,10 @@ final class LedgerProjection {
   bool hasApplied(String eventId) => _appliedEventIds.contains(eventId);
 
   /// 应用单个事件。重复 event_id 会被幂等忽略；对于从快照恢复的投影，
-  /// HLC 不高于快照水位的事件也视为已应用。
+  /// 已被版本向量 `(device_id, seq)` 覆盖的事件也视为已应用。
   void apply(DomainEvent event) {
-    final watermark = _watermark;
-    if (watermark != null && event.hlc.compareTo(watermark) <= 0) {
+    final currentSeq = _vector[event.deviceId] ?? 0;
+    if (event.seq <= currentSeq) {
       return;
     }
     if (!_appliedEventIds.add(event.eventId)) {
@@ -80,10 +80,7 @@ final class LedgerProjection {
     if (currentWatermark == null || event.hlc.compareTo(currentWatermark) > 0) {
       _watermark = event.hlc;
     }
-    final currentSeq = _vector[event.deviceId] ?? 0;
-    if (event.seq > currentSeq) {
-      _vector[event.deviceId] = event.seq;
-    }
+    _vector[event.deviceId] = event.seq;
     _appliedEventCount++;
   }
 
@@ -143,14 +140,11 @@ final class LedgerProjection {
     return projection;
   }
 
-  /// 回放快照水位之后的事件，把投影补齐到最新状态。
+  /// 回放快照未覆盖的事件，把投影补齐到最新状态。
+  ///
+  /// 按版本向量与 event_id 幂等去重，低 HLC 的晚到事件也会被应用。
   void catchUp(Iterable<DomainEvent> events) {
-    final watermark = _watermark;
-    applyAll(
-      events.where(
-        (event) => watermark == null || event.hlc.compareTo(watermark) > 0,
-      ),
-    );
+    applyAll(events);
   }
 
   /// 指定班次的班结视图；班次不存在返回 null。

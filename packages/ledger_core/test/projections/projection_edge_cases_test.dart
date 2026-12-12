@@ -761,7 +761,7 @@ void main() {
       expect(snapshot.appliedEventCount, 2);
     });
 
-    test('LedgerProjection 水位跳过、重复 ID 与未知班次', () {
+    test('LedgerProjection 版本向量跳过、重复 ID 与未知班次', () {
       final projection = LedgerProjection();
       expect(projection.watermark, isNull);
       expect(projection.versionVector, isEmpty);
@@ -776,7 +776,9 @@ void main() {
       );
       projection.apply(first);
       expect(projection.hasApplied(first.eventId), isTrue);
+      expect(projection.appliedEventCount, 1);
 
+      // 低 HLC 但 seq 未被版本向量覆盖的晚到事件应被应用，不再按水位丢弃。
       final belowWatermark = _event(
         type: 'stock.moved',
         payload: _stockPayload('m1', 'p1', 'in', 1),
@@ -784,10 +786,22 @@ void main() {
         at: _base,
       );
       projection.apply(belowWatermark);
-      expect(projection.appliedEventCount, 1);
+      expect(projection.hasApplied(belowWatermark.eventId), isTrue);
+      expect(projection.appliedEventCount, 2);
+
+      // seq 已被版本向量覆盖但 eventId 不同的事件应被跳过。
+      final coveredSeq = _event(
+        type: 'stock.moved',
+        payload: _stockPayload('m-covered', 'p1', 'in', 9),
+        seq: 2,
+        at: _base.add(const Duration(minutes: 15)),
+      );
+      projection.apply(coveredSeq);
+      expect(projection.hasApplied(coveredSeq.eventId), isFalse);
+      expect(projection.appliedEventCount, 2);
 
       projection.apply(first.copyWithReceivedAt(_base));
-      expect(projection.appliedEventCount, 1);
+      expect(projection.appliedEventCount, 2);
 
       final duplicateId = _event(
         type: 'stock.moved',
@@ -815,7 +829,7 @@ void main() {
           receivedAt: _base.add(const Duration(minutes: 30)),
         ),
       );
-      expect(projection.appliedEventCount, 2);
+      expect(projection.appliedEventCount, 3);
     });
   });
 }

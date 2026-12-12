@@ -8,8 +8,8 @@ import 'event_store.dart';
 /// SQLite 投影物化存储。
 ///
 /// 投影表全部是可丢弃、可重建的派生数据：事件账本永远是权威数据源。
-/// [rebuild] 从零重放全部事件；[restore] 优先从投影快照恢复并只回放快照
-/// 水位之后的事件；[refresh] 在已构建的投影上增量回放新事件。
+/// [rebuild] 从零重放全部事件；[restore] 优先从投影快照恢复并按版本向量
+/// 回放快照未覆盖的事件；[refresh] 在已构建的投影上增量回放新事件。
 class SqliteProjectionStore {
   SqliteProjectionStore(this.eventStore) {
     _ensureSchema();
@@ -87,7 +87,7 @@ class SqliteProjectionStore {
       return rebuild();
     }
     final projection = LedgerProjection.fromSnapshot(snapshot);
-    final tail = _readAllEvents(after: record.watermark);
+    final tail = _readAllEventsAfterVector(record.vector);
     if (tail.isNotEmpty) {
       projection.catchUp(tail);
     }
@@ -105,7 +105,7 @@ class SqliteProjectionStore {
     if (current == null) {
       return restore();
     }
-    final tail = _readAllEvents(after: current.watermark);
+    final tail = _readAllEventsAfterVector(current.versionVector);
     if (tail.isNotEmpty) {
       current.catchUp(tail);
       _materialize();
@@ -125,6 +125,29 @@ class SqliteProjectionStore {
         break;
       }
       cursor = page.last.hlc;
+    }
+    return events;
+  }
+
+  /// 按版本向量分页读取快照未覆盖的事件。
+  ///
+  /// 每页把各设备的最大 seq 合并进游标，直到某页不足 pageSize 为止。
+  List<LedgerEvent> _readAllEventsAfterVector(VersionVector vector) {
+    final events = <LedgerEvent>[];
+    final cursor = <String, int>{...vector};
+    const pageSize = 1000;
+    while (true) {
+      final page = eventStore.eventsAfter(cursor, limit: pageSize);
+      events.addAll(page);
+      if (page.length < pageSize) {
+        break;
+      }
+      for (final event in page) {
+        final currentSeq = cursor[event.deviceId] ?? 0;
+        if (event.seq > currentSeq) {
+          cursor[event.deviceId] = event.seq;
+        }
+      }
     }
     return events;
   }

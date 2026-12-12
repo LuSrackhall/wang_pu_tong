@@ -8,7 +8,7 @@ import 'projection_support.dart';
 /// 账本投影的完整快照。
 ///
 /// 快照只用于加速恢复；事件账本始终是权威数据源。快照携带已应用的最大
-/// HLC 水位与版本向量，恢复时只需回放水位之后的事件。
+/// HLC 水位与版本向量，恢复时按版本向量补齐快照未覆盖的事件。
 final class LedgerProjectionSnapshot {
   LedgerProjectionSnapshot({
     required this.schemaVersion,

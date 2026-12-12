@@ -357,6 +357,43 @@ void main() {
     expect(store.latestSnapshot('missing'), isNull);
   });
 
+  test('saveSnapshot 用同一 snapshot_id 重复保存时替换旧内容', () {
+    final watermark = Hlc(physical: 1000, logical: 0, deviceId: 'device-a');
+
+    expect(
+      store.saveSnapshot(
+        snapshotId: 'snapshot-1',
+        projection: 'inventory',
+        watermark: watermark,
+        vector: <String, int>{'device-a': 1},
+        schemaVersion: 1,
+        contentHash: 'sha256:first',
+        state: <String, Object?>{'stock': 1},
+        createdAt: DateTime.utc(2026, 1, 1),
+      ),
+      isTrue,
+    );
+    expect(
+      store.saveSnapshot(
+        snapshotId: 'snapshot-1',
+        projection: 'inventory',
+        watermark: watermark,
+        vector: <String, int>{'device-a': 2},
+        schemaVersion: 1,
+        contentHash: 'sha256:second',
+        state: <String, Object?>{'stock': 2},
+        createdAt: DateTime.utc(2026, 1, 2),
+      ),
+      isTrue,
+    );
+
+    final latest = store.latestSnapshot('inventory');
+    expect(latest, isNotNull);
+    expect(latest!.contentHash, 'sha256:second');
+    expect(latest.state['stock'], 2);
+    expect(latest.vector, <String, int>{'device-a': 2});
+  });
+
   test('migrations are repeatable and preserve existing data', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.dispose);
