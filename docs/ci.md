@@ -11,6 +11,7 @@
 | Release | `.github/workflows/release.yml` | `push` tag `v*`、手动 | 将 edge 已验证产物提升为 stable Release（不重编，校验 SHA256） | 否（需 Environment 审批） |
 | Build Apple | `.github/workflows/build-apple.yml` | `workflow_run`（CI 完成后）、手动 | macOS 异步构建 iOS/macOS，非阻塞 | 否 |
 | Build HarmonyOS | `.github/workflows/build-harmony.yml` | `workflow_run`（CI 完成后）、手动 | Ubuntu 异步构建 HarmonyOS NEXT HAP，非阻塞 | 否 |
+| Attach Platform Artifacts | `.github/workflows/attach-platform-artifacts.yml` | `workflow_run`（Build Apple / Build HarmonyOS 完成后） | 将未签名 Apple/鸿蒙产物附加到对应 `edge-<sha>` Release | 否 |
 | Sim Nightly | `.github/workflows/sim-nightly.yml` | 每日 02:00（CST）定时、手动 | 长时间随机模拟并保留失败种子 | 否 |
 
 ## 平台构建分层
@@ -18,6 +19,7 @@
 - **主门禁（同步、阻塞合并）**：Android 与 Windows。`CI / Ubuntu`、`CI / Windows` 是 required checks，任何 PR 必须通过。
 - **异步平台（非阻塞）**：macOS/iOS 与 HarmonyOS NEXT 由独立 workflow 在 `ci.yml` 成功后异步启动；失败不阻塞主分支合并，但必须记录并排期修复（异步不等于不管）。
 - **按 commit SHA 追踪**：`build-apple.yml` 与 `build-harmony.yml` 的 concurrency 组按 `head_sha` 隔离且不取消旧运行，每次构建天然对应一个版本，多版本并行时可按顺序处理问题。
+- **产物归档**：异步构建成功后，`attach-platform-artifacts.yml` 会把 `apple-builds-unsigned-<sha>.zip`、`harmonyos-hap-unsigned-<sha>.zip` 附加到同一 `edge-<sha>` Release；这些是未签名的开发/QA 产物，不能直接安装。
 
 详见 [ADR-0005](./decisions/ADR-0005-platform-build-tiers.md)。
 
@@ -28,6 +30,7 @@
 - `release.yml` 仅由 `v*` 标签（或手动指定标签）触发，发布过程不取消（`cancel-in-progress: false`），避免中断正在进行的 stable 发布。
 - `build-apple.yml` 通过 `workflow_run` 监听 `CI` 工作流完成事件，只在其成功后、且分支为 main 时启动；它是独立的异步 workflow，不会出现在 PR 的必需检查中，也不会阻塞 ci。其 concurrency 按 commit SHA 隔离，不取消历史版本的构建。
 - `build-harmony.yml` 同样通过 `workflow_run` 在 `CI` 成功后启动，使用 Ubuntu runner 安装华为命令行工具与 CPF-Flutter 构建 `ohos-arm64` HAP；非必需检查、不阻塞主流程，产物以 `harmonyos-hap` artifact 保存。
+- `attach-platform-artifacts.yml` 监听 `Build Apple` 与 `Build HarmonyOS` 的完成事件，成功后把对应的未签名产物打包并附加到同一 commit 的 `edge-<sha>` Release。
 - `sim-nightly.yml` 使用 GitHub Actions 定时调度（UTC 18:00，即次日 02:00 CST），也可手动触发。
 
 ## 分支保护（main）
@@ -95,7 +98,7 @@ env-bootstrap 完成后无需修改工作流，真实构建会自动接管。
 
 ## 验证
 
-- `gh workflow list` 应列出 CI、Edge、Release、Build Apple、Build HarmonyOS、Sim Nightly 六个工作流且状态为 `active`。
+- `gh workflow list` 应列出 CI、Edge、Release、Build Apple、Build HarmonyOS、Attach Platform Artifacts、Sim Nightly 七个工作流且状态为 `active`。
 - 新建 PR 后，`ci.yml` 的 `CI / Ubuntu` 与 `CI / Windows` 应出现在 PR 检查列表并运行。
 - 手动验证：`gh workflow run ci.yml`，再用 `gh run watch` 观察结果。
 - 修改工作流后，建议在本地用 `actionlint` 做语法与表达式检查（可选，不强制）。
