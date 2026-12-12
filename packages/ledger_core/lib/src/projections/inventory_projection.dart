@@ -76,10 +76,9 @@ final class StockMovementRecord {
 /// 不存在可变的库存字段：当前库存始终等于
 /// `初始库存 + Σ(入库 − 出库 + 盘点差额)`，可从库存流水完整重建。
 ///
-/// 盘点（`adjust`）的差额 `qty − 当时库存` 只在全量 HLC 重放路径可确定；
-/// 库存流水记录一经生成即携带稳定 `delta`，因此增量路径不得直接对
-/// `adjust` 事件做 `catchUp`，检测到盘点事件时必须触发全量重建，
-/// 否则同一事件集按不同到达顺序会得到不同库存。
+/// 事件持久化的 `delta` 是权威值：创建 `stock.moved` 时即固化对库存的
+/// 确定性影响，投影按 payload 的 `delta` 求和，不再依赖应用顺序。旧事件
+/// 没有 `delta` 时保留原有 `qty − 当时库存` 回退语义。
 final class InventoryProjection {
   InventoryProjection({Map<String, num> initialStock = const <String, num>{}})
     : _initialStock = Map<String, num>.from(initialStock) {
@@ -121,16 +120,21 @@ final class InventoryProjection {
     final direction = projectionString(payload, 'direction');
     final qty = projectionNumber(payload, 'qty');
     final current = stockFor(productId);
+    final payloadDelta = payload['delta'];
     final num delta;
-    switch (direction) {
-      case 'in':
-        delta = qty;
-      case 'out':
-        delta = -qty;
-      case 'adjust':
-        delta = qty - current;
-      default:
-        throw FormatException('unsupported stock direction "$direction"');
+    if (payloadDelta is num) {
+      delta = payloadDelta;
+    } else {
+      switch (direction) {
+        case 'in':
+          delta = qty;
+        case 'out':
+          delta = -qty;
+        case 'adjust':
+          delta = qty - current;
+        default:
+          throw FormatException('unsupported stock direction "$direction"');
+      }
     }
     final record = StockMovementRecord(
       movementId: projectionString(payload, 'movement_id'),

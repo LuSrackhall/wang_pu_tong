@@ -1,6 +1,7 @@
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
 import '../../checkout/domain/checkout_permissions.dart';
+import '../../store_identity/data/store_identity_service.dart';
 
 /// 库存操作权限错误。
 final class StockPermissionException implements Exception {
@@ -65,13 +66,12 @@ class StockRepository {
        _clock = clock ?? DateTime.now,
        _permissions = CheckoutPermissions(eventStore);
 
-  /// 从事件存储打开仓储，补齐本机的 store_id / device_id。
+  /// 从事件存储打开仓储，店铺身份由 [StoreIdentityService] 统一初始化。
   factory StockRepository.open(
     SqliteEventStore eventStore, {
     DateTime Function()? clock,
   }) {
-    final String storeId = eventStore.meta('store_id') ?? 'local-store';
-    eventStore.setMeta('store_id', storeId);
+    final StoreIdentity identity = ensureStoreIdentity(eventStore);
     String? deviceId = eventStore.meta('device_id');
     if (deviceId == null || deviceId.isEmpty) {
       deviceId = newEventId();
@@ -80,7 +80,7 @@ class StockRepository {
     return StockRepository(
       eventStore: eventStore,
       projectionStore: SqliteProjectionStore(eventStore),
-      storeId: storeId,
+      storeId: identity.storeId,
       deviceId: deviceId,
       clock: clock,
     );
@@ -92,6 +92,9 @@ class StockRepository {
   final String _storeId;
   final String _deviceId;
   final DateTime Function() _clock;
+
+  /// 当前店铺 ID。
+  String get storeId => _storeId;
 
   /// 全部商品的库存视图，按商品名称与 SKU 排序。
   List<StockItem> listStockItems() {
@@ -164,6 +167,12 @@ class StockRepository {
     }
     final String movementId = newEventId();
     final String trimmedReason = reason?.trim() ?? '';
+    final num currentStock = _ledger().inventory.stockFor(productId);
+    final num delta = switch (direction) {
+      StockDirection.inbound => qty,
+      StockDirection.outbound => -qty,
+      StockDirection.stocktake => qty - currentStock,
+    };
     _eventStore.appendNew(
       storeId: _storeId,
       deviceId: _deviceId,
@@ -173,6 +182,7 @@ class StockRepository {
         'product_id': productId,
         'direction': direction.wireName,
         'qty': qty,
+        'delta': delta,
         'reason': trimmedReason.isEmpty ? direction.label : trimmedReason,
         'reference': reference.trim(),
         'operator_id': normalizedOperator,

@@ -33,6 +33,15 @@ class SqliteProjectionStore {
   LedgerProjection? _projection;
   Map<String, num> _initialStock = <String, num>{};
 
+  /// 当前投影所基于的快照基线向量；非快照路径为空。
+  Map<String, int> _baseVector = <String, int>{};
+
+  /// 投影是否由同步快照构建（事件账本可能不覆盖快照之前的全部历史）。
+  bool get isSnapshotBacked => _baseVector.isNotEmpty;
+
+  /// 当前投影的快照基线向量。
+  Map<String, int> get baseVector => Map<String, int>.unmodifiable(_baseVector);
+
   /// 当前已构建的投影；未构建时抛出 [StateError]。
   LedgerProjection get projection {
     final current = _projection;
@@ -60,6 +69,7 @@ class SqliteProjectionStore {
     final projection = LedgerProjection(initialStock: _initialStock);
     projection.applyAll(_readAllEvents());
     _projection = projection;
+    _baseVector = <String, int>{};
     _materialize();
     _saveSnapshot(projection);
     return projection;
@@ -92,11 +102,13 @@ class SqliteProjectionStore {
       // 快照校验失败时退回全量事件回放，事件账本永远是权威。
       return rebuild();
     }
-    final tail = _readAllEventsAfterVector(record.vector);
-    if (_containsInventoryAdjust(tail)) {
-      // 盘点差额依赖全量 HLC 重放顺序，增量路径不可交换，必须重建。
+    if (_eventLedgerCoversVector(record.vector)) {
+      // 事件账本已连续覆盖快照基线（快照可能由不完整账本生成、之后才补拉
+      // 完整）：事件账本权威，全量重建可纳入快照基线以下的补拉事件。
       return rebuild();
     }
+    final tail = _readAllEventsAfterVector(_restoreCursor(record.vector));
+    _baseVector = Map<String, int>.from(record.vector);
     final projection = LedgerProjection.fromSnapshot(snapshot);
     if (tail.isNotEmpty) {
       projection.catchUp(tail);
@@ -109,16 +121,38 @@ class SqliteProjectionStore {
     return projection;
   }
 
+  /// 安装对端同步快照作为投影基线。
+  ///
+  /// 仅用于同步协议的新设备恢复路径：快照只加速恢复，后续事件仍按版本
+  /// 向量从事件账本回放。
+  void restoreFromSnapshot(LedgerProjectionSnapshot snapshot) {
+    final projection = LedgerProjection.fromSnapshot(snapshot);
+    _projection = projection;
+    _baseVector = Map<String, int>.from(snapshot.vector);
+    _adoptSnapshotInitialStock(snapshot);
+    _materialize();
+    _saveSnapshot(projection);
+  }
+
   /// 在已构建的投影上增量回放账本中的新事件。
   LedgerProjection refresh() {
     final current = _projection;
     if (current == null) {
       return restore();
     }
-    final tail = _readAllEventsAfterVector(current.versionVector);
+    // 投影自身存在缺口时不信任按设备最大 seq 的增量游标：全量读取事件，
+    // 依赖 event_id 幂等去重补入低 seq 事件；补齐后自动恢复增量路径。
+    final cursor = current.hasGaps
+        ? const <String, int>{}
+        : _refreshCursor(current);
+    final tail = _readAllEventsAfterVector(cursor);
     if (_containsInventoryAdjust(tail)) {
-      // 盘点差额依赖全量 HLC 重放顺序，增量路径不可交换，必须重建。
-      return rebuild();
+      if (_baseVector.isEmpty || _eventLedgerCoversBase()) {
+        // 没有快照基线，或事件账本完整覆盖基线时，全量重建最可靠。
+        return rebuild();
+      }
+      // 快照设备的本地账本只有尾部事件：用 payload delta 增量回放，
+      // 不得按不完整账本全量重建，否则会丢失快照基线库存。
     }
     if (tail.isNotEmpty) {
       current.catchUp(tail);
@@ -126,6 +160,69 @@ class SqliteProjectionStore {
       _saveSnapshot(current);
     }
     return current;
+  }
+
+  /// 刷新读取游标：快照设备从事件账本全量读取（投影按基线与 event_id
+  /// 去重），普通设备按已应用版本向量读起。
+  VersionVector _refreshCursor(LedgerProjection projection) {
+    if (_baseVector.isEmpty) {
+      return projection.versionVector;
+    }
+    return const <String, int>{};
+  }
+
+  /// 快照恢复读取游标：事件账本未连续覆盖的设备降到本端连续水位（或 0），
+  /// 使 tail 读取不会跳过补拉的低 seq 事件。
+  VersionVector _restoreCursor(VersionVector snapshotVector) {
+    final contiguous = eventStore.contiguousVector();
+    final cursor = <String, int>{};
+    for (final entry in snapshotVector.entries) {
+      final contiguousSeq = contiguous[entry.key] ?? 0;
+      cursor[entry.key] = contiguousSeq < entry.value
+          ? contiguousSeq
+          : entry.value;
+    }
+    return cursor;
+  }
+
+  /// 事件账本是否连续覆盖指定版本向量。
+  bool _eventLedgerCoversVector(VersionVector vector) {
+    final contiguous = eventStore.contiguousVector();
+    for (final entry in vector.entries) {
+      if ((contiguous[entry.key] ?? 0) < entry.value) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// 事件账本是否连续覆盖当前快照基线向量。
+  bool _eventLedgerCoversBase() {
+    if (_baseVector.isEmpty) {
+      return true;
+    }
+    return _eventLedgerCoversVector(_baseVector);
+  }
+
+  void _adoptSnapshotInitialStock(LedgerProjectionSnapshot snapshot) {
+    final inventory = snapshot.state['inventory'];
+    if (inventory is! Map) {
+      return;
+    }
+    final rawStock = inventory['initial_stock'];
+    if (rawStock is! Map) {
+      return;
+    }
+    _initialStock = <String, num>{
+      for (final entry in rawStock.entries)
+        if (entry.value is num) entry.key.toString(): entry.value as num,
+    };
+    _writeMeta(
+      _initialStockKey,
+      jsonEncode(<String, Object?>{
+        for (final entry in _initialStock.entries) entry.key: entry.value,
+      }),
+    );
   }
 
   bool _containsInventoryAdjust(List<LedgerEvent> events) {

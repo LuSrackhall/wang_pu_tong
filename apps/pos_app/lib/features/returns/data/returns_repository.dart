@@ -4,6 +4,7 @@ import 'package:ledger_sqlite/ledger_sqlite.dart';
 
 import '../../checkout/domain/checkout_models.dart' show roundMoney;
 import '../../checkout/domain/checkout_permissions.dart';
+import '../../store_identity/data/store_identity_service.dart';
 import '../domain/return_models.dart';
 
 /// 退货与冲正仓储。
@@ -25,13 +26,12 @@ class ReturnsRepository {
        _deviceId = deviceId,
        _clock = clock ?? DateTime.now;
 
-  /// 从事件存储打开退货仓储，补齐本机的 store_id / device_id。
+  /// 从事件存储打开退货仓储，店铺身份由 [StoreIdentityService] 统一初始化。
   factory ReturnsRepository.open(
     SqliteEventStore eventStore, {
     DateTime Function()? clock,
   }) {
-    final String storeId = eventStore.meta('store_id') ?? 'local-store';
-    eventStore.setMeta('store_id', storeId);
+    final StoreIdentity identity = ensureStoreIdentity(eventStore);
     String? deviceId = eventStore.meta('device_id');
     if (deviceId == null || deviceId.isEmpty) {
       deviceId = newEventId();
@@ -41,7 +41,7 @@ class ReturnsRepository {
       eventStore: eventStore,
       projectionStore: SqliteProjectionStore(eventStore),
       permissions: CheckoutPermissions(eventStore),
-      storeId: storeId,
+      storeId: identity.storeId,
       deviceId: deviceId,
       clock: clock,
     );
@@ -53,6 +53,9 @@ class ReturnsRepository {
   final String _storeId;
   final String _deviceId;
   final DateTime Function() _clock;
+
+  /// 当前店铺 ID。
+  String get storeId => _storeId;
 
   /// 全部收银单及其退货/冲正状态，按收银时间倒序。
   List<SaleReturnView> listSales() {

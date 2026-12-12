@@ -108,7 +108,7 @@ void main() {
 
     await expectLater(
       SpikeSyncClient(store: clientStore).sync(host: '127.0.0.1', port: port),
-      throwsA(isA<SyncException>()),
+      throwsA(isA<SpikeSyncException>()),
     );
   });
 
@@ -118,7 +118,7 @@ void main() {
     addTearDown(raw.close);
 
     raw.send(
-      SyncHello(
+      SpikeSyncHello(
         storeId: 'other-store',
         deviceId: 'raw-client',
         vector: const <String, int>{},
@@ -202,7 +202,7 @@ void main() {
 
     await expectLater(
       SpikeSyncClient(store: clientStore).sync(host: '127.0.0.1', port: port),
-      throwsA(isA<SyncException>()),
+      throwsA(isA<SpikeSyncException>()),
     );
     expect(clientStore.count(), 0);
   });
@@ -223,7 +223,7 @@ void main() {
 
       await expectLater(
         SpikeSyncClient(store: clientStore).sync(host: '127.0.0.1', port: port),
-        throwsA(isA<SyncException>()),
+        throwsA(isA<SpikeSyncException>()),
       );
       expect(clientStore.count(), 0);
     },
@@ -414,7 +414,7 @@ class _RawSyncClient {
 /// Completes the hello handshake and consumes the empty events stream.
 Future<void> _handshake(_RawSyncClient raw) async {
   raw.send(
-    SyncHello(
+    SpikeSyncHello(
       storeId: 'store-1',
       deviceId: 'raw-client',
       vector: const <String, int>{},

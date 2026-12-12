@@ -91,6 +91,18 @@ jobs:
             echo "packages/ledger_core not present yet; skipped"
           fi
 
+      - name: Test multi-device sync simulation
+        if: steps.detect.outputs.workspace == 'true'
+        env:
+          GC_SYNC_SIM_SEEDS: "60"
+        run: |
+          if [ -f packages/ledger_core/test/sync/multi_device_sync_integration_test.dart ]; then
+            cd packages/ledger_core
+            dart test test/sync/multi_device_sync_integration_test.dart
+          else
+            echo "multi-device sync integration test not present yet; skipped"
+          fi
+
       - name: Test ledger_sqlite
         if: steps.detect.outputs.workspace == 'true'
         run: |

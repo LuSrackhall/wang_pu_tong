@@ -1,9 +1,11 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
 import 'application/backup_controller.dart';
+import 'data/backup_service.dart';
 
 /// 备份与恢复页：全量/时间范围导出、文件分享、备份导入与批次报告。
 class BackupPage extends ConsumerStatefulWidget {
@@ -35,6 +37,11 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     setState(() => _errorText = null);
     try {
       await ref.read(backupControllerProvider.notifier).importBackup();
+    } on BackupException catch (error) {
+      // 时间范围包等导入端硬性拒绝：直接显示具体原因。
+      if (mounted) {
+        setState(() => _errorText = error.message);
+      }
     } catch (error) {
       if (mounted) {
         setState(() => _errorText = '导入失败：$error');
@@ -139,6 +146,12 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text('导入备份', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  const Text(
+                    '按时间范围导出的文件仅用于审计与人工核对，'
+                    '导入端会直接拒绝，不能作为恢复包导入。',
+                    style: TextStyle(fontSize: 12),
+                  ),
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     key: const ValueKey<String>('backup-import'),
@@ -177,6 +190,16 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                   ],
                 ],
               ),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              key: const ValueKey<String>('backup-host-recovery-entry'),
+              leading: const Icon(Icons.settings_backup_restore_outlined),
+              title: const Text('店主机备份与换机恢复'),
+              subtitle: const Text('店主机全量备份、换机恢复与终端接管'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/backup/host-recovery'),
             ),
           ),
           if (_errorText != null)

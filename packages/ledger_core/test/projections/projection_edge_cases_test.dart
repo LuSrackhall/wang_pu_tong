@@ -789,7 +789,8 @@ void main() {
       expect(projection.hasApplied(belowWatermark.eventId), isTrue);
       expect(projection.appliedEventCount, 2);
 
-      // seq 已被版本向量覆盖但 eventId 不同的事件应被跳过。
+      // 不同eventId的补拉事件即使 seq 已被更高水位覆盖也应应用；
+      // 只有快照基线向量覆盖的 seq 才直接跳过。
       final coveredSeq = _event(
         type: 'stock.moved',
         payload: _stockPayload('m-covered', 'p1', 'in', 9),
@@ -797,11 +798,11 @@ void main() {
         at: _base.add(const Duration(minutes: 15)),
       );
       projection.apply(coveredSeq);
-      expect(projection.hasApplied(coveredSeq.eventId), isFalse);
-      expect(projection.appliedEventCount, 2);
+      expect(projection.hasApplied(coveredSeq.eventId), isTrue);
+      expect(projection.appliedEventCount, 3);
 
       projection.apply(first.copyWithReceivedAt(_base));
-      expect(projection.appliedEventCount, 2);
+      expect(projection.appliedEventCount, 3);
 
       final duplicateId = _event(
         type: 'stock.moved',
@@ -829,7 +830,7 @@ void main() {
           receivedAt: _base.add(const Duration(minutes: 30)),
         ),
       );
-      expect(projection.appliedEventCount, 3);
+      expect(projection.appliedEventCount, 4);
     });
   });
 }

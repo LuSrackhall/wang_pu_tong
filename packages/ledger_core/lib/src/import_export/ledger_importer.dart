@@ -286,6 +286,8 @@ final class LedgerImporter {
       duplicateEvents: duplicateEvents,
       conflictEvents: conflicts.length,
       rejectedEvents: rejections.length,
+      rangeFrom: manifest.rangeFrom,
+      rangeTo: manifest.rangeTo,
       contentHash: contentHash,
       batchRecorded: batchRecorded,
       conflicts: List<ImportConflict>.unmodifiable(conflicts),

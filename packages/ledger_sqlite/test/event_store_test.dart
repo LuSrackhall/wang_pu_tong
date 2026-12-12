@@ -496,4 +496,50 @@ INSERT INTO events (
       throwsFormatException,
     );
   });
+
+  test('接收远端高 HLC 后本地 appendNew 与重启后的时钟都不落后', () {
+    final base = DateTime.utc(2026, 5, 1, 9);
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+      now: base,
+    );
+    final remoteHlc = Hlc(
+      physical: base.add(const Duration(seconds: 10)).millisecondsSinceEpoch,
+      logical: 0,
+      deviceId: 'device-b',
+    );
+    final remote = LedgerEvent.create(
+      storeId: 'store-1',
+      deviceId: 'device-b',
+      seq: 1,
+      type: 'stock.moved',
+      payload: _movementPayload(1),
+      hlc: remoteHlc,
+      occurredAt: base.add(const Duration(seconds: 10)),
+    );
+    store.appendBatch(<LedgerEvent>[remote]);
+
+    final next = store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(2),
+      now: base.add(const Duration(milliseconds: 1)),
+    );
+    expect(next.hlc.compareTo(remoteHlc), greaterThan(0));
+    expect(next.hlc.physical, greaterThanOrEqualTo(remoteHlc.physical));
+
+    final reopened = SqliteEventStore(store.database);
+    final afterRestart = reopened.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(3),
+      now: base.add(const Duration(milliseconds: 2)),
+    );
+    expect(afterRestart.hlc.compareTo(next.hlc), greaterThan(0));
+  });
 }

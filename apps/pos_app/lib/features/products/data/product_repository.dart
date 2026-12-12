@@ -1,5 +1,7 @@
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
+import '../../store_identity/data/store_identity_service.dart';
+
 /// 商品资料业务校验错误。
 final class ProductValidationException implements Exception {
   ProductValidationException(this.message);
@@ -39,13 +41,12 @@ class ProductRepository {
        _deviceId = deviceId,
        _clock = clock ?? DateTime.now;
 
-  /// 从事件存储打开仓储，补齐本机的 store_id / device_id。
+  /// 从事件存储打开仓储，店铺身份由 [StoreIdentityService] 统一初始化。
   factory ProductRepository.open(
     SqliteEventStore eventStore, {
     DateTime Function()? clock,
   }) {
-    final String storeId = eventStore.meta('store_id') ?? 'local-store';
-    eventStore.setMeta('store_id', storeId);
+    final StoreIdentity identity = ensureStoreIdentity(eventStore);
     String? deviceId = eventStore.meta('device_id');
     if (deviceId == null || deviceId.isEmpty) {
       deviceId = newEventId();
@@ -54,7 +55,7 @@ class ProductRepository {
     return ProductRepository(
       eventStore: eventStore,
       projectionStore: SqliteProjectionStore(eventStore),
-      storeId: storeId,
+      storeId: identity.storeId,
       deviceId: deviceId,
       clock: clock,
     );
@@ -65,6 +66,9 @@ class ProductRepository {
   final String _storeId;
   final String _deviceId;
   final DateTime Function() _clock;
+
+  /// 当前店铺 ID。
+  String get storeId => _storeId;
 
   /// 全部商品，按名称与 SKU 排序。
   List<ProductRecord> listProducts() {

@@ -125,6 +125,10 @@ void main() {
 
     expect(report.importedEvents, 3);
     expect(report.complete, isTrue);
+    expect(report.isFullBackup, isTrue);
+    expect(report.isRangeExport, isFalse);
+    expect(report.rangeFrom, isNull);
+    expect(report.rangeTo, isNull);
     expect(targetStore.meta('store_id'), 'store-1');
     expect(targetStore.count(), 3);
 
@@ -184,6 +188,60 @@ void main() {
     expect(result.eventCount, 1);
     expect(result.from, isNotNull);
     expect(result.to, isNotNull);
+  });
+
+  test('按时间范围导出的包在导入端被硬性拒绝且账本不变', () async {
+    final fileService = _FakeBackupFileService();
+    final sourceStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(sourceStore.database.dispose);
+    sourceStore.setMeta('store_id', 'store-1');
+    sourceStore.setMeta('device_id', 'device-a');
+    sourceStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+      now: DateTime.utc(2026, 5, 1),
+    );
+    final sourceBackup = BackupService(
+      eventStore: sourceStore,
+      fileService: fileService,
+    );
+    final exported = await sourceBackup.export(
+      from: DateTime.utc(2026, 5, 1),
+      to: DateTime.utc(2026, 5, 31),
+    );
+
+    final targetStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(targetStore.database.dispose);
+    final targetBackup = BackupService(
+      eventStore: targetStore,
+      fileService: fileService,
+    );
+    fileService.nextImportPath = exported.filePath;
+
+    await expectLater(
+      targetBackup.importFromFile(),
+      throwsA(
+        predicate<BackupException>(
+          (BackupException error) =>
+              error.message == '按时间范围导出仅用于审计与人工核对，不得作为恢复包导入',
+        ),
+      ),
+    );
+    // 直接导入文本路径同样被拒绝。
+    await expectLater(
+      targetBackup.importContent(fileService.files[exported.filePath]!),
+      throwsA(
+        predicate<BackupException>(
+          (BackupException error) =>
+              error.message == '按时间范围导出仅用于审计与人工核对，不得作为恢复包导入',
+        ),
+      ),
+    );
+    expect(targetStore.count(), 0);
+    expect(targetStore.meta('store_id'), isNull);
+    expect(targetStore.importBatches(), isEmpty);
   });
 
   test('非空占位账本导入其他店铺备份被拒绝且账本不变', () async {

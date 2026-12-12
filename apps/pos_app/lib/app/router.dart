@@ -4,13 +4,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/backup/backup_page.dart';
+import '../features/backup/host_recovery_page.dart';
 import '../features/checkout/checkout_page.dart';
 import '../features/inventory/inventory_page.dart';
+import '../features/pairing/pairing_page.dart';
+import '../features/pairing/pairing_scan_page.dart';
 import '../features/products/products_page.dart';
 import '../features/reports/reports_page.dart';
 import '../features/settings/device_info_page.dart';
+import '../features/settings/hub_role_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/shifts/shift_page.dart';
+import '../features/sync/sync_status_page.dart';
 import 'shell/app_shell.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -97,6 +102,40 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
                     name: 'backup',
                     builder: (BuildContext context, GoRouterState state) =>
                         const BackupPage(),
+                    routes: <RouteBase>[
+                      GoRoute(
+                        path: 'host-recovery',
+                        name: 'hostRecovery',
+                        builder: (BuildContext context, GoRouterState state) =>
+                            const HostRecoveryPage(),
+                      ),
+                    ],
+                  ),
+                  GoRoute(
+                    path: 'pairing',
+                    name: 'pairing',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const PairingPage(),
+                    routes: <RouteBase>[
+                      GoRoute(
+                        path: 'scan',
+                        name: 'pairingScan',
+                        builder: (BuildContext context, GoRouterState state) =>
+                            const PairingScanPage(),
+                      ),
+                    ],
+                  ),
+                  GoRoute(
+                    path: 'sync',
+                    name: 'syncStatus',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const SyncStatusPage(),
+                  ),
+                  GoRoute(
+                    path: 'hub',
+                    name: 'hubRole',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const HubRolePage(),
                   ),
                 ],
               ),

@@ -87,6 +87,8 @@ final class ImportReport {
     required this.duplicateEvents,
     required this.conflictEvents,
     required this.rejectedEvents,
+    this.rangeFrom,
+    this.rangeTo,
     required this.contentHash,
     required this.batchRecorded,
     required this.conflicts,
@@ -106,6 +108,18 @@ final class ImportReport {
   final int duplicateEvents;
   final int conflictEvents;
   final int rejectedEvents;
+
+  /// 按时间范围导出时的起始时间；全量导出为 null。
+  final DateTime? rangeFrom;
+
+  /// 按时间范围导出时的结束时间；全量导出为 null。
+  final DateTime? rangeTo;
+
+  /// 是否为按时间范围导出的审计包。
+  bool get isRangeExport => rangeFrom != null || rangeTo != null;
+
+  /// 是否为全量导出包。
+  bool get isFullBackup => !isRangeExport;
 
   /// 导出包的内容哈希。
   final String contentHash;
@@ -130,6 +144,9 @@ final class ImportReport {
     'duplicate_events': duplicateEvents,
     'conflict_events': conflictEvents,
     'rejected_events': rejectedEvents,
+    'range_from': rangeFrom?.toUtc().toIso8601String(),
+    'range_to': rangeTo?.toUtc().toIso8601String(),
+    'is_full_backup': isFullBackup,
     'complete': complete,
     'content_hash': contentHash,
     'batch_recorded': batchRecorded,
