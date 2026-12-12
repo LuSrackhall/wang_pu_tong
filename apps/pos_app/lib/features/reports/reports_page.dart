@@ -1,53 +1,69 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'data/report_export_service.dart';
 import 'data/report_repository.dart';
+import 'data/report_repository_provider.dart';
 import 'domain/report_models.dart';
 
 /// 报表页：日结、班结、设备维度、支付方式汇总与差异清单，支持导出 CSV/JSON。
-class ReportsPage extends StatefulWidget {
+class ReportsPage extends ConsumerStatefulWidget {
   const ReportsPage({super.key, this.dataSource, this.exportService});
 
-  /// 报表数据源；为空时打开应用默认账本。
+  /// 报表数据源；为空时使用 [reportDataSourceProvider]（共享应用账本）。
   final ReportDataSource? dataSource;
 
   /// 导出服务；为空时写入应用文档目录。
   final ReportExportService? exportService;
 
   @override
-  State<ReportsPage> createState() => _ReportsPageState();
+  ConsumerState<ReportsPage> createState() => _ReportsPageState();
 }
 
-class _ReportsPageState extends State<ReportsPage> {
-  late final Future<_ReportsViewData> _reports;
-  ReportRepository? _ownedRepository;
+class _ReportsPageState extends ConsumerState<ReportsPage> {
+  Future<_ReportsViewData>? _reports;
+  ReportDataSource? _boundDataSource;
   ReportExportService? _defaultExportService;
   bool _exporting = false;
 
   @override
-  void initState() {
-    super.initState();
+  Widget build(BuildContext context) {
     final ReportDataSource? injected = widget.dataSource;
     if (injected != null) {
-      _reports = Future<_ReportsViewData>.value(
-        _ReportsViewData(bundle: injected.loadReports()),
-      );
-    } else {
-      _reports = _loadFromDefaultLedger();
+      if (!identical(_boundDataSource, injected)) {
+        _boundDataSource = injected;
+        _reports = Future<_ReportsViewData>.value(
+          _ReportsViewData(bundle: injected.loadReports()),
+        );
+      }
+      return _buildPage(_reports!);
     }
+    final AsyncValue<ReportDataSource> source = ref.watch(
+      reportDataSourceProvider,
+    );
+    return source.when(
+      loading: () =>
+          _scaffold(const Center(child: CircularProgressIndicator())),
+      error: (Object error, StackTrace stackTrace) =>
+          _scaffold(Center(child: Text('报表加载失败：$error'))),
+      data: (ReportDataSource dataSource) {
+        if (!identical(_boundDataSource, dataSource)) {
+          _boundDataSource = dataSource;
+          _reports = Future<_ReportsViewData>.value(
+            _ReportsViewData(bundle: dataSource.loadReports()),
+          );
+        }
+        return _buildPage(_reports!);
+      },
+    );
   }
 
-  Future<_ReportsViewData> _loadFromDefaultLedger() async {
-    final ReportRepository repository = await ReportRepository.openDefault();
-    _ownedRepository = repository;
-    return _ReportsViewData(bundle: repository.loadReports());
-  }
-
-  @override
-  void dispose() {
-    _ownedRepository?.close();
-    super.dispose();
+  Widget _scaffold(Widget body) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('报表')),
+      body: body,
+    );
   }
 
   ReportExportService get _exportService =>
@@ -90,12 +106,11 @@ class _ReportsPageState extends State<ReportsPage> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildPage(Future<_ReportsViewData> reports) {
     return Scaffold(
       appBar: AppBar(title: const Text('报表')),
       body: FutureBuilder<_ReportsViewData>(
-        future: _reports,
+        future: reports,
         builder:
             (BuildContext context, AsyncSnapshot<_ReportsViewData> snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {

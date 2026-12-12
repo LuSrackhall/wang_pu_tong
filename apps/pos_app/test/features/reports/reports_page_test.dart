@@ -1,8 +1,10 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_app/features/reports/data/report_export_service.dart';
 import 'package:pos_app/features/reports/data/report_repository.dart';
+import 'package:pos_app/features/reports/data/report_repository_provider.dart';
 import 'package:pos_app/features/reports/domain/report_models.dart';
 import 'package:pos_app/features/reports/reports_page.dart';
 
@@ -47,10 +49,12 @@ void main() {
   testWidgets('报表页展示日结、班结、差异并支持导出', (WidgetTester tester) async {
     final ReportBundle bundle = buildFixtureBundle();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReportsPage(
-          dataSource: _FakeReportDataSource(bundle),
-          exportService: _FakeReportExportService(),
+      ProviderScope(
+        child: MaterialApp(
+          home: ReportsPage(
+            dataSource: _FakeReportDataSource(bundle),
+            exportService: _FakeReportExportService(),
+          ),
         ),
       ),
     );
@@ -79,5 +83,26 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('reports-export-json')));
     await tester.pumpAndSettle();
     expect(find.textContaining('已导出 JSON'), findsOneWidget);
+  });
+
+  testWidgets('未注入 dataSource 时通过 reportDataSourceProvider 加载', (
+    WidgetTester tester,
+  ) async {
+    final ReportBundle bundle = buildFixtureBundle();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          reportDataSourceProvider.overrideWith(
+            (Ref ref) async => _FakeReportDataSource(bundle),
+          ),
+        ],
+        child: const MaterialApp(home: ReportsPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('报表'), findsOneWidget);
+    expect(find.text('净销售'), findsWidgets);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 }
