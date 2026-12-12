@@ -64,9 +64,6 @@ class CheckoutRepository {
     );
   }
 
-  /// 默认班次 ID；班次功能落地后由收银界面传入真实班次。
-  static const String defaultShiftId = 'local-shift';
-
   final SqliteEventStore _eventStore;
   final CheckoutLocalStore _localStore;
   final ProductRepository _productRepository;
@@ -187,11 +184,15 @@ class CheckoutRepository {
     required CartDraft draft,
     required String operatorId,
     required List<CheckoutPayment> payments,
-    String shiftId = defaultShiftId,
+    required String shiftId,
   }) {
     final operator = operatorId.trim();
     if (operator.isEmpty) {
       throw CheckoutException('操作人不能为空');
+    }
+    final shift = shiftId.trim();
+    if (shift.isEmpty) {
+      throw CheckoutException('当前没有打开的班次，请先开班');
     }
     if (draft.lines.isEmpty) {
       throw CheckoutException('购物车为空，无法结账');
@@ -267,7 +268,7 @@ class CheckoutRepository {
       ],
       'total': total,
       'operator_id': operator,
-      'shift_id': shiftId,
+      'shift_id': shift,
     };
 
     late final LedgerEvent event;

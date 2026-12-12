@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
+import '../../shifts/data/shift_repository_provider.dart';
 import '../data/checkout_repository.dart';
 import '../data/checkout_repository_provider.dart';
 import '../domain/checkout_models.dart';
@@ -190,11 +191,19 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
   }
 
   /// 结账：生成 `sale.committed` 事件，返回结账结果。
+  ///
+  /// 必须先开班：收银单归属当前打开的班次；没有打开班次时给出明确提示，
+  /// 不再静默写入 `local-shift`。
   Future<CommitSaleResult> checkout({
     required String operatorId,
     required List<CheckoutPayment> payments,
   }) async {
     final repository = await _repository();
+    final shiftRepository = await ref.read(shiftRepositoryProvider.future);
+    final ShiftRecord? shift = shiftRepository.currentOpenShift();
+    if (shift == null) {
+      throw CheckoutException('当前没有打开的班次，请先开班');
+    }
     final current = _current;
     if (current == null) {
       throw CheckoutException('收银状态尚未就绪');
@@ -203,6 +212,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
       draft: current.cart,
       operatorId: operatorId,
       payments: payments,
+      shiftId: shift.shiftId,
     );
     final fresh = repository.createDraft();
     state = AsyncData(

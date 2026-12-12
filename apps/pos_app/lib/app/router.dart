@@ -9,6 +9,7 @@ import '../features/products/products_page.dart';
 import '../features/reports/reports_page.dart';
 import '../features/settings/device_info_page.dart';
 import '../features/settings/settings_page.dart';
+import '../features/shifts/shift_page.dart';
 import 'shell/app_shell.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -83,6 +84,12 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
                     name: 'deviceInfo',
                     builder: (BuildContext context, GoRouterState state) =>
                         const DeviceInfoPage(),
+                  ),
+                  GoRoute(
+                    path: 'shifts',
+                    name: 'shifts',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const ShiftPage(),
                   ),
                 ],
               ),

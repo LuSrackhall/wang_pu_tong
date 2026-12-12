@@ -88,6 +88,8 @@ class _Harness {
       payments: <CheckoutPayment>[
         CheckoutPayment(method: PaymentMethods.cash, amount: populated.total),
       ],
+
+      shiftId: 'shift-test',
     );
   }
 }
@@ -386,6 +388,8 @@ void main() {
         payments: <CheckoutPayment>[
           CheckoutPayment(method: PaymentMethods.cash, amount: 20),
         ],
+
+        shiftId: 'shift-test',
       );
 
       final SaleReturnView initial = harness.returns.saleView(sale.saleId)!;

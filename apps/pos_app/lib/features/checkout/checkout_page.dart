@@ -8,6 +8,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../products/product_formatters.dart';
 import '../returns/returns_page.dart';
+import '../shifts/widgets/shift_bar.dart';
 import 'application/checkout_controller.dart';
 import 'data/checkout_repository.dart';
 import 'data/checkout_repository_provider.dart';
@@ -95,6 +96,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   Widget _buildBody(CheckoutState state) {
     return Column(
       children: <Widget>[
+        const CheckoutShiftBar(),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
           child: Row(
@@ -598,7 +600,7 @@ class _CheckoutEmptyView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,

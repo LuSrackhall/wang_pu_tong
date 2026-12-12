@@ -68,6 +68,8 @@ void main() {
         payments: const <CheckoutPayment>[
           CheckoutPayment(method: PaymentMethods.wechat, amount: 7),
         ],
+
+        shiftId: 'shift-test',
       );
 
       expect(result.duplicate, isFalse);
@@ -82,7 +84,7 @@ void main() {
       expect(payload['sale_id'], draft.saleId);
       expect(payload['total'], 7);
       expect(payload['operator_id'], '店员小王');
-      expect(payload['shift_id'], CheckoutRepository.defaultShiftId);
+      expect(payload['shift_id'], 'shift-test');
 
       final lines = payload['lines']! as List<Object?>;
       final line = lines.single! as Map<String, Object?>;
@@ -124,6 +126,8 @@ void main() {
         payments: const <CheckoutPayment>[
           CheckoutPayment(method: PaymentMethods.cash, amount: 3),
         ],
+
+        shiftId: 'shift-test',
       );
 
       final event = harness.store
@@ -149,6 +153,8 @@ void main() {
         payments: const <CheckoutPayment>[
           CheckoutPayment(method: PaymentMethods.cash, amount: 7),
         ],
+
+        shiftId: 'shift-test',
       );
       final second = harness.checkoutRepository.commitSale(
         draft: draft,
@@ -156,6 +162,8 @@ void main() {
         payments: const <CheckoutPayment>[
           CheckoutPayment(method: PaymentMethods.cash, amount: 7),
         ],
+
+        shiftId: 'shift-test',
       );
 
       expect(first.duplicate, isFalse);
@@ -186,6 +194,8 @@ void main() {
           payments: const <CheckoutPayment>[
             CheckoutPayment(method: PaymentMethods.cash, amount: 3),
           ],
+
+          shiftId: 'shift-test',
         ),
         throwsA(isA<CheckoutException>()),
       );

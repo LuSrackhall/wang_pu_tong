@@ -126,6 +126,22 @@ class LedgerReportBuilder {
 
   List<DiscrepancyEntry> _discrepancies(LedgerProjection projection) {
     final List<DiscrepancyEntry> entries = <DiscrepancyEntry>[];
+    final Set<String> unassignedShiftIds = <String>{};
+    for (final SaleRecord sale in projection.sales.sales.values) {
+      if (!projection.shifts.shifts.containsKey(sale.shiftId) &&
+          unassignedShiftIds.add(sale.shiftId)) {
+        entries.add(
+          DiscrepancyEntry(
+            code: 'unassigned_shift',
+            severity: DiscrepancySeverity.warning,
+            referenceId: sale.shiftId,
+            message:
+                '存在不属于任何班次的收银流水（shift_id=${sale.shiftId}），'
+                '未计入班次现金汇总',
+          ),
+        );
+      }
+    }
     for (final ShiftRecord shift in _sortedShifts(projection)) {
       if (!shift.closed) {
         continue;

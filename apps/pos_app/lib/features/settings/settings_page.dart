@@ -36,6 +36,16 @@ class SettingsPage extends ConsumerWidget {
           ),
           Card(
             child: ListTile(
+              key: const ValueKey<String>('settings-shifts'),
+              leading: const Icon(Icons.schedule_outlined),
+              title: const Text('班次管理'),
+              subtitle: const Text('开班、关班与历史班次'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/shifts'),
+            ),
+          ),
+          Card(
+            child: ListTile(
               key: const ValueKey<String>('settings-change-pin'),
               leading: const Icon(Icons.password_outlined),
               title: const Text('修改管理授权码'),

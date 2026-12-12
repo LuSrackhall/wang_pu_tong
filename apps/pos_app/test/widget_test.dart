@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/app/app.dart';
+import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/checkout/data/checkout_local_store.dart';
 import 'package:pos_app/features/checkout/data/checkout_repository.dart';
 import 'package:pos_app/features/checkout/data/checkout_repository_provider.dart';
@@ -31,6 +32,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
           productRepositoryProvider.overrideWith(
             (Ref ref) async => productRepository,
           ),

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/app/app.dart';
+import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/app/device/device_info.dart';
 import 'package:pos_app/app/logging/app_logger.dart';
 import 'package:pos_app/features/checkout/data/checkout_local_store.dart';
@@ -37,6 +38,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
           deviceInfoProvider.overrideWithValue(
             const DeviceInfo(
               appVersion: '9.9.9',
@@ -95,6 +97,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
           deviceInfoProvider.overrideWithValue(
             const DeviceInfo(
               appVersion: '9.9.9',

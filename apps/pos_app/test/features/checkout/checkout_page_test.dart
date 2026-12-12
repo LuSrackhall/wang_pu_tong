@@ -9,6 +9,8 @@ import 'package:pos_app/features/checkout/data/checkout_repository.dart';
 import 'package:pos_app/features/checkout/data/checkout_repository_provider.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/shifts/data/shift_repository.dart';
+import 'package:pos_app/features/shifts/data/shift_repository_provider.dart';
 
 DateTime _fixedClock() => DateTime.utc(2026, 2, 3, 10, 30);
 
@@ -16,6 +18,7 @@ void main() {
   late SqliteEventStore store;
   late ProductRepository productRepository;
   late CheckoutRepository checkoutRepository;
+  late ShiftRepository shiftRepository;
 
   setUp(() {
     store = SqliteEventStore(openInMemoryLedgerDatabase());
@@ -35,6 +38,13 @@ void main() {
       deviceId: 'device-test',
       clock: _fixedClock,
     );
+    shiftRepository = ShiftRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+      clock: _fixedClock,
+    );
   });
 
   tearDown(() {
@@ -47,6 +57,9 @@ void main() {
         overrides: [
           checkoutRepositoryProvider.overrideWith(
             (Ref ref) async => checkoutRepository,
+          ),
+          shiftRepositoryProvider.overrideWith(
+            (Ref ref) async => shiftRepository,
           ),
         ],
         child: const MaterialApp(home: CheckoutPage()),
@@ -78,6 +91,7 @@ void main() {
 
   testWidgets('扫码/手输条码→改数量→授权改价→现金结账完整流程', (WidgetTester tester) async {
     final product = createProduct();
+    shiftRepository.openShift(operatorId: '店员', openingCash: 0);
     await pumpCheckout(tester);
 
     expect(find.text('购物车为空'), findsOneWidget);

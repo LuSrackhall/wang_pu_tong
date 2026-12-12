@@ -1,0 +1,152 @@
+import 'package:ledger_sqlite/ledger_sqlite.dart';
+
+/// 班次业务错误。
+final class ShiftException implements Exception {
+  ShiftException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 班次生命周期仓储。
+///
+/// 开班/关班只追加 `shift.opened`/`shift.closed` 事件；班次现金汇总由
+/// 事件投影实时计算，不存可变字段。
+class ShiftRepository {
+  ShiftRepository({
+    required SqliteEventStore eventStore,
+    required SqliteProjectionStore projectionStore,
+    required String storeId,
+    required String deviceId,
+    DateTime Function()? clock,
+  }) : _eventStore = eventStore,
+       _projectionStore = projectionStore,
+       _storeId = storeId,
+       _deviceId = deviceId,
+       _clock = clock ?? DateTime.now;
+
+  /// 从事件存储打开班次仓储，补齐本机的 store_id / device_id。
+  factory ShiftRepository.open(
+    SqliteEventStore eventStore, {
+    DateTime Function()? clock,
+  }) {
+    final String storeId = eventStore.meta('store_id') ?? 'local-store';
+    eventStore.setMeta('store_id', storeId);
+    String? deviceId = eventStore.meta('device_id');
+    if (deviceId == null || deviceId.isEmpty) {
+      deviceId = newEventId();
+      eventStore.setMeta('device_id', deviceId);
+    }
+    return ShiftRepository(
+      eventStore: eventStore,
+      projectionStore: SqliteProjectionStore(eventStore),
+      storeId: storeId,
+      deviceId: deviceId,
+      clock: clock,
+    );
+  }
+
+  final SqliteEventStore _eventStore;
+  final SqliteProjectionStore _projectionStore;
+  final String _storeId;
+  final String _deviceId;
+  final DateTime Function() _clock;
+
+  /// 最新未关班的班次；没有打开班次时返回 null。
+  ShiftRecord? currentOpenShift() {
+    final List<ShiftRecord> open = _ledger().shifts.openShifts.toList()
+      ..sort((ShiftRecord a, ShiftRecord b) {
+        final int byOpenedAt = b.openedAt.compareTo(a.openedAt);
+        return byOpenedAt != 0 ? byOpenedAt : b.shiftId.compareTo(a.shiftId);
+      });
+    return open.isEmpty ? null : open.first;
+  }
+
+  /// 全部班次，按开班时间倒序。
+  List<ShiftRecord> listShifts() {
+    final List<ShiftRecord> shifts =
+        _ledger().shifts.shifts.values.toList(growable: false)..sort((
+          ShiftRecord a,
+          ShiftRecord b,
+        ) {
+          final int byOpenedAt = b.openedAt.compareTo(a.openedAt);
+          return byOpenedAt != 0 ? byOpenedAt : b.shiftId.compareTo(a.shiftId);
+        });
+    return List<ShiftRecord>.unmodifiable(shifts);
+  }
+
+  /// 指定班次的当前应有现金（开班现金 + 该班次现金净额）。
+  num? expectedCashFor(String shiftId) {
+    return _ledger().shiftReport(shiftId)?.expectedCash;
+  }
+
+  /// 开班：校验操作人与开班现金，写入 `shift.opened`。
+  ShiftRecord openShift({
+    required String operatorId,
+    required num openingCash,
+  }) {
+    final String operator = operatorId.trim();
+    if (operator.isEmpty) {
+      throw ShiftException('操作人不能为空');
+    }
+    if (openingCash < 0) {
+      throw ShiftException('开班现金不能为负数');
+    }
+    if (currentOpenShift() != null) {
+      throw ShiftException('已有打开的班次，请先关班');
+    }
+    final String shiftId = newEventId();
+    _eventStore.appendNew(
+      storeId: _storeId,
+      deviceId: _deviceId,
+      type: LedgerEventType.shiftOpened.wireName,
+      payload: <String, Object?>{
+        'shift_id': shiftId,
+        'operator_id': operator,
+        'opening_cash': openingCash,
+      },
+      now: _clock(),
+    );
+    return _ledger().shifts.shift(shiftId)!;
+  }
+
+  /// 关班：计算应有现金与差异，写入 `shift.closed`。
+  ShiftRecord closeShift({required String shiftId, required num closingCash}) {
+    final LedgerProjection ledger = _ledger();
+    final ShiftRecord? shift = ledger.shifts.shift(shiftId);
+    if (shift == null) {
+      throw ShiftException('班次不存在');
+    }
+    if (shift.closed) {
+      throw ShiftException('该班次已关班');
+    }
+    if (closingCash < 0) {
+      throw ShiftException('实收现金不能为负数');
+    }
+    final ShiftReport? report = ledger.shiftReport(shiftId);
+    final num expectedCash = report?.expectedCash ?? shift.openingCash;
+    final num variance = closingCash - expectedCash;
+    _eventStore.appendNew(
+      storeId: _storeId,
+      deviceId: _deviceId,
+      type: LedgerEventType.shiftClosed.wireName,
+      payload: <String, Object?>{
+        'shift_id': shiftId,
+        'closing_cash': closingCash,
+        'expected_cash': expectedCash,
+        'variance': variance,
+      },
+      now: _clock(),
+    );
+    return _ledger().shifts.shift(shiftId)!;
+  }
+
+  LedgerProjection _ledger() {
+    if (!_projectionStore.isBuilt) {
+      return _projectionStore.restore();
+    }
+    return _projectionStore.refresh();
+  }
+}
