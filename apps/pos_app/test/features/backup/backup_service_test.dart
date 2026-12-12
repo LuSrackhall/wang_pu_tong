@@ -39,6 +39,34 @@ Map<String, Object?> _movementPayload(int index) => <String, Object?>{
   'reference': 'ref-$index',
 };
 
+Map<String, Object?> _productPayload({String productId = 'product-1'}) =>
+    <String, Object?>{
+      'product_id': productId,
+      'sku': 'SKU-$productId',
+      'name': '可乐',
+      'category': '饮料',
+      'unit': '瓶',
+      'initial_price': 3.5,
+    };
+
+Future<String> _exportStoreOneBackup(_FakeBackupFileService fileService) async {
+  final sourceStore = SqliteEventStore(openInMemoryLedgerDatabase());
+  addTearDown(sourceStore.database.dispose);
+  sourceStore.setMeta('store_id', 'store-1');
+  sourceStore.setMeta('device_id', 'device-a');
+  sourceStore.appendNew(
+    storeId: 'store-1',
+    deviceId: 'device-a',
+    type: 'product.created',
+    payload: _productPayload(),
+  );
+  final exported = await BackupService(
+    eventStore: sourceStore,
+    fileService: fileService,
+  ).export();
+  return exported.filePath;
+}
+
 void main() {
   test('导出→导入空库恢复 store_id→追加→再次导出/导入闭环', () async {
     final fileService = _FakeBackupFileService();
@@ -156,5 +184,93 @@ void main() {
     expect(result.eventCount, 1);
     expect(result.from, isNotNull);
     expect(result.to, isNotNull);
+  });
+
+  test('非空占位账本导入其他店铺备份被拒绝且账本不变', () async {
+    final fileService = _FakeBackupFileService();
+    final backupPath = await _exportStoreOneBackup(fileService);
+
+    final targetStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(targetStore.database.dispose);
+    targetStore.setMeta('store_id', BackupService.placeholderStoreId);
+    targetStore.appendNew(
+      storeId: BackupService.placeholderStoreId,
+      deviceId: 'device-b',
+      type: 'product.created',
+      payload: _productPayload(productId: 'local-product'),
+    );
+
+    final service = BackupService(
+      eventStore: targetStore,
+      fileService: fileService,
+    );
+    fileService.nextImportPath = backupPath;
+
+    await expectLater(
+      service.importFromFile(),
+      throwsA(
+        predicate<BackupException>(
+          (BackupException error) =>
+              error.message.contains('已有') &&
+              error.message.contains('1 条') &&
+              error.message.contains('store-1'),
+        ),
+      ),
+    );
+    expect(targetStore.meta('store_id'), BackupService.placeholderStoreId);
+    expect(targetStore.count(), 1);
+    expect(targetStore.importBatches(), isEmpty);
+  });
+
+  test('导入失败时恢复原始占位 store_id', () async {
+    final fileService = _FakeBackupFileService();
+    final backupPath = await _exportStoreOneBackup(fileService);
+
+    final targetStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(targetStore.database.dispose);
+    targetStore.setMeta('store_id', BackupService.placeholderStoreId);
+    targetStore.database.execute(
+      'CREATE TRIGGER fail_import BEFORE INSERT ON events '
+      'BEGIN SELECT RAISE(ABORT, "forced"); END;',
+    );
+    addTearDown(() {
+      targetStore.database.execute('DROP TRIGGER IF EXISTS fail_import');
+    });
+
+    final service = BackupService(
+      eventStore: targetStore,
+      fileService: fileService,
+    );
+    fileService.nextImportPath = backupPath;
+
+    await expectLater(service.importFromFile(), throwsA(anything));
+    expect(targetStore.meta('store_id'), BackupService.placeholderStoreId);
+    expect(targetStore.count(), 0);
+  });
+
+  test('已配置同店的非空账本可追加导入', () async {
+    final fileService = _FakeBackupFileService();
+    final backupPath = await _exportStoreOneBackup(fileService);
+
+    final targetStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(targetStore.database.dispose);
+    targetStore.setMeta('store_id', 'store-1');
+    targetStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-b',
+      type: 'product.created',
+      payload: _productPayload(productId: 'local-product'),
+    );
+
+    final service = BackupService(
+      eventStore: targetStore,
+      fileService: fileService,
+    );
+    fileService.nextImportPath = backupPath;
+
+    final report = await service.importFromFile();
+    expect(report.importedEvents, 1);
+    expect(targetStore.meta('store_id'), 'store-1');
+    expect(targetStore.count(), 2);
   });
 }

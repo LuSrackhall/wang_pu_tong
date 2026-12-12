@@ -103,12 +103,23 @@ class BackupService {
       throw BackupException('备份文件校验失败：${error.message}');
     }
 
-    final String? localStoreId = _eventStore.meta('store_id');
+    final String? rawLocalStoreId = _eventStore.meta('store_id');
+    final String localStoreId = rawLocalStoreId ?? '';
     final bool hasRealStoreId =
-        localStoreId != null &&
-        localStoreId.isNotEmpty &&
-        localStoreId != placeholderStoreId;
-    if (!hasRealStoreId) {
+        localStoreId.isNotEmpty && localStoreId != placeholderStoreId;
+    final String manifestStoreId = bundle.manifest.storeId;
+    if (!hasRealStoreId &&
+        _eventStore.count() > 0 &&
+        manifestStoreId != localStoreId) {
+      throw BackupException(
+        '当前设备已有 ${_eventStore.count()} 条本地账本事件，'
+        '无法直接恢复为店铺 $manifestStoreId 的备份；'
+        '请先在空设备上恢复，或导出并清空本地数据后再导入',
+      );
+    }
+    final bool needsAdoption =
+        !hasRealStoreId && localStoreId != manifestStoreId;
+    if (needsAdoption) {
       // 让导入器把 manifest.storeId 采纳为本地店铺身份。
       _eventStore.setMeta('store_id', '');
     }
@@ -117,7 +128,16 @@ class BackupService {
       batchRecorder: _eventStore,
       expectedStoreId: hasRealStoreId ? localStoreId : null,
     );
-    return importer.import(bundle, importedAt: _clock());
+    var imported = false;
+    try {
+      final report = importer.import(bundle, importedAt: _clock());
+      imported = true;
+      return report;
+    } finally {
+      if (needsAdoption && !imported) {
+        _eventStore.setMeta('store_id', rawLocalStoreId ?? '');
+      }
+    }
   }
 
   /// 分享已导出的备份文件。
