@@ -19,7 +19,7 @@
    - `build-harmony.yml`：由 `workflow_run` 在 `ci.yml` 成功后启动，在 Ubuntu runner 安装华为命令行工具 + CPF-Flutter，构建 `ohos-arm64` HAP，非 required check。
 3. **按版本（commit SHA）追踪**：两个异步 workflow 的 concurrency 组都包含 `head_sha`，不因新提交取消旧构建；每次运行天然绑定一个 commit，失败可按版本依次处理，不要求一次修完全部历史版本。
 4. **异步不是放弃**：Apple/鸿蒙的构建失败必须记录并在后续迭代中修复；平台功能验收（真机运行、扫码、外设）仍按 ADR-0004 的验收计划执行，不因异步而降低交付标准。
-5. **发布渠道**：`edge.yml` 负责 Android APK/AAB 与 Windows 安装包；`attach-platform-artifacts.yml` 在 Apple/鸿蒙异步构建成功后，把 `apple-builds-unsigned-<sha>.zip`、`harmonyos-hap-unsigned-<sha>.zip` 附加到同一 `edge-<sha>` Release。iOS `.app` 与 HAP 未签名，只能作为开发/QA 产物；待签名、真机验收与商店流程就绪后再进入正式发布。
+5. **发布渠道**：`edge.yml` 负责 Android APK/AAB 与 Windows 安装包；`attach-platform-artifacts.yml` 在 Apple/鸿蒙异步构建成功后，把 `apple-builds-unsigned-<sha>.zip`、`harmonyos-hap-unsigned-<sha>.zip` 附加到同一 `edge-<YYYYMMDD-HHMM>-<sha>` Release。iOS `.app` 与 HAP 未签名，只能作为开发/QA 产物；待签名、真机验收与商店流程就绪后再进入正式发布。
 
 ## 理由
 

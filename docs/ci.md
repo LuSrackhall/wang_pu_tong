@@ -7,11 +7,11 @@
 | 工作流 | 文件 | 触发条件 | 作用 | 是否必需检查 |
 | --- | --- | --- | --- | --- |
 | CI | `.github/workflows/ci.yml` | `pull_request`（main）、`push`（main）、手动 | Ubuntu + Windows 主门禁：格式、分析、测试、构建 | 是 |
-| Edge | `.github/workflows/edge.yml` | `push`（main）、手动 | 构建并发布 `edge-<sha>` Pre-release | 否 |
+| Edge | `.github/workflows/edge.yml` | `push`（main）、手动 | 构建并发布 `edge-<YYYYMMDD-HHMM>-<sha>` Pre-release | 否 |
 | Release | `.github/workflows/release.yml` | `push` tag `v*`、手动 | 将 edge 已验证产物提升为 stable Release（不重编，校验 SHA256） | 否（需 Environment 审批） |
 | Build Apple | `.github/workflows/build-apple.yml` | `workflow_run`（CI 完成后）、手动 | macOS 异步构建 iOS/macOS，非阻塞 | 否 |
 | Build HarmonyOS | `.github/workflows/build-harmony.yml` | `workflow_run`（CI 完成后）、手动 | Ubuntu 异步构建 HarmonyOS NEXT HAP，非阻塞 | 否 |
-| Attach Platform Artifacts | `.github/workflows/attach-platform-artifacts.yml` | `workflow_run`（Build Apple / Build HarmonyOS 完成后） | 将未签名 Apple/鸿蒙产物附加到对应 `edge-<sha>` Release | 否 |
+| Attach Platform Artifacts | `.github/workflows/attach-platform-artifacts.yml` | `workflow_run`（Build Apple / Build HarmonyOS 完成后） | 将未签名 Apple/鸿蒙产物附加到对应 `edge-<YYYYMMDD-HHMM>-<sha>` Release | 否 |
 | Sim Nightly | `.github/workflows/sim-nightly.yml` | 每日 02:00（CST）定时、手动 | 长时间随机模拟并保留失败种子 | 否 |
 
 ## 平台构建分层
@@ -19,7 +19,7 @@
 - **主门禁（同步、阻塞合并）**：Android 与 Windows。`CI / Ubuntu`、`CI / Windows` 是 required checks，任何 PR 必须通过。
 - **异步平台（非阻塞）**：macOS/iOS 与 HarmonyOS NEXT 由独立 workflow 在 `ci.yml` 成功后异步启动；失败不阻塞主分支合并，但必须记录并排期修复（异步不等于不管）。
 - **按 commit SHA 追踪**：`build-apple.yml` 与 `build-harmony.yml` 的 concurrency 组按 `head_sha` 隔离且不取消旧运行，每次构建天然对应一个版本，多版本并行时可按顺序处理问题。
-- **产物归档**：异步构建成功后，`attach-platform-artifacts.yml` 会把 `apple-builds-unsigned-<sha>.zip`、`harmonyos-hap-unsigned-<sha>.zip` 附加到同一 `edge-<sha>` Release；这些是未签名的开发/QA 产物，不能直接安装。
+- **产物归档**：异步构建成功后，`attach-platform-artifacts.yml` 会把 `apple-builds-unsigned-<sha>.zip`、`harmonyos-hap-unsigned-<sha>.zip` 附加到同一 `edge-<YYYYMMDD-HHMM>-<sha>` Release；这些是未签名的开发/QA 产物，不能直接安装。
 
 详见 [ADR-0005](./decisions/ADR-0005-platform-build-tiers.md)。
 
@@ -30,7 +30,7 @@
 - `release.yml` 仅由 `v*` 标签（或手动指定标签）触发，发布过程不取消（`cancel-in-progress: false`），避免中断正在进行的 stable 发布。
 - `build-apple.yml` 通过 `workflow_run` 监听 `CI` 工作流完成事件，只在其成功后、且分支为 main 时启动；它是独立的异步 workflow，不会出现在 PR 的必需检查中，也不会阻塞 ci。其 concurrency 按 commit SHA 隔离，不取消历史版本的构建。
 - `build-harmony.yml` 同样通过 `workflow_run` 在 `CI` 成功后启动，使用 Ubuntu runner 安装华为命令行工具与 CPF-Flutter 构建 `ohos-arm64` HAP；非必需检查、不阻塞主流程，产物以 `harmonyos-hap` artifact 保存。
-- `attach-platform-artifacts.yml` 监听 `Build Apple` 与 `Build HarmonyOS` 的完成事件，成功后把对应的未签名产物打包并附加到同一 commit 的 `edge-<sha>` Release。
+- `attach-platform-artifacts.yml` 监听 `Build Apple` 与 `Build HarmonyOS` 的完成事件，成功后把对应的未签名产物打包并附加到同一 commit 的 `edge-<YYYYMMDD-HHMM>-<sha>` Release。
 - `sim-nightly.yml` 使用 GitHub Actions 定时调度（UTC 18:00，即次日 02:00 CST），也可手动触发。
 
 ## 分支保护（main）
@@ -60,9 +60,9 @@
 
 ## 发布流程
 
-1. PR 合并进 `main` 后，`edge.yml` 自动构建 Android APK/AAB 与 Windows 安装包，发布 `edge-<short sha>` Pre-release；发布资产包含 `SHA256SUMS`。
+1. PR 合并进 `main` 后，`edge.yml` 自动构建 Android APK/AAB 与 Windows 安装包，发布 `edge-<YYYYMMDD-HHMM>-<short sha>` Pre-release；发布资产包含 `SHA256SUMS`。
 2. edge 至少稳定运行 3 天、无 P0/P1 缺陷后，用 Conventional Commits + `release-please` 生成版本号与 changelog，并给版本提交打 `v*` 标签。
-3. `release.yml` 按标签指向的 commit 找到对应 `edge-<short sha>`，下载同一批产物并校验 SHA256（不重新编译），经 `stable` Environment 审批后发布 stable GitHub Release。
+3. `release.yml` 按标签指向的 commit 找到对应 `edge-<YYYYMMDD-HHMM>-<short sha>`，下载同一批产物并校验 SHA256（不重新编译），经 `stable` Environment 审批后发布 stable GitHub Release。
 4. 回滚：保留上一版 stable 安装包与 `SHA256SUMS`，需要时重新上传上一版资产。
 
 ## 运行环境
@@ -85,7 +85,7 @@
 在 `apps/pos_app/pubspec.yaml` 出现之前，各工作流的构建步骤会生成占位产物并正常通过，用于先验证 CI 骨架本身：
 
 - `ci.yml`：Ubuntu 与 Windows job 均正常执行并输出占位说明，确保分支保护所需的检查可用。
-- `edge.yml`：发布带占位文件的 `edge-<sha>` Pre-release。
+- `edge.yml`：发布带占位文件的 `edge-<YYYYMMDD-HHMM>-<sha>` Pre-release。
 - `release.yml`：找不到对应 edge 产物时生成占位 stable 资产。
 
 env-bootstrap 完成后无需修改工作流，真实构建会自动接管。
