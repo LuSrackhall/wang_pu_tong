@@ -73,21 +73,31 @@ class SqliteProjectionStore {
     if (record == null) {
       return rebuild();
     }
-    final snapshot = LedgerProjectionSnapshot.fromJson(<String, Object?>{
-      'schema_version': record.schemaVersion,
-      'watermark': record.watermark.toJson(),
-      'vector': <String, Object?>{
-        for (final entry in record.vector.entries) entry.key: entry.value,
-      },
-      'applied_event_count': _readAppliedCount(),
-      'state': record.state,
-    });
+    final LedgerProjectionSnapshot snapshot;
+    try {
+      snapshot = LedgerProjectionSnapshot.fromJson(<String, Object?>{
+        'schema_version': record.schemaVersion,
+        'watermark': record.watermark.toJson(),
+        'vector': <String, Object?>{
+          for (final entry in record.vector.entries) entry.key: entry.value,
+        },
+        'applied_event_count': _readAppliedCount(),
+        'state': record.state,
+      });
+    } on FormatException {
+      // 旧 schema 快照视为缓存未命中；事件账本永远是权威。
+      return rebuild();
+    }
     if (snapshot.contentHash != record.contentHash) {
       // 快照校验失败时退回全量事件回放，事件账本永远是权威。
       return rebuild();
     }
-    final projection = LedgerProjection.fromSnapshot(snapshot);
     final tail = _readAllEventsAfterVector(record.vector);
+    if (_containsInventoryAdjust(tail)) {
+      // 盘点差额依赖全量 HLC 重放顺序，增量路径不可交换，必须重建。
+      return rebuild();
+    }
+    final projection = LedgerProjection.fromSnapshot(snapshot);
     if (tail.isNotEmpty) {
       projection.catchUp(tail);
     }
@@ -106,12 +116,26 @@ class SqliteProjectionStore {
       return restore();
     }
     final tail = _readAllEventsAfterVector(current.versionVector);
+    if (_containsInventoryAdjust(tail)) {
+      // 盘点差额依赖全量 HLC 重放顺序，增量路径不可交换，必须重建。
+      return rebuild();
+    }
     if (tail.isNotEmpty) {
       current.catchUp(tail);
       _materialize();
       _saveSnapshot(current);
     }
     return current;
+  }
+
+  bool _containsInventoryAdjust(List<LedgerEvent> events) {
+    for (final event in events) {
+      if (event.type == 'stock.moved' &&
+          event.payload['direction'] == 'adjust') {
+        return true;
+      }
+    }
+    return false;
   }
 
   List<LedgerEvent> _readAllEvents({Hlc? after}) {
