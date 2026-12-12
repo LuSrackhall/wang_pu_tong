@@ -2,7 +2,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ledger_core/ledger_core.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/backup/application/backup_controller.dart';

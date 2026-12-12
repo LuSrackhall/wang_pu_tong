@@ -239,8 +239,8 @@ void main() {
       final draft = harness.draftWith(product);
 
       harness.store.database.execute(
-        "CREATE TRIGGER fail_committed BEFORE INSERT ON "
-        "checkout_committed_sales BEGIN SELECT RAISE(ABORT, 'forced'); END;",
+        'CREATE TRIGGER fail_committed BEFORE INSERT ON '
+        'checkout_committed_sales BEGIN SELECT RAISE(ABORT, "forced"); END;',
       );
       addTearDown(() {
         harness.store.database.execute('DROP TRIGGER IF EXISTS fail_committed');

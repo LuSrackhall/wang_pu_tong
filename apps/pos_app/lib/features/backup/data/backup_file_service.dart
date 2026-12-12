@@ -2,7 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
+
+/// 系统文件服务 Provider；报表导出等场景可复用同一分享能力。
+final backupFileServiceProvider = Provider<BackupFileService>(
+  (Ref ref) => const SystemBackupFileService(),
+);
 
 /// 备份文件读写与系统分享抽象，便于测试注入内存实现。
 abstract class BackupFileService {

@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../backup/data/backup_file_service.dart';
 import 'data/report_export_service.dart';
 import 'data/report_repository.dart';
 import 'data/report_repository_provider.dart';
@@ -25,7 +26,24 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
   Future<_ReportsViewData>? _reports;
   ReportDataSource? _boundDataSource;
   ReportExportService? _defaultExportService;
+  ReportExportResult? _lastExport;
   bool _exporting = false;
+
+  Future<void> _shareLastExport() async {
+    final ReportExportResult? export = _lastExport;
+    if (export == null || export.files.isEmpty) {
+      return;
+    }
+    try {
+      await ref.read(backupFileServiceProvider).shareFile(export.files.first);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('分享失败：$error')));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -83,6 +101,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
       if (!mounted) {
         return;
       }
+      setState(() => _lastExport = result);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -127,6 +146,8 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                     _ReportsHeader(
                       data: data,
                       exporting: _exporting,
+                      shareFiles: _lastExport?.files ?? const <String>[],
+                      onShare: _shareLastExport,
                       onExportCsv: () => _export(data, csv: true),
                       onExportJson: () => _export(data, csv: false),
                     ),
@@ -169,12 +190,16 @@ class _ReportsHeader extends StatelessWidget {
   const _ReportsHeader({
     required this.data,
     required this.exporting,
+    required this.shareFiles,
+    required this.onShare,
     required this.onExportCsv,
     required this.onExportJson,
   });
 
   final _ReportsViewData data;
   final bool exporting;
+  final List<String> shareFiles;
+  final VoidCallback onShare;
   final VoidCallback onExportCsv;
   final VoidCallback onExportJson;
 
@@ -208,6 +233,15 @@ class _ReportsHeader extends StatelessWidget {
                 icon: const Icon(Icons.table_view_outlined),
                 label: const Text('导出 CSV'),
               ),
+              if (shareFiles.isNotEmpty) ...<Widget>[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  key: const ValueKey<String>('reports-share'),
+                  onPressed: exporting ? null : onShare,
+                  icon: const Icon(Icons.share_outlined),
+                  label: const Text('分享'),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 8),
