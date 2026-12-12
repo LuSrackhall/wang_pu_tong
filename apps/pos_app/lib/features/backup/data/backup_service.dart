@@ -52,7 +52,13 @@ class BackupService {
   final DateTime Function() _clock;
 
   /// 导出（全量或时间范围）并写入文件，返回结果供界面展示与分享。
-  Future<BackupExportResult> export({DateTime? from, DateTime? to}) async {
+  ///
+  /// [fileNamePrefix] 允许店主机换机备份等场景使用不同文件名前缀。
+  Future<BackupExportResult> export({
+    DateTime? from,
+    DateTime? to,
+    String fileNamePrefix = 'wang_pu_tong_backup',
+  }) async {
     final String storeId = _effectiveStoreId();
     final String? deviceId = _eventStore.meta('device_id');
     final List<LedgerEvent> events = _readAllEvents();
@@ -65,8 +71,8 @@ class BackupService {
         '${now.year}${_two(now.month)}${_two(now.day)}-'
         '${_two(now.hour)}${_two(now.minute)}${_two(now.second)}';
     final String suggestedName = from == null && to == null
-        ? 'wang_pu_tong_backup_$stamp.json'
-        : 'wang_pu_tong_backup_${stamp}_range.json';
+        ? '${fileNamePrefix}_$stamp.json'
+        : '${fileNamePrefix}_${stamp}_range.json';
     final String path = await _fileService.saveExport(
       suggestedName,
       bundle.encode(),
@@ -87,6 +93,11 @@ class BackupService {
       throw BackupException('未选择备份文件');
     }
     final String content = await _fileService.readFile(path);
+    return importContent(content);
+  }
+
+  /// 解析备份文件文本并导入，返回导入报告。
+  Future<ImportReport> importContent(String content) async {
     final Object? decoded;
     try {
       decoded = jsonDecode(content);
@@ -102,7 +113,11 @@ class BackupService {
     } on LedgerExportException catch (error) {
       throw BackupException('备份文件校验失败：${error.message}');
     }
+    return importBundle(bundle);
+  }
 
+  /// 导入已解析并校验过完整性的备份包。
+  Future<ImportReport> importBundle(LedgerExportBundle bundle) async {
     final String? rawLocalStoreId = _eventStore.meta('store_id');
     final String localStoreId = rawLocalStoreId ?? '';
     final bool hasRealStoreId =
