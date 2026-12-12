@@ -102,12 +102,13 @@ class SqliteProjectionStore {
       // 快照校验失败时退回全量事件回放，事件账本永远是权威。
       return rebuild();
     }
-    final tail = _readAllEventsAfterVector(record.vector);
-    _baseVector = Map<String, int>.from(record.vector);
-    if (_containsInventoryAdjust(tail) && _eventLedgerCoversBase()) {
-      // 事件账本完整覆盖快照基线时允许全量重建。
+    if (_eventLedgerCoversVector(record.vector)) {
+      // 事件账本已连续覆盖快照基线（快照可能由不完整账本生成、之后才补拉
+      // 完整）：事件账本权威，全量重建可纳入快照基线以下的补拉事件。
       return rebuild();
     }
+    final tail = _readAllEventsAfterVector(_restoreCursor(record.vector));
+    _baseVector = Map<String, int>.from(record.vector);
     final projection = LedgerProjection.fromSnapshot(snapshot);
     if (tail.isNotEmpty) {
       projection.catchUp(tail);
@@ -139,7 +140,12 @@ class SqliteProjectionStore {
     if (current == null) {
       return restore();
     }
-    final tail = _readAllEventsAfterVector(_refreshCursor(current));
+    // 投影自身存在缺口时不信任按设备最大 seq 的增量游标：全量读取事件，
+    // 依赖 event_id 幂等去重补入低 seq 事件；补齐后自动恢复增量路径。
+    final cursor = current.hasGaps
+        ? const <String, int>{}
+        : _refreshCursor(current);
+    final tail = _readAllEventsAfterVector(cursor);
     if (_containsInventoryAdjust(tail)) {
       if (_baseVector.isEmpty || _eventLedgerCoversBase()) {
         // 没有快照基线，或事件账本完整覆盖基线时，全量重建最可靠。
@@ -165,18 +171,37 @@ class SqliteProjectionStore {
     return const <String, int>{};
   }
 
-  /// 事件账本是否连续覆盖当前快照基线向量。
-  bool _eventLedgerCoversBase() {
-    if (_baseVector.isEmpty) {
-      return true;
-    }
+  /// 快照恢复读取游标：事件账本未连续覆盖的设备降到本端连续水位（或 0），
+  /// 使 tail 读取不会跳过补拉的低 seq 事件。
+  VersionVector _restoreCursor(VersionVector snapshotVector) {
     final contiguous = eventStore.contiguousVector();
-    for (final entry in _baseVector.entries) {
+    final cursor = <String, int>{};
+    for (final entry in snapshotVector.entries) {
+      final contiguousSeq = contiguous[entry.key] ?? 0;
+      cursor[entry.key] = contiguousSeq < entry.value
+          ? contiguousSeq
+          : entry.value;
+    }
+    return cursor;
+  }
+
+  /// 事件账本是否连续覆盖指定版本向量。
+  bool _eventLedgerCoversVector(VersionVector vector) {
+    final contiguous = eventStore.contiguousVector();
+    for (final entry in vector.entries) {
       if ((contiguous[entry.key] ?? 0) < entry.value) {
         return false;
       }
     }
     return true;
+  }
+
+  /// 事件账本是否连续覆盖当前快照基线向量。
+  bool _eventLedgerCoversBase() {
+    if (_baseVector.isEmpty) {
+      return true;
+    }
+    return _eventLedgerCoversVector(_baseVector);
   }
 
   void _adoptSnapshotInitialStock(LedgerProjectionSnapshot snapshot) {

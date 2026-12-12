@@ -461,4 +461,70 @@ void main() {
     final refreshed = restoredStore.refresh();
     expect(refreshed.inventory.stockFor('p1'), 5);
   });
+
+  test('补拉低 seq 事件进入已构建投影（refresh/restore）', () {
+    final high = <LedgerEvent>[
+      for (var seq = 100; seq <= 200; seq++)
+        _stockEvent(seq, 'm-seq-$seq', 'p1', 'in', 1, 1),
+    ];
+    expect(eventStore.appendBatch(high), 101);
+
+    final projectionStore = SqliteProjectionStore(eventStore);
+    final built = projectionStore.rebuild(initialStock: <String, num>{'p1': 0});
+    expect(built.appliedEventCount, 101);
+    expect(projectionStore.stockFor('p1'), 101);
+
+    final low = <LedgerEvent>[
+      for (var seq = 1; seq <= 99; seq++)
+        _stockEvent(seq, 'm-seq-$seq', 'p1', 'in', 1, 1),
+    ];
+    expect(eventStore.appendBatch(low), 99);
+    expect(eventStore.contiguousVector()['device-a'], 200);
+    expect(eventStore.gapRanges(), isEmpty);
+
+    // 未 refresh 的旧快照也必须在 restore() 时感知事件账本已补齐。
+    final staleRestoredStore = SqliteProjectionStore(eventStore);
+    final staleRestored = staleRestoredStore.restore();
+    expect(staleRestored.appliedEventCount, 200);
+    expect(staleRestoredStore.stockFor('p1'), 200);
+
+    final refreshed = projectionStore.refresh();
+    expect(refreshed.appliedEventCount, 200);
+    expect(projectionStore.stockFor('p1'), 200);
+    expect(projectionStore.stockMovements('p1'), hasLength(200));
+
+    final restoredStore = SqliteProjectionStore(eventStore);
+    final restored = restoredStore.restore();
+    expect(restored.appliedEventCount, 200);
+    expect(restoredStore.stockFor('p1'), 200);
+    expect(restoredStore.stockMovements('p1'), hasLength(200));
+  });
+
+  test('补拉低 seq 事件分多批 refresh 不重复计账', () {
+    final high = <LedgerEvent>[
+      for (var seq = 100; seq <= 200; seq++)
+        _stockEvent(seq, 'm-seq-$seq', 'p1', 'in', 1, 1),
+    ];
+    expect(eventStore.appendBatch(high), 101);
+
+    final projectionStore = SqliteProjectionStore(eventStore);
+    projectionStore.rebuild(initialStock: <String, num>{'p1': 0});
+
+    eventStore.appendBatch(<LedgerEvent>[
+      for (var seq = 1; seq <= 50; seq++)
+        _stockEvent(seq, 'm-seq-$seq', 'p1', 'in', 1, 1),
+    ]);
+    final first = projectionStore.refresh();
+    expect(first.appliedEventCount, 151);
+    expect(projectionStore.stockFor('p1'), 151);
+
+    eventStore.appendBatch(<LedgerEvent>[
+      for (var seq = 51; seq <= 99; seq++)
+        _stockEvent(seq, 'm-seq-$seq', 'p1', 'in', 1, 1),
+    ]);
+    final second = projectionStore.refresh();
+    expect(second.appliedEventCount, 200);
+    expect(projectionStore.stockFor('p1'), 200);
+    expect(projectionStore.stockMovements('p1'), hasLength(200));
+  });
 }

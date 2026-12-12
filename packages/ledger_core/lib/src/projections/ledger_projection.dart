@@ -63,6 +63,18 @@ final class LedgerProjection {
   /// 已应用的事件数量。
   int get appliedEventCount => _appliedEventCount;
 
+  /// 已应用事件是否存在缺口。
+  ///
+  /// 以 `版本向量 − 快照基线向量` 作为应已应用的连续事件数上限：存在缺口
+  /// 时已应用数量必然小于该值（重复事件按 event_id 去重，不计入数量）。
+  bool get hasGaps {
+    var expected = 0;
+    for (final entry in _vector.entries) {
+      expected += entry.value - (_baseVector[entry.key] ?? 0);
+    }
+    return _appliedEventCount < expected;
+  }
+
   bool hasApplied(String eventId) => _appliedEventIds.contains(eventId);
 
   /// 应用单个事件。重复 event_id 会被幂等忽略；对于从快照恢复的投影，
