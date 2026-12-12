@@ -7,6 +7,7 @@ import '../../checkout/data/checkout_repository_provider.dart';
 import '../../products/data/product_repository_provider.dart';
 import '../../reports/data/report_repository_provider.dart';
 import '../../returns/data/returns_repository_provider.dart';
+import '../../shifts/data/shift_repository_provider.dart';
 import '../../stock/data/stock_repository_provider.dart';
 import '../data/backup_file_service.dart';
 import '../data/backup_service.dart';
@@ -91,6 +92,7 @@ class BackupController extends AsyncNotifier<BackupState> {
       ref.invalidate(checkoutRepositoryProvider);
       ref.invalidate(stockRepositoryProvider);
       ref.invalidate(returnsRepositoryProvider);
+      ref.invalidate(shiftRepositoryProvider);
       ref.invalidate(reportDataSourceProvider);
       ref.invalidate(checkoutControllerProvider);
       ref.invalidate(importBatchesProvider);
