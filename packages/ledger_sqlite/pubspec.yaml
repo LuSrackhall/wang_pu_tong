@@ -1,0 +1,15 @@
+name: ledger_sqlite
+description: 旺铺通 SQLite 事件存储与查询（纯 Dart + FFI）。
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  ledger_core:
+    path: ../ledger_core
+
+dev_dependencies:
+  test: ^1.25.0

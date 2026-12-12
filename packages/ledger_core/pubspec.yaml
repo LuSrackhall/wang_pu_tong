@@ -1,0 +1,11 @@
+name: ledger_core
+description: 旺铺通纯 Dart 事件账本核心（事件模型、投影、同步协议、HLC）。
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.9.0
+
+dev_dependencies:
+  test: ^1.25.0

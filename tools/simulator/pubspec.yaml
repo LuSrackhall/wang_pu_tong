@@ -1,0 +1,15 @@
+name: simulator
+description: 旺铺通确定性模拟器命令行工具。
+version: 0.1.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  ledger_core:
+    path: ../../packages/ledger_core
+
+dev_dependencies:
+  test: ^1.25.0
