@@ -46,6 +46,16 @@ class SettingsPage extends ConsumerWidget {
           ),
           Card(
             child: ListTile(
+              key: const ValueKey<String>('settings-backup'),
+              leading: const Icon(Icons.backup_outlined),
+              title: const Text('备份与恢复'),
+              subtitle: const Text('导出、导入与换机恢复'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/backup'),
+            ),
+          ),
+          Card(
+            child: ListTile(
               key: const ValueKey<String>('settings-change-pin'),
               leading: const Icon(Icons.password_outlined),
               title: const Text('修改管理授权码'),

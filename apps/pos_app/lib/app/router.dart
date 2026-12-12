@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/backup/backup_page.dart';
 import '../features/checkout/checkout_page.dart';
 import '../features/inventory/inventory_page.dart';
 import '../features/products/products_page.dart';
@@ -90,6 +91,12 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
                     name: 'shifts',
                     builder: (BuildContext context, GoRouterState state) =>
                         const ShiftPage(),
+                  ),
+                  GoRoute(
+                    path: 'backup',
+                    name: 'backup',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const BackupPage(),
                   ),
                 ],
               ),

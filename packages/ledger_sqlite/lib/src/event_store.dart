@@ -67,7 +67,12 @@ class SnapshotRecord {
 ///
 /// 事件只增不删不改。重复 `event_id` 写入会被幂等忽略，使导入与同步可以
 /// 安全重试；`(device_id, seq)` 唯一约束用于发现重复或缺失的序列号。
-class SqliteEventStore implements ImportTarget, ImportBatchRecorder {
+class SqliteEventStore
+    implements
+        ImportTarget,
+        ImportBatchRecorder,
+        StoreIdentityTarget,
+        EventContentHashTarget {
   SqliteEventStore(this._db) {
     migrateLedgerDatabase(_db);
   }
@@ -399,6 +404,41 @@ LIMIT ?
       <Object?>[key],
     );
     return rows.isEmpty ? null : rows.first['value'] as String;
+  }
+
+  /// 本地店铺 ID；未配置时返回 null。
+  @override
+  String? get storeId => meta('store_id');
+
+  /// 在本地店铺 ID 为空时采纳导入包的店铺 ID。
+  @override
+  void adoptStoreId(String storeId) {
+    final String? current = meta('store_id');
+    if (current == null || current.isEmpty) {
+      setMeta('store_id', storeId);
+    }
+  }
+
+  /// 已有事件的内容哈希（按事件 JSON 规范化计算），用于导入冲突识别。
+  @override
+  Map<String, String> eventContentHashes(Iterable<String> eventIds) {
+    final ids = eventIds.toSet().toList(growable: false);
+    final hashes = <String, String>{};
+    const chunkSize = 500;
+    for (var start = 0; start < ids.length; start += chunkSize) {
+      final end = math.min(start + chunkSize, ids.length);
+      final chunk = ids.sublist(start, end);
+      final placeholders = List<String>.filled(chunk.length, '?').join(', ');
+      final rows = _db.select(
+        'SELECT * FROM events WHERE event_id IN ($placeholders)',
+        chunk,
+      );
+      for (final row in rows) {
+        final eventId = row['event_id'] as String;
+        hashes[eventId] = computeLedgerEventContentHash(_eventToJson(row));
+      }
+    }
+    return hashes;
   }
 
   void setMeta(String key, String value) {

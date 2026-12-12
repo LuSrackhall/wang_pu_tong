@@ -129,4 +129,92 @@ void main() {
     );
     expect(target.count(), 0);
   });
+
+  test('导入到空库会采纳 manifest 的 store_id 并可继续导出', () {
+    for (var index = 0; index < 3; index++) {
+      source.appendNew(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        type: 'stock.moved',
+        payload: _movementPayload(index),
+      );
+    }
+    final bundle = LedgerExporter(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+    ).export(source.eventsByHlc(limit: 1000));
+
+    expect(target.storeId, isNull);
+    final report = LedgerImporter(target: target).import(bundle);
+
+    expect(report.complete, isTrue);
+    expect(target.storeId, 'store-1');
+    // 恢复后继续追加本地事件，再次导出不应因店铺不一致失败。
+    target.appendNew(
+      storeId: target.storeId!,
+      deviceId: 'device-b',
+      type: 'stock.moved',
+      payload: _movementPayload(10),
+    );
+    final second = LedgerExporter(
+      storeId: target.storeId!,
+      deviceId: 'device-b',
+    ).export(target.eventsByHlc(limit: 1000));
+    expect(second.events, hasLength(4));
+  });
+
+  test('导入到已有其他店铺的库直接拒绝', () {
+    target.setMeta('store_id', 'store-2');
+    source.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+    );
+    final bundle = LedgerExporter(
+      storeId: 'store-1',
+    ).export(source.eventsByHlc(limit: 1000));
+
+    expect(
+      () => LedgerImporter(target: target).import(bundle),
+      throwsA(isA<ImportStoreMismatchException>()),
+    );
+    expect(target.count(), 0);
+  });
+
+  test('同 event_id 不同内容的导入记为冲突且不覆盖原事件', () {
+    final original = source.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+    );
+    final bundle = LedgerExporter(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+    ).export(<LedgerEvent>[original]);
+    LedgerImporter(target: target).import(bundle);
+
+    final modifiedJson = original.toJson();
+    modifiedJson['payload'] = <String, Object?>{
+      ..._movementPayload(0),
+      'qty': 999,
+    };
+    final modified = LedgerEvent.fromJson(modifiedJson);
+    final conflicting = LedgerExportBundle.create(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      events: <LedgerEvent>[modified],
+    );
+
+    final report = LedgerImporter(target: target).import(conflicting);
+
+    expect(report.conflictEvents, 1);
+    expect(report.duplicateEvents, 0);
+    expect(report.conflicts.single.existingSource, 'content_mismatch');
+    expect(report.conflicts.single.incomingEventId, original.eventId);
+    expect(target.count(), 1);
+    final stored = target.eventsByHlc(limit: 10).single;
+    expect(stored.payload['qty'], 1);
+  });
 }

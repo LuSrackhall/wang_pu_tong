@@ -1,4 +1,9 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
 import '../event.dart';
+import '../projections/projection_support.dart';
 import 'import_report.dart';
 import 'ledger_export_bundle.dart';
 
@@ -15,6 +20,36 @@ abstract interface class ImportTarget {
 
   /// 批量写入导入事件，返回实际插入的行数；重复事件必须幂等忽略。
   int appendImportedBatch(Iterable<LedgerEvent> events);
+}
+
+/// 可恢复店铺身份的导入目标。
+///
+/// 换机恢复时目标账本通常为空；导入器会把 manifest 的 `store_id` 采纳为
+/// 本地店铺身份，保证恢复后继续追加的本地事件与原店铺一致。
+abstract interface class StoreIdentityTarget {
+  /// 本地店铺 ID；尚未配置时返回 null 或空字符串。
+  String? get storeId;
+
+  /// 在本地店铺 ID 为空时采纳导入包的店铺 ID。
+  void adoptStoreId(String storeId);
+}
+
+/// 可返回已有事件内容哈希的导入目标，用于识别同 ID 不同内容的冲突。
+abstract interface class EventContentHashTarget {
+  /// 事件 ID -> 事件内容哈希（与 [computeLedgerEventContentHash] 一致）。
+  Map<String, String> eventContentHashes(Iterable<String> eventIds);
+}
+
+/// 计算单条事件 JSON 的稳定内容哈希。
+///
+/// `received_at` 是接收方本地观测时间（导入/同步时会被重写），不参与
+/// 内容比较；其余字段（含 payload）全部纳入。
+String computeLedgerEventContentHash(Map<String, Object?> eventJson) {
+  final normalized = Map<String, Object?>.from(eventJson)
+    ..remove('received_at');
+  return sha256
+      .convert(utf8.encode(jsonEncode(canonicalProjectionJson(normalized))))
+      .toString();
 }
 
 /// 可持久化导入批次报告的目标。
@@ -79,8 +114,27 @@ final class LedgerImporter {
         remoteStoreId: manifest.storeId,
       );
     }
+    final identityTarget = target is StoreIdentityTarget
+        ? target as StoreIdentityTarget
+        : null;
+    if (identityTarget != null) {
+      final String? currentStoreId = identityTarget.storeId;
+      if (currentStoreId == null || currentStoreId.isEmpty) {
+        identityTarget.adoptStoreId(manifest.storeId);
+      } else if (currentStoreId != manifest.storeId &&
+          expectedStoreId == null) {
+        throw ImportStoreMismatchException(
+          localStoreId: currentStoreId,
+          remoteStoreId: manifest.storeId,
+        );
+      }
+    }
 
     final existingIds = target.existingEventIds(_rawEventIds(bundle.events));
+    final existingHashes = target is EventContentHashTarget
+        ? (target as EventContentHashTarget).eventContentHashes(existingIds)
+        : const <String, String>{};
+    final acceptedHashes = <String, String>{};
 
     final accepted = <LedgerEvent>[];
     final acceptedIds = <String>{};
@@ -147,6 +201,20 @@ final class LedgerImporter {
 
       if (existingIds.contains(event.eventId) ||
           acceptedIds.contains(event.eventId)) {
+        final String incomingHash = computeLedgerEventContentHash(raw);
+        final String? existingHash =
+            existingHashes[event.eventId] ?? acceptedHashes[event.eventId];
+        if (existingHash != null && existingHash != incomingHash) {
+          conflicts.add(
+            ImportConflict(
+              deviceId: event.deviceId,
+              seq: event.seq,
+              existingEventId: event.eventId,
+              incomingEventId: event.eventId,
+              existingSource: 'content_mismatch',
+            ),
+          );
+        }
         continue;
       }
 
@@ -181,6 +249,7 @@ final class LedgerImporter {
 
       accepted.add(event);
       acceptedIds.add(event.eventId);
+      acceptedHashes[event.eventId] = computeLedgerEventContentHash(raw);
       seqOwners[seqKey] = event.eventId;
     }
 
