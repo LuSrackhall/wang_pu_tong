@@ -82,7 +82,7 @@ Windows 签名为后续任务（Windows 构建与安装包）范围，预留 Sec
 2. **生成版本 PR**：确认 `main` 上的 Conventional Commits 完整；等待 Release Please 创建/更新版本 PR，CI 全绿后合并。
 3. **打标签**：Release Please 在版本 PR 合并后自动创建 `vX.Y.Z` 标签（也可由维护者按同一版本手工创建）。
 4. **stable 审批**：`release.yml` 的 release job 位于 `stable` Environment，等待 Required reviewer 审批。
-5. **提升产物**：按标签指向的 commit 找到 `edge-<YYYYMMDD-HHMM>-<short sha>`，下载全部资产并校验 `SHA256SUMS`；缺失 edge 产物时 workflow 直接失败，不会重新编译或使用占位产物。
+5. **提升产物**：按标签指向的 commit 找到 `edge-<YYYYMMDD-HHMM>-<short sha>`，下载全部资产；提升前断言 `wangputong-setup-*-x64.exe`、`wangputong-windows-x64-portable-*.zip`、`BUILD-INFO.txt`、`BUILD-INFO-windows.txt`、`SHA256SUMS` 全部存在，并严格校验全部哈希（任一缺失或校验失败即失败）；缺失 edge 产物时 workflow 直接失败，不会重新编译或使用占位产物。命名说明：`BUILD-INFO.txt` 来自 Android 任务，`BUILD-INFO-windows.txt` 来自 Windows 任务，二者都必须存在。
 6. **版本一致性**：`release.yml` 校验标签 `vX.Y.Z` 与 `apps/pos_app/pubspec.yaml` 的 `version` 完全一致，防止漏合版本 PR。
 7. **发布**：校验后的同名产物上传到 `vX.Y.Z` GitHub Release；stable Release 默认由 `gh release create --generate-notes` 按提交生成变更说明，release-please 的 `CHANGELOG.md` 仅用于版本 PR/人工参考。同 tag 的已有 Release 会以 `--clobber` 更新资产。
 8. **分发**：Android/鸿蒙 AAB/HAP 上传对应商店按比例放量；Windows zip 推送到自动更新通道。

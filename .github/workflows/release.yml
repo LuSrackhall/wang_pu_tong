@@ -104,13 +104,7 @@ jobs:
 
       - name: Verify edge artifact checksums
         shell: bash
-        run: |
-          set -euo pipefail
-          if [ ! -f dist/SHA256SUMS ]; then
-            echo "::error::edge 产物缺少 SHA256SUMS，无法验证提升产物"
-            exit 1
-          fi
-          ( cd dist && sha256sum --ignore-missing -c SHA256SUMS )
+        run: bash tools/release/verify-promotion-assets.sh dist
 
       - name: Record build info
         shell: bash
@@ -120,7 +114,8 @@ jobs:
             cat dist/BUILD-INFO.txt
             cat dist/BUILD-INFO.txt >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::warning::edge 产物缺少 BUILD-INFO.txt，签名状态未知"
+            echo "::error::edge 产物缺少 BUILD-INFO.txt，签名状态未知"
+            exit 1
           fi
 
       - name: Compute final checksums
