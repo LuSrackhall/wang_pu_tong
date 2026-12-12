@@ -1,0 +1,264 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger_core/ledger_core.dart';
+import 'package:pos_app/features/reports/domain/report_builder.dart';
+import 'package:pos_app/features/reports/domain/report_models.dart';
+
+import 'report_test_fixtures.dart';
+
+void main() {
+  group('LedgerReportBuilder', () {
+    test('日结、班结、设备与支付方式数字与事件投影一致', () {
+      final List<LedgerEvent> events = buildFixtureEvents();
+      final LedgerProjection projection = LedgerProjection.rebuild(events);
+      final ReportBundle bundle = const LedgerReportBuilder().build(
+        projection: projection,
+        events: events,
+        generatedAt: DateTime.utc(2026, 12, 13, 12),
+      );
+
+      expect(bundle.eventCount, 8);
+      expect(bundle.totals.grossSales, 115);
+      expect(bundle.totals.returnsTotal, 10);
+      expect(bundle.totals.voidsTotal, 25);
+      expect(bundle.totals.netSales, 80);
+      expect(bundle.totals.saleCount, 3);
+      expect(bundle.totals.returnCount, 1);
+      expect(bundle.totals.voidCount, 1);
+      expect(bundle.totals.paymentTotals, <String, num>{
+        'cash': 20,
+        'wechat': 20,
+        'card': 40,
+      });
+
+      expect(bundle.dailyReports, hasLength(2));
+      final DailySalesReport firstDay = bundle.dailyReports.first;
+      expect(firstDay.date, '2026-12-12');
+      expect(firstDay.totals.grossSales, 75);
+      expect(firstDay.totals.returnsTotal, 10);
+      expect(firstDay.totals.voidsTotal, 25);
+      expect(firstDay.totals.netSales, 40);
+      expect(firstDay.totals.saleCount, 2);
+      expect(firstDay.totals.returnCount, 1);
+      expect(firstDay.totals.voidCount, 1);
+      expect(firstDay.totals.paymentTotals, <String, num>{
+        'cash': 20,
+        'wechat': 20,
+      });
+      final DailySalesReport secondDay = bundle.dailyReports.last;
+      expect(secondDay.date, '2026-12-13');
+      expect(secondDay.totals.grossSales, 40);
+      expect(secondDay.totals.paymentTotals, <String, num>{'card': 40});
+
+      expect(bundle.shiftReports, hasLength(2));
+      final ShiftCashReport shift1 = bundle.shiftReports.first;
+      expect(shift1.shiftId, 'shift-1');
+      expect(shift1.closed, isTrue);
+      expect(shift1.openingCash, 100);
+      expect(shift1.expectedCash, 120);
+      expect(shift1.closingCash, 115);
+      expect(shift1.variance, -5);
+      expect(shift1.reportedExpectedCash, 120);
+      expect(shift1.reportedVariance, -5);
+      expect(shift1.hasCashDifference, isTrue);
+      expect(shift1.totals.grossSales, 75);
+      expect(shift1.totals.returnsTotal, 10);
+      expect(shift1.totals.voidsTotal, 25);
+      expect(shift1.totals.netSales, 40);
+      final ShiftCashReport shift2 = bundle.shiftReports.last;
+      expect(shift2.shiftId, 'shift-2');
+      expect(shift2.closed, isFalse);
+      expect(shift2.expectedCash, 50);
+      expect(shift2.closingCash, isNull);
+      expect(shift2.variance, isNull);
+      expect(shift2.hasCashDifference, isFalse);
+
+      expect(bundle.deviceReports, hasLength(2));
+      final DeviceSalesReport deviceA = bundle.deviceReports.first;
+      expect(deviceA.deviceId, 'device-a');
+      expect(deviceA.totals.grossSales, 75);
+      expect(deviceA.totals.returnsTotal, 0);
+      expect(deviceA.totals.voidsTotal, 25);
+      expect(deviceA.totals.netSales, 50);
+      expect(deviceA.totals.saleCount, 2);
+      expect(deviceA.totals.voidCount, 1);
+      expect(deviceA.totals.paymentTotals, <String, num>{
+        'cash': 30,
+        'wechat': 20,
+      });
+      final DeviceSalesReport deviceB = bundle.deviceReports.last;
+      expect(deviceB.deviceId, 'device-b');
+      expect(deviceB.totals.grossSales, 40);
+      expect(deviceB.totals.returnsTotal, 10);
+      expect(deviceB.totals.netSales, 30);
+      expect(deviceB.totals.saleCount, 1);
+      expect(deviceB.totals.returnCount, 1);
+      expect(deviceB.totals.paymentTotals, <String, num>{
+        'cash': -10,
+        'card': 40,
+      });
+
+      num sumOf(Iterable<num> values) =>
+          values.fold<num>(0, (num sum, num value) => sum + value);
+      expect(
+        sumOf(
+          bundle.deviceReports.map(
+            (DeviceSalesReport r) => r.totals.grossSales,
+          ),
+        ),
+        bundle.totals.grossSales,
+      );
+      expect(
+        sumOf(
+          bundle.deviceReports.map(
+            (DeviceSalesReport r) => r.totals.returnsTotal,
+          ),
+        ),
+        bundle.totals.returnsTotal,
+      );
+      expect(
+        sumOf(
+          bundle.deviceReports.map(
+            (DeviceSalesReport r) => r.totals.voidsTotal,
+          ),
+        ),
+        bundle.totals.voidsTotal,
+      );
+      expect(
+        sumOf(
+          bundle.deviceReports.map((DeviceSalesReport r) => r.totals.netSales),
+        ),
+        bundle.totals.netSales,
+      );
+
+      expect(bundle.discrepancies, hasLength(1));
+      expect(bundle.discrepancies.single.code, 'shift_cash_variance');
+      expect(bundle.discrepancies.single.referenceId, 'shift-1');
+      expect(bundle.discrepancies.single.delta, -5);
+    });
+
+    test('差异清单覆盖班结差异、申报不一致、孤儿引用与支付不平', () {
+      final Map<String, int> sequences = <String, int>{};
+      int nextSeq(String deviceId) {
+        sequences[deviceId] = (sequences[deviceId] ?? 0) + 1;
+        return sequences[deviceId]!;
+      }
+
+      LedgerEvent event({
+        required DateTime at,
+        required String type,
+        required Map<String, Object?> payload,
+      }) {
+        return LedgerEvent.create(
+          storeId: 'store-1',
+          deviceId: 'device-a',
+          seq: nextSeq('device-a'),
+          type: type,
+          payload: payload,
+          now: at,
+        );
+      }
+
+      final List<LedgerEvent> events = <LedgerEvent>[
+        event(
+          at: DateTime.utc(2026, 12, 14, 8),
+          type: 'shift.opened',
+          payload: <String, Object?>{
+            'shift_id': 'shift-x',
+            'operator_id': 'alice',
+            'opening_cash': 0,
+          },
+        ),
+        event(
+          at: DateTime.utc(2026, 12, 14, 9),
+          type: 'sale.committed',
+          payload: <String, Object?>{
+            'sale_id': 'sale-x',
+            'lines': <Object?>[
+              <String, Object?>{
+                'product_id': 'product-1',
+                'sku': 'SKU-1',
+                'name': '测试商品',
+                'qty': 1,
+                'unit_price': 10,
+                'discount': 0,
+              },
+            ],
+            'payments': <Object?>[
+              <String, Object?>{'method': 'cash', 'amount': 9},
+            ],
+            'total': 10,
+            'operator_id': 'alice',
+            'shift_id': 'shift-x',
+          },
+        ),
+        event(
+          at: DateTime.utc(2026, 12, 14, 10),
+          type: 'sale.voided',
+          payload: <String, Object?>{
+            'sale_id': 'missing-sale',
+            'reason': '测试',
+            'operator_id': 'alice',
+          },
+        ),
+        event(
+          at: DateTime.utc(2026, 12, 14, 11),
+          type: 'return.committed',
+          payload: <String, Object?>{
+            'return_id': 'return-x',
+            'original_sale_id': 'missing-sale',
+            'lines': <Object?>[
+              <String, Object?>{
+                'product_id': 'product-1',
+                'sku': 'SKU-1',
+                'name': '测试商品',
+                'qty': 1,
+                'unit_price': 5,
+                'discount': 0,
+              },
+            ],
+            'refund_method': 'cash',
+            'operator_id': 'alice',
+          },
+        ),
+        event(
+          at: DateTime.utc(2026, 12, 14, 12),
+          type: 'shift.closed',
+          payload: <String, Object?>{
+            'shift_id': 'shift-x',
+            'closing_cash': 5,
+            'expected_cash': 10,
+            'variance': 0,
+          },
+        ),
+      ];
+
+      final LedgerProjection projection = LedgerProjection.rebuild(events);
+      final ReportBundle bundle = const LedgerReportBuilder().build(
+        projection: projection,
+        events: events,
+        generatedAt: DateTime.utc(2026, 12, 14, 12),
+      );
+
+      final Set<String> codes = bundle.discrepancies
+          .map((DiscrepancyEntry entry) => entry.code)
+          .toSet();
+      expect(
+        codes,
+        containsAll(<String>[
+          'sale_payment_mismatch',
+          'orphan_void',
+          'orphan_return',
+          'shift_cash_variance',
+          'shift_variance_mismatch',
+          'shift_expected_cash_mismatch',
+        ]),
+      );
+      final DiscrepancyEntry cashVariance = bundle.discrepancies.firstWhere(
+        (DiscrepancyEntry entry) => entry.code == 'shift_cash_variance',
+      );
+      expect(cashVariance.expected, 9);
+      expect(cashVariance.actual, 5);
+      expect(cashVariance.delta, -4);
+    });
+  });
+}

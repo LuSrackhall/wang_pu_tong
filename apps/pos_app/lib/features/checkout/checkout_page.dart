@@ -1,0 +1,692 @@
+import 'dart:async';
+import 'dart:io';
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../products/product_formatters.dart';
+import '../returns/returns_page.dart';
+import '../shifts/widgets/shift_bar.dart';
+import 'application/checkout_controller.dart';
+import 'data/checkout_repository.dart';
+import 'data/checkout_repository_provider.dart';
+import 'domain/checkout_models.dart';
+import 'widgets/payment_dialog.dart';
+import 'widgets/price_override_dialog.dart';
+
+/// 收银首页：扫码/手输条码、购物车、挂单取单与结账。
+class CheckoutPage extends ConsumerStatefulWidget {
+  const CheckoutPage({super.key});
+
+  @override
+  ConsumerState<CheckoutPage> createState() => _CheckoutPageState();
+}
+
+class _CheckoutPageState extends ConsumerState<CheckoutPage> {
+  final TextEditingController _barcodeController = TextEditingController();
+  MobileScannerController? _scannerController;
+  bool _scannerOpen = false;
+  bool _busy = false;
+
+  bool get _isAndroid => Platform.isAndroid;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isAndroid) {
+      _scannerController = MobileScannerController(
+        formats: const <BarcodeFormat>[
+          BarcodeFormat.ean13,
+          BarcodeFormat.qrCode,
+        ],
+        detectionSpeed: DetectionSpeed.noDuplicates,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _barcodeController.dispose();
+    _scannerController?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AsyncValue<CheckoutState> checkout = ref.watch(
+      checkoutControllerProvider,
+    );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('收银'),
+        actions: <Widget>[
+          IconButton(
+            key: const ValueKey<String>('checkout-returns'),
+            tooltip: '退货与冲正',
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(builder: (_) => const ReturnsPage()),
+            ),
+            icon: const Icon(Icons.assignment_return),
+          ),
+          IconButton(
+            key: const ValueKey<String>('checkout-refresh'),
+            tooltip: '刷新',
+            onPressed: () => ref.invalidate(checkoutControllerProvider),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: checkout.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (Object error, StackTrace stackTrace) => _CheckoutErrorView(
+          message: '$error',
+          onRetry: () {
+            ref.invalidate(checkoutRepositoryProvider);
+            ref.invalidate(checkoutControllerProvider);
+          },
+        ),
+        data: _buildBody,
+      ),
+    );
+  }
+
+  Widget _buildBody(CheckoutState state) {
+    return Column(
+      children: <Widget>[
+        const CheckoutShiftBar(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  key: const ValueKey<String>('checkout-barcode-field'),
+                  controller: _barcodeController,
+                  decoration: const InputDecoration(
+                    labelText: '扫码或输入条码',
+                    prefixIcon: Icon(Icons.qr_code),
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => unawaited(_submitBarcode()),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                key: const ValueKey<String>('checkout-barcode-add'),
+                tooltip: '加入购物车',
+                onPressed: _busy ? null : () => unawaited(_submitBarcode()),
+                icon: const Icon(Icons.add_shopping_cart),
+              ),
+              if (_isAndroid) ...<Widget>[
+                const SizedBox(width: 4),
+                IconButton.filledTonal(
+                  key: const ValueKey<String>('checkout-scan-toggle'),
+                  tooltip: _scannerOpen ? '关闭扫码' : '打开扫码',
+                  onPressed: () {
+                    setState(() => _scannerOpen = !_scannerOpen);
+                  },
+                  icon: Icon(
+                    _scannerOpen ? Icons.close : Icons.qr_code_scanner,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (_scannerOpen) _buildScannerArea(),
+        Expanded(
+          child: state.cart.isEmpty
+              ? const _CheckoutEmptyView()
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  itemCount: state.cart.lines.length,
+                  itemBuilder: (BuildContext context, int index) {
+                    return _buildLine(state.cart.lines[index]);
+                  },
+                ),
+        ),
+        _buildSummary(state.cart),
+        _buildActions(state),
+      ],
+    );
+  }
+
+  Widget _buildScannerArea() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox(
+          height: 200,
+          child: MobileScanner(
+            controller: _scannerController,
+            onDetect: _handleDetection,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLine(CheckoutLine line) {
+    final CheckoutController controller = ref.read(
+      checkoutControllerProvider.notifier,
+    );
+    final TextTheme textTheme = Theme.of(context).textTheme;
+
+    return Card(
+      key: ValueKey<String>('checkout-line-${line.productId}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(line.name, style: textTheme.titleMedium),
+                  const SizedBox(height: 2),
+                  Text('SKU ${line.sku}', style: textTheme.bodySmall),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: <Widget>[
+                      if (line.priceOverridden) ...<Widget>[
+                        Text(
+                          formatMoney(line.originalPrice!),
+                          style: textTheme.bodySmall?.copyWith(
+                            decoration: TextDecoration.lineThrough,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Text(
+                        formatMoney(line.unitPrice),
+                        style: textTheme.bodyMedium,
+                      ),
+                      if (line.priceOverridden)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: Text(
+                            '授权：${line.priceOverriddenBy}',
+                            style: textTheme.bodySmall,
+                          ),
+                        ),
+                      IconButton(
+                        key: ValueKey<String>(
+                          'checkout-price-${line.productId}',
+                        ),
+                        tooltip: '改价',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _busy
+                            ? null
+                            : () => unawaited(_overridePrice(line)),
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                      ),
+                      IconButton(
+                        key: ValueKey<String>(
+                          'checkout-remove-${line.productId}',
+                        ),
+                        tooltip: '移除',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _busy
+                            ? null
+                            : () => unawaited(
+                                _run(
+                                  () => controller.removeLine(line.productId),
+                                ),
+                              ),
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    IconButton(
+                      key: ValueKey<String>(
+                        'checkout-qty-minus-${line.productId}',
+                      ),
+                      tooltip: '减少数量',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _busy
+                          ? null
+                          : () => unawaited(
+                              _run(
+                                () => controller.setQty(
+                                  line.productId,
+                                  line.qty - 1,
+                                ),
+                              ),
+                            ),
+                      icon: const Icon(Icons.remove_circle_outline),
+                    ),
+                    Text(
+                      '${line.qty}',
+                      key: ValueKey<String>('checkout-qty-${line.productId}'),
+                      style: textTheme.titleMedium,
+                    ),
+                    IconButton(
+                      key: ValueKey<String>(
+                        'checkout-qty-plus-${line.productId}',
+                      ),
+                      tooltip: '增加数量',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _busy
+                          ? null
+                          : () => unawaited(
+                              _run(
+                                () => controller.setQty(
+                                  line.productId,
+                                  line.qty + 1,
+                                ),
+                              ),
+                            ),
+                      icon: const Icon(Icons.add_circle_outline),
+                    ),
+                  ],
+                ),
+                Text(
+                  formatMoney(line.total),
+                  key: ValueKey<String>(
+                    'checkout-line-total-${line.productId}',
+                  ),
+                  style: textTheme.titleMedium,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSummary(CartDraft cart) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Row(
+        children: <Widget>[
+          Text(
+            '共 ${cart.totalQty} 件',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const Spacer(),
+          Text('合计 ', style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            formatMoney(cart.total),
+            key: const ValueKey<String>('checkout-total'),
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActions(CheckoutState state) {
+    final bool hasLines = state.cart.lines.isNotEmpty;
+    final CheckoutController controller = ref.read(
+      checkoutControllerProvider.notifier,
+    );
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                OutlinedButton(
+                  key: const ValueKey<String>('checkout-hold'),
+                  onPressed: hasLines && !_busy
+                      ? () => unawaited(_hold(state.cart))
+                      : null,
+                  child: const Text('挂单'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  key: const ValueKey<String>('checkout-retrieve'),
+                  onPressed: _busy ? null : () => unawaited(_retrieve(state)),
+                  child: Text('取单 (${state.heldOrders.length})'),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  key: const ValueKey<String>('checkout-clear'),
+                  onPressed: hasLines && !_busy
+                      ? () => unawaited(_run(controller.clear))
+                      : null,
+                  child: const Text('清空'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const ValueKey<String>('checkout-pay'),
+                onPressed: hasLines && !_busy
+                    ? () => unawaited(_checkout(state))
+                    : null,
+                child: Text('结账 ${formatMoney(state.cart.total)}'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _submitBarcode() async {
+    final String code = _barcodeController.text.trim();
+    if (code.isEmpty) {
+      return;
+    }
+    final CheckoutController controller = ref.read(
+      checkoutControllerProvider.notifier,
+    );
+    await _run(() async {
+      final AddProductOutcome outcome = await controller.addByBarcode(code);
+      switch (outcome) {
+        case AddProductOutcome.added:
+          _barcodeController.clear();
+        case AddProductOutcome.notFound:
+          throw CheckoutException('未找到条码 $code 对应的商品');
+        case AddProductOutcome.inactive:
+          throw CheckoutException('商品 $code 已停用');
+      }
+    });
+  }
+
+  void _handleDetection(BarcodeCapture capture) {
+    if (_busy) {
+      return;
+    }
+    for (final Barcode barcode in capture.barcodes) {
+      final String? rawValue = barcode.rawValue;
+      if (rawValue == null || rawValue.isEmpty) {
+        continue;
+      }
+      unawaited(_addScanned(rawValue));
+      return;
+    }
+  }
+
+  Future<void> _addScanned(String code) async {
+    final CheckoutController controller = ref.read(
+      checkoutControllerProvider.notifier,
+    );
+    await _run(() async {
+      final AddProductOutcome outcome = await controller.addByBarcode(code);
+      if (outcome == AddProductOutcome.added) {
+        if (mounted) {
+          setState(() => _scannerOpen = false);
+        }
+        return;
+      }
+      throw CheckoutException(
+        outcome == AddProductOutcome.inactive
+            ? '商品 $code 已停用'
+            : '未找到条码 $code 对应的商品',
+      );
+    });
+  }
+
+  Future<void> _overridePrice(CheckoutLine line) async {
+    final PriceOverrideRequest? request = await showCheckoutPriceDialog(
+      context,
+      line: line,
+    );
+    if (request == null || !mounted) {
+      return;
+    }
+    final CheckoutController controller = ref.read(
+      checkoutControllerProvider.notifier,
+    );
+    await _run(
+      () => controller.overridePrice(
+        productId: line.productId,
+        newPrice: request.newPrice,
+        operatorId: request.operatorId,
+        authorizationCode: request.authorizationCode,
+      ),
+      successMessage: '改价成功',
+    );
+  }
+
+  Future<void> _hold(CartDraft cart) async {
+    if (cart.isEmpty) {
+      _showMessage('购物车为空，无法挂单', error: true);
+      return;
+    }
+    final String? note = await showDialog<String>(
+      context: context,
+      builder: (BuildContext dialogContext) => const _HoldOrderDialog(),
+    );
+    if (note == null || !mounted) {
+      return;
+    }
+    final CheckoutController controller = ref.read(
+      checkoutControllerProvider.notifier,
+    );
+    await _run(() => controller.hold(note: note), successMessage: '已挂单');
+  }
+
+  Future<void> _retrieve(CheckoutState snapshot) async {
+    final List<CartDraft> drafts = snapshot.heldOrders;
+    if (drafts.isEmpty) {
+      _showMessage('暂无挂单', error: true);
+      return;
+    }
+    final String? selected = await showModalBottomSheet<String>(
+      context: context,
+      builder: (BuildContext sheetContext) {
+        return SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.all(16),
+            children: <Widget>[
+              Text('挂单列表', style: Theme.of(sheetContext).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              for (final CartDraft draft in drafts)
+                ListTile(
+                  key: ValueKey<String>('checkout-held-${draft.draftId}'),
+                  leading: const Icon(Icons.pause_circle_outline),
+                  title: Text(draft.note.isEmpty ? '未命名挂单' : draft.note),
+                  subtitle: Text(
+                    '${formatDateTime(draft.updatedAt)} · '
+                    '${draft.lines.length} 种商品 · ${formatMoney(draft.total)}',
+                  ),
+                  onTap: () => Navigator.of(sheetContext).pop(draft.draftId),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+    if (selected == null || !mounted) {
+      return;
+    }
+    final CheckoutController controller = ref.read(
+      checkoutControllerProvider.notifier,
+    );
+    await _run(() => controller.retrieve(selected), successMessage: '已取单');
+  }
+
+  Future<void> _checkout(CheckoutState snapshot) async {
+    if (snapshot.cart.isEmpty) {
+      _showMessage('购物车为空，无法结账', error: true);
+      return;
+    }
+    final PaymentDialogResult? result = await showCheckoutPaymentDialog(
+      context,
+      total: snapshot.cart.total,
+    );
+    if (result == null || !mounted) {
+      return;
+    }
+    final CheckoutController controller = ref.read(
+      checkoutControllerProvider.notifier,
+    );
+    await _run(() async {
+      final CommitSaleResult commit = await controller.checkout(
+        operatorId: result.operatorId,
+        payments: result.payments,
+      );
+      _showMessage(
+        commit.duplicate
+            ? '该收银单已提交过，未重复计账'
+            : '结账成功：${formatMoney(commit.receipt.total)}',
+      );
+    });
+  }
+
+  Future<void> _run(
+    Future<void> Function() action, {
+    String? successMessage,
+  }) async {
+    if (_busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await action();
+      if (mounted && successMessage != null) {
+        _showMessage(successMessage);
+      }
+    } on CheckoutException catch (error) {
+      if (mounted) {
+        _showMessage(error.message, error: true);
+      }
+    } on Object catch (error) {
+      if (mounted) {
+        _showMessage('操作失败：$error', error: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  void _showMessage(String message, {bool error = false}) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: error ? Theme.of(context).colorScheme.error : null,
+        ),
+      );
+  }
+}
+
+class _CheckoutEmptyView extends StatelessWidget {
+  const _CheckoutEmptyView();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(Icons.shopping_cart_outlined, size: 64),
+            const SizedBox(height: 16),
+            Text('购物车为空', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text('扫码或输入条码开始收银', style: Theme.of(context).textTheme.bodyMedium),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CheckoutErrorView extends StatelessWidget {
+  const _CheckoutErrorView({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(Icons.error_outline, size: 64),
+            const SizedBox(height: 16),
+            Text('收银数据加载失败', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text(message, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: onRetry, child: const Text('重试')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HoldOrderDialog extends StatefulWidget {
+  const _HoldOrderDialog();
+
+  @override
+  State<_HoldOrderDialog> createState() => _HoldOrderDialogState();
+}
+
+class _HoldOrderDialogState extends State<_HoldOrderDialog> {
+  final TextEditingController _noteController = TextEditingController();
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('挂单'),
+      content: TextField(
+        key: const ValueKey<String>('checkout-hold-note'),
+        controller: _noteController,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: '挂单备注（可选）',
+          hintText: '例如：顾客A、篮子2',
+          border: OutlineInputBorder(),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('checkout-hold-confirm'),
+          onPressed: () =>
+              Navigator.of(context).pop(_noteController.text.trim()),
+          child: const Text('确认挂单'),
+        ),
+      ],
+    );
+  }
+}

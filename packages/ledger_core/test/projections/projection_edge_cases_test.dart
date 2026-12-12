@@ -744,13 +744,13 @@ void main() {
       );
       expect(
         () => LedgerProjectionSnapshot.fromJson(<String, Object?>{
-          'schema_version': 1,
+          'schema_version': LedgerProjectionSnapshot.currentSchemaVersion,
           'state': 'bad',
         }),
         throwsFormatException,
       );
       final snapshot = LedgerProjectionSnapshot.fromJson(<String, Object?>{
-        'schema_version': 1,
+        'schema_version': LedgerProjectionSnapshot.currentSchemaVersion,
         'watermark': null,
         'vector': <String, Object?>{'device-a': 2},
         'applied_event_count': 2,

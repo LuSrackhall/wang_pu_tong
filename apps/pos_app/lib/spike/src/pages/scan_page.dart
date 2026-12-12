@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';

@@ -1,0 +1,159 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import '../domain/checkout_models.dart';
+import '../../products/product_formatters.dart';
+
+/// 改价对话框的提交内容。
+class PriceOverrideRequest {
+  const PriceOverrideRequest({
+    required this.newPrice,
+    required this.operatorId,
+    required this.authorizationCode,
+  });
+
+  final num newPrice;
+  final String operatorId;
+  final String authorizationCode;
+}
+
+/// 弹出购物车改价对话框；取消时返回 null。
+Future<PriceOverrideRequest?> showCheckoutPriceDialog(
+  BuildContext context, {
+  required CheckoutLine line,
+}) {
+  return showDialog<PriceOverrideRequest>(
+    context: context,
+    builder: (BuildContext context) => _CheckoutPriceDialog(line: line),
+  );
+}
+
+class _CheckoutPriceDialog extends StatefulWidget {
+  const _CheckoutPriceDialog({required this.line});
+
+  final CheckoutLine line;
+
+  @override
+  State<_CheckoutPriceDialog> createState() => _CheckoutPriceDialogState();
+}
+
+class _CheckoutPriceDialogState extends State<_CheckoutPriceDialog> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  late final TextEditingController _priceController;
+  late final TextEditingController _operatorController;
+  late final TextEditingController _pinController;
+
+  @override
+  void initState() {
+    super.initState();
+    _priceController = TextEditingController(
+      text: widget.line.unitPrice.toStringAsFixed(2),
+    );
+    _operatorController = TextEditingController(text: '店主');
+    _pinController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _priceController.dispose();
+    _operatorController.dispose();
+    _pinController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('改价（需管理授权）'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              '${widget.line.name} 当前单价：${formatMoney(widget.line.unitPrice)}',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey<String>('checkout-price-field'),
+              controller: _priceController,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '新单价',
+                prefixText: '¥ ',
+                border: OutlineInputBorder(),
+              ),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              validator: _validatePrice,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey<String>('checkout-price-operator-field'),
+              controller: _operatorController,
+              decoration: const InputDecoration(
+                labelText: '授权人',
+                border: OutlineInputBorder(),
+              ),
+              validator: (String? value) =>
+                  (value == null || value.trim().isEmpty) ? '请输入授权人' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const ValueKey<String>('checkout-price-pin-field'),
+              controller: _pinController,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: '管理授权码',
+                border: OutlineInputBorder(),
+              ),
+              validator: (String? value) =>
+                  (value == null || value.trim().isEmpty) ? '请输入管理授权码' : null,
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('checkout-price-confirm'),
+          onPressed: _submit,
+          child: const Text('确认改价'),
+        ),
+      ],
+    );
+  }
+
+  String? _validatePrice(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) {
+      return '请输入新单价';
+    }
+    final price = double.tryParse(text);
+    if (price == null) {
+      return '请输入有效金额';
+    }
+    if (price < 0) {
+      return '单价不能为负数';
+    }
+    return null;
+  }
+
+  void _submit() {
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+    Navigator.of(context).pop(
+      PriceOverrideRequest(
+        newPrice: double.parse(_priceController.text.trim()),
+        operatorId: _operatorController.text.trim(),
+        authorizationCode: _pinController.text.trim(),
+      ),
+    );
+  }
+}

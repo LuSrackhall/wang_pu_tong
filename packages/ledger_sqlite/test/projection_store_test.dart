@@ -213,4 +213,124 @@ void main() {
     expect(secondHash, firstHash);
     expect(projectionStore.stockFor('p1'), 15);
   });
+
+  test('盘点后追加晚到低 HLC 盘点：refresh/restore/rebuild 一致', () {
+    final base = DateTime.utc(2026, 4, 1, 9);
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'product.created',
+      payload: _productPayload('p1'),
+      now: base,
+    );
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _stockPayload('m-in', 'p1', 'in', 10),
+      now: base.add(const Duration(milliseconds: 100)),
+    );
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _stockPayload('m-adjust-a', 'p1', 'adjust', 5),
+      now: base.add(const Duration(seconds: 1)),
+    );
+
+    final projectionStore = SqliteProjectionStore(eventStore);
+    projectionStore.rebuild(initialStock: <String, num>{'p1': 0});
+    expect(projectionStore.stockFor('p1'), 5);
+
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-b',
+      type: 'stock.moved',
+      payload: _stockPayload('m-adjust-b', 'p1', 'adjust', 3),
+      now: base.add(const Duration(milliseconds: 500)),
+    );
+
+    final refreshed = projectionStore.refresh();
+    expect(projectionStore.stockFor('p1'), 5);
+    expect(refreshed.appliedEventCount, 4);
+
+    final restoredStore = SqliteProjectionStore(eventStore);
+    final restored = restoredStore.restore();
+    expect(restoredStore.stockFor('p1'), 5);
+    expect(restored.appliedEventCount, 4);
+
+    final rebuilt = LedgerProjection(initialStock: <String, num>{'p1': 0})
+      ..applyAll(eventStore.eventsByHlc());
+    expect(rebuilt.inventory.stockFor('p1'), 5);
+  });
+
+  test('旧快照未 refresh 直接 restore 也会因盘点增量重建', () {
+    final base = DateTime.utc(2026, 4, 1, 9);
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'product.created',
+      payload: _productPayload('p1'),
+      now: base,
+    );
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _stockPayload('m-in', 'p1', 'in', 10),
+      now: base.add(const Duration(milliseconds: 100)),
+    );
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _stockPayload('m-adjust-a', 'p1', 'adjust', 5),
+      now: base.add(const Duration(seconds: 1)),
+    );
+
+    final projectionStore = SqliteProjectionStore(eventStore);
+    projectionStore.rebuild(initialStock: <String, num>{'p1': 0});
+    expect(projectionStore.stockFor('p1'), 5);
+
+    // 晚到低 HLC 盘点事件，不先 refresh()，旧快照仍然只有修复后状态。
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-b',
+      type: 'stock.moved',
+      payload: _stockPayload('m-adjust-b', 'p1', 'adjust', 3),
+      now: base.add(const Duration(milliseconds: 500)),
+    );
+
+    final restoredStore = SqliteProjectionStore(eventStore);
+    final restored = restoredStore.restore();
+    expect(restoredStore.stockFor('p1'), 5);
+    expect(restored.appliedEventCount, 4);
+  });
+
+  test('旧 schema 快照视为缓存未命中并全量重建', () {
+    _append(eventStore, 'product.created', _productPayload('p1'), 1);
+    _append(eventStore, 'stock.moved', _stockPayload('m1', 'p1', 'in', 5), 2);
+
+    final projectionStore = SqliteProjectionStore(eventStore);
+    projectionStore.rebuild(initialStock: <String, num>{'p1': 10});
+
+    eventStore.saveSnapshot(
+      snapshotId: 'legacy-v1',
+      projection: SqliteProjectionStore.projectionName,
+      watermark: Hlc(
+        physical: DateTime.utc(2030).millisecondsSinceEpoch,
+        logical: 0,
+        deviceId: 'device-a',
+      ),
+      vector: <String, int>{'device-a': 2},
+      schemaVersion: 1,
+      contentHash: 'legacy',
+      state: <String, Object?>{'bogus': true},
+    );
+
+    final restoredStore = SqliteProjectionStore(eventStore);
+    final restored = restoredStore.restore();
+    expect(restored.appliedEventCount, 2);
+    expect(restoredStore.stockFor('p1'), 15);
+  });
 }

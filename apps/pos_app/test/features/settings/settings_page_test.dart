@@ -1,0 +1,152 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/app/app.dart';
+import 'package:pos_app/app/ledger/ledger_providers.dart';
+import 'package:pos_app/app/device/device_info.dart';
+import 'package:pos_app/app/logging/app_logger.dart';
+import 'package:pos_app/features/checkout/data/checkout_local_store.dart';
+import 'package:pos_app/features/checkout/data/checkout_repository.dart';
+import 'package:pos_app/features/checkout/data/checkout_repository_provider.dart';
+import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
+import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/products/data/product_repository_provider.dart';
+
+void main() {
+  testWidgets('设置页可进入设备信息页', (WidgetTester tester) async {
+    final AppLogger logger = AppLogger();
+    addTearDown(logger.dispose);
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    final productRepository = ProductRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+    final checkoutRepository = CheckoutRepository(
+      eventStore: store,
+      localStore: CheckoutLocalStore(store.database),
+      productRepository: productRepository,
+      permissions: CheckoutPermissions(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          deviceInfoProvider.overrideWithValue(
+            const DeviceInfo(
+              appVersion: '9.9.9',
+              platform: 'android',
+              osVersion: 'Android 14',
+              processorCount: 8,
+              dartVersion: 'Dart 3.14.3',
+            ),
+          ),
+          appLoggerProvider.overrideWithValue(logger),
+          productRepositoryProvider.overrideWith(
+            (Ref ref) async => productRepository,
+          ),
+          checkoutRepositoryProvider.overrideWith(
+            (Ref ref) async => checkoutRepository,
+          ),
+        ],
+        child: const WangPuTongApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
+    await tester.pumpAndSettle();
+    expect(find.text('设备信息'), findsOneWidget);
+    expect(find.text('诊断日志'), findsOneWidget);
+    expect(find.text('关于'), findsOneWidget);
+
+    await tester.tap(find.text('设备信息'));
+    await tester.pumpAndSettle();
+    expect(find.text('9.9.9'), findsOneWidget);
+    expect(find.text('Android'), findsOneWidget);
+    expect(find.text('8'), findsOneWidget);
+  });
+
+  testWidgets('设置页可修改管理授权码且旧码失效', (WidgetTester tester) async {
+    final AppLogger logger = AppLogger();
+    addTearDown(logger.dispose);
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    final productRepository = ProductRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+    final checkoutRepository = CheckoutRepository(
+      eventStore: store,
+      localStore: CheckoutLocalStore(store.database),
+      productRepository: productRepository,
+      permissions: CheckoutPermissions(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          deviceInfoProvider.overrideWithValue(
+            const DeviceInfo(
+              appVersion: '9.9.9',
+              platform: 'android',
+              osVersion: 'Android 14',
+              processorCount: 8,
+              dartVersion: 'Dart 3.14.3',
+            ),
+          ),
+          appLoggerProvider.overrideWithValue(logger),
+          productRepositoryProvider.overrideWith(
+            (Ref ref) async => productRepository,
+          ),
+          checkoutRepositoryProvider.overrideWith(
+            (Ref ref) async => checkoutRepository,
+          ),
+        ],
+        child: const WangPuTongApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('settings-change-pin')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('change-pin-old')),
+      CheckoutPermissions.defaultManagerPin,
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('change-pin-new')),
+      '4321',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('change-pin-confirm')),
+      '4321',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('change-pin-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('管理授权码已更新'), findsOneWidget);
+    expect(checkoutRepository.verifyManagerPin('4321'), isTrue);
+    expect(
+      checkoutRepository.verifyManagerPin(
+        CheckoutPermissions.defaultManagerPin,
+      ),
+      isFalse,
+    );
+  });
+}

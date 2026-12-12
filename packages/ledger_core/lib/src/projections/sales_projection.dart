@@ -5,6 +5,7 @@ import 'projection_support.dart';
 /// 收银单中的一行商品。
 final class SaleLine {
   const SaleLine({
+    this.lineId,
     required this.productId,
     required this.sku,
     required this.name,
@@ -12,6 +13,12 @@ final class SaleLine {
     required this.unitPrice,
     required this.discount,
   });
+
+  /// 行标识：同一收银单内唯一，用于按行退货。
+  ///
+  /// 旧事件没有该字段，由 [SaleRecord.fromJson]/投影按
+  /// `事件 ID:行序号` 稳定补全。
+  final String? lineId;
 
   final String productId;
   final String sku;
@@ -24,6 +31,7 @@ final class SaleLine {
   num get total => qty * unitPrice - discount;
 
   Map<String, Object?> toJson() => <String, Object?>{
+    if (lineId != null) 'line_id': lineId,
     'product_id': productId,
     'sku': sku,
     'name': name,
@@ -32,14 +40,23 @@ final class SaleLine {
     'discount': discount,
   };
 
-  factory SaleLine.fromJson(Map<String, Object?> json) => SaleLine(
-    productId: projectionString(json, 'product_id'),
-    sku: projectionString(json, 'sku'),
-    name: projectionString(json, 'name'),
-    qty: projectionNumber(json, 'qty'),
-    unitPrice: projectionNumber(json, 'unit_price'),
-    discount: projectionNumber(json, 'discount'),
-  );
+  factory SaleLine.fromJson(
+    Map<String, Object?> json, {
+    String? fallbackLineId,
+  }) {
+    final rawLineId = json['line_id'];
+    return SaleLine(
+      lineId: rawLineId is String && rawLineId.isNotEmpty
+          ? rawLineId
+          : fallbackLineId,
+      productId: projectionString(json, 'product_id'),
+      sku: projectionString(json, 'sku'),
+      name: projectionString(json, 'name'),
+      qty: projectionNumber(json, 'qty'),
+      unitPrice: projectionNumber(json, 'unit_price'),
+      discount: projectionNumber(json, 'discount'),
+    );
+  }
 }
 
 /// 一笔支付方式与金额。
@@ -120,14 +137,19 @@ final class SaleRecord {
     if (hlcJson is! Map) {
       throw const FormatException('sale hlc must be a map');
     }
+    final eventId = projectionString(json, 'event_id');
     final linesJson = json['lines'];
     final paymentsJson = json['payments'];
     return SaleRecord(
       saleId: projectionString(json, 'sale_id'),
       lines: <SaleLine>[
         if (linesJson is List)
-          for (final raw in linesJson)
-            if (raw is Map) SaleLine.fromJson(Map<String, Object?>.from(raw)),
+          for (var index = 0; index < linesJson.length; index++)
+            if (linesJson[index] is Map)
+              SaleLine.fromJson(
+                Map<String, Object?>.from(linesJson[index] as Map),
+                fallbackLineId: '$eventId:$index',
+              ),
       ],
       payments: <PaymentRecord>[
         if (paymentsJson is List)
@@ -329,10 +351,14 @@ final class SalesProjection {
     if (_sales.containsKey(saleId)) {
       return;
     }
-    final lines = projectionMapList(
-      payload,
-      'lines',
-    ).map(SaleLine.fromJson).toList(growable: false);
+    final rawLines = projectionMapList(payload, 'lines');
+    final lines = <SaleLine>[
+      for (var index = 0; index < rawLines.length; index++)
+        SaleLine.fromJson(
+          rawLines[index],
+          fallbackLineId: '${event.eventId}:$index',
+        ),
+    ];
     final payments = projectionMapList(
       payload,
       'payments',

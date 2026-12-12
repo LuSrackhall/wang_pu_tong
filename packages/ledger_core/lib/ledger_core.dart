@@ -6,6 +6,11 @@ library;
 
 export 'src/event.dart';
 export 'src/hlc.dart';
+export 'src/import_export/export_manifest.dart';
+export 'src/import_export/import_report.dart';
+export 'src/import_export/ledger_export_bundle.dart';
+export 'src/import_export/ledger_exporter.dart';
+export 'src/import_export/ledger_importer.dart';
 export 'src/projections/inventory_projection.dart';
 export 'src/projections/ledger_projection.dart';
 export 'src/projections/product_projection.dart';

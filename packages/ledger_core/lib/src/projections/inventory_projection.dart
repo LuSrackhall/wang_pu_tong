@@ -75,6 +75,11 @@ final class StockMovementRecord {
 ///
 /// 不存在可变的库存字段：当前库存始终等于
 /// `初始库存 + Σ(入库 − 出库 + 盘点差额)`，可从库存流水完整重建。
+///
+/// 盘点（`adjust`）的差额 `qty − 当时库存` 只在全量 HLC 重放路径可确定；
+/// 库存流水记录一经生成即携带稳定 `delta`，因此增量路径不得直接对
+/// `adjust` 事件做 `catchUp`，检测到盘点事件时必须触发全量重建，
+/// 否则同一事件集按不同到达顺序会得到不同库存。
 final class InventoryProjection {
   InventoryProjection({Map<String, num> initialStock = const <String, num>{}})
     : _initialStock = Map<String, num>.from(initialStock) {

@@ -1,0 +1,170 @@
+import 'dart:convert';
+
+import 'package:ledger_sqlite/ledger_sqlite.dart';
+
+import 'backup_file_service.dart';
+
+/// 备份业务错误。
+final class BackupException implements Exception {
+  BackupException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 导出结果。
+class BackupExportResult {
+  const BackupExportResult({
+    required this.filePath,
+    required this.eventCount,
+    required this.contentHash,
+    required this.from,
+    required this.to,
+  });
+
+  final String filePath;
+  final int eventCount;
+  final String contentHash;
+  final DateTime? from;
+  final DateTime? to;
+}
+
+/// 应用层备份与换机恢复服务。
+///
+/// 导出复用 [LedgerExporter] 的完整性与幂等语义；导入复用 [LedgerImporter]
+/// 的校验、冲突报告与店铺身份恢复，保证「导入→继续追加→再次导出」闭环。
+class BackupService {
+  BackupService({
+    required SqliteEventStore eventStore,
+    required BackupFileService fileService,
+    DateTime Function()? clock,
+  }) : _eventStore = eventStore,
+       _fileService = fileService,
+       _clock = clock ?? DateTime.now;
+
+  /// 本地账本占位店铺 ID；视为「尚未配置」，导入时允许被 manifest 采纳。
+  static const String placeholderStoreId = 'local-store';
+
+  final SqliteEventStore _eventStore;
+  final BackupFileService _fileService;
+  final DateTime Function() _clock;
+
+  /// 导出（全量或时间范围）并写入文件，返回结果供界面展示与分享。
+  Future<BackupExportResult> export({DateTime? from, DateTime? to}) async {
+    final String storeId = _effectiveStoreId();
+    final String? deviceId = _eventStore.meta('device_id');
+    final List<LedgerEvent> events = _readAllEvents();
+    final bundle = LedgerExporter(
+      storeId: storeId,
+      deviceId: deviceId,
+    ).export(events, from: from, to: to, exportedAt: _clock());
+    final DateTime now = _clock();
+    final String stamp =
+        '${now.year}${_two(now.month)}${_two(now.day)}-'
+        '${_two(now.hour)}${_two(now.minute)}${_two(now.second)}';
+    final String suggestedName = from == null && to == null
+        ? 'wang_pu_tong_backup_$stamp.json'
+        : 'wang_pu_tong_backup_${stamp}_range.json';
+    final String path = await _fileService.saveExport(
+      suggestedName,
+      bundle.encode(),
+    );
+    return BackupExportResult(
+      filePath: path,
+      eventCount: bundle.events.length,
+      contentHash: bundle.manifest.contentHash,
+      from: from,
+      to: to,
+    );
+  }
+
+  /// 选择备份文件并导入，返回导入报告。
+  Future<ImportReport> importFromFile() async {
+    final String? path = await _fileService.pickImportFile();
+    if (path == null) {
+      throw BackupException('未选择备份文件');
+    }
+    final String content = await _fileService.readFile(path);
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(content);
+    } on FormatException catch (error) {
+      throw BackupException('备份文件不是有效 JSON：${error.message}');
+    }
+    if (decoded is! Map) {
+      throw BackupException('备份文件格式不正确');
+    }
+    final LedgerExportBundle bundle;
+    try {
+      bundle = LedgerExportBundle.fromJson(Map<String, Object?>.from(decoded));
+    } on LedgerExportException catch (error) {
+      throw BackupException('备份文件校验失败：${error.message}');
+    }
+
+    final String? rawLocalStoreId = _eventStore.meta('store_id');
+    final String localStoreId = rawLocalStoreId ?? '';
+    final bool hasRealStoreId =
+        localStoreId.isNotEmpty && localStoreId != placeholderStoreId;
+    final String manifestStoreId = bundle.manifest.storeId;
+    if (!hasRealStoreId &&
+        _eventStore.count() > 0 &&
+        manifestStoreId != localStoreId) {
+      throw BackupException(
+        '当前设备已有 ${_eventStore.count()} 条本地账本事件，'
+        '无法直接恢复为店铺 $manifestStoreId 的备份；'
+        '请先在空设备上恢复，或导出并清空本地数据后再导入',
+      );
+    }
+    final bool needsAdoption =
+        !hasRealStoreId && localStoreId != manifestStoreId;
+    if (needsAdoption) {
+      // 让导入器把 manifest.storeId 采纳为本地店铺身份。
+      _eventStore.setMeta('store_id', '');
+    }
+    final importer = LedgerImporter(
+      target: _eventStore,
+      batchRecorder: _eventStore,
+      expectedStoreId: hasRealStoreId ? localStoreId : null,
+    );
+    var imported = false;
+    try {
+      final report = importer.import(bundle, importedAt: _clock());
+      imported = true;
+      return report;
+    } finally {
+      if (needsAdoption && !imported) {
+        _eventStore.setMeta('store_id', rawLocalStoreId ?? '');
+      }
+    }
+  }
+
+  /// 分享已导出的备份文件。
+  Future<void> share(String path) => _fileService.shareFile(path);
+
+  String _effectiveStoreId() {
+    final String? storeId = _eventStore.meta('store_id');
+    if (storeId == null || storeId.isEmpty) {
+      return placeholderStoreId;
+    }
+    return storeId;
+  }
+
+  List<LedgerEvent> _readAllEvents() {
+    final events = <LedgerEvent>[];
+    Hlc? cursor;
+    const pageSize = 1000;
+    while (true) {
+      final page = _eventStore.eventsByHlc(after: cursor, limit: pageSize);
+      events.addAll(page);
+      if (page.length < pageSize) {
+        break;
+      }
+      cursor = page.last.hlc;
+    }
+    return events;
+  }
+
+  static String _two(int value) => value.toString().padLeft(2, '0');
+}

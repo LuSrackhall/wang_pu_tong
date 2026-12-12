@@ -86,6 +86,7 @@ final class PayloadField {
     this.required = true,
     this.allowedValues,
     this.listElementFields = const <String, PayloadFieldKind>{},
+    this.listElementOptionalFields = const <String>{},
   });
 
   final PayloadFieldKind kind;
@@ -94,8 +95,14 @@ final class PayloadField {
   /// 当 [kind] 为 [PayloadFieldKind.string] 时允许的枚举值。
   final Set<String>? allowedValues;
 
-  /// 当 [kind] 为 [PayloadFieldKind.list] 且元素为对象时，每个元素的必填字段。
+  /// 当 [kind] 为 [PayloadFieldKind.list] 且元素为对象时的各字段类型。
+  ///
+  /// 默认所有列出的字段都是必填；列在 [listElementOptionalFields] 中的
+  /// 字段可省略（用于只增不改的向后兼容演进）。
   final Map<String, PayloadFieldKind> listElementFields;
+
+  /// [listElementFields] 中允许省略的字段名。
+  final Set<String> listElementOptionalFields;
 }
 
 /// 某一种事件类型的 payload schema。
@@ -189,6 +196,9 @@ final class EventPayloadSchema {
             final elementName = '$name[$index].${elementField.key}';
             if (!element.containsKey(elementField.key) ||
                 element[elementField.key] == null) {
+              if (field.listElementOptionalFields.contains(elementField.key)) {
+                continue;
+              }
               throw FormatException(
                 '${eventType.wireName} payload is missing required field '
                 '"$elementName"',
@@ -231,132 +241,138 @@ final class EventPayloadSchema {
 /// 第一版全部事件类型的 payload schema 注册表。
 abstract final class EventSchemaRegistry {
   /// 按事件类型索引的 payload schema。
-  static const Map<LedgerEventType, EventPayloadSchema> schemas =
-      <LedgerEventType, EventPayloadSchema>{
-        LedgerEventType.saleCommitted: EventPayloadSchema(
-          eventType: LedgerEventType.saleCommitted,
-          fields: <String, PayloadField>{
-            'sale_id': PayloadField(PayloadFieldKind.string),
-            'lines': PayloadField(
-              PayloadFieldKind.list,
-              listElementFields: <String, PayloadFieldKind>{
-                'product_id': PayloadFieldKind.string,
-                'sku': PayloadFieldKind.string,
-                'name': PayloadFieldKind.string,
-                'qty': PayloadFieldKind.number,
-                'unit_price': PayloadFieldKind.number,
-                'discount': PayloadFieldKind.number,
-              },
-            ),
-            'payments': PayloadField(
-              PayloadFieldKind.list,
-              listElementFields: <String, PayloadFieldKind>{
-                'method': PayloadFieldKind.string,
-                'amount': PayloadFieldKind.number,
-              },
-            ),
-            'total': PayloadField(PayloadFieldKind.number),
-            'operator_id': PayloadField(PayloadFieldKind.string),
-            'shift_id': PayloadField(PayloadFieldKind.string),
+  static const Map<LedgerEventType, EventPayloadSchema>
+  schemas = <LedgerEventType, EventPayloadSchema>{
+    LedgerEventType.saleCommitted: EventPayloadSchema(
+      eventType: LedgerEventType.saleCommitted,
+      fields: <String, PayloadField>{
+        'sale_id': PayloadField(PayloadFieldKind.string),
+        'lines': PayloadField(
+          PayloadFieldKind.list,
+          listElementFields: <String, PayloadFieldKind>{
+            'line_id': PayloadFieldKind.string,
+            'product_id': PayloadFieldKind.string,
+            'sku': PayloadFieldKind.string,
+            'name': PayloadFieldKind.string,
+            'qty': PayloadFieldKind.number,
+            'unit_price': PayloadFieldKind.number,
+            'discount': PayloadFieldKind.number,
+          },
+          listElementOptionalFields: <String>{'line_id'},
+        ),
+        'payments': PayloadField(
+          PayloadFieldKind.list,
+          listElementFields: <String, PayloadFieldKind>{
+            'method': PayloadFieldKind.string,
+            'amount': PayloadFieldKind.number,
           },
         ),
-        LedgerEventType.saleVoided: EventPayloadSchema(
-          eventType: LedgerEventType.saleVoided,
-          fields: <String, PayloadField>{
-            'sale_id': PayloadField(PayloadFieldKind.string),
-            'reason': PayloadField(PayloadFieldKind.string),
-            'operator_id': PayloadField(PayloadFieldKind.string),
+        'total': PayloadField(PayloadFieldKind.number),
+        'operator_id': PayloadField(PayloadFieldKind.string),
+        'shift_id': PayloadField(PayloadFieldKind.string),
+      },
+    ),
+    LedgerEventType.saleVoided: EventPayloadSchema(
+      eventType: LedgerEventType.saleVoided,
+      fields: <String, PayloadField>{
+        'sale_id': PayloadField(PayloadFieldKind.string),
+        'reason': PayloadField(PayloadFieldKind.string),
+        'operator_id': PayloadField(PayloadFieldKind.string),
+      },
+    ),
+    LedgerEventType.returnCommitted: EventPayloadSchema(
+      eventType: LedgerEventType.returnCommitted,
+      fields: <String, PayloadField>{
+        'return_id': PayloadField(PayloadFieldKind.string),
+        'original_sale_id': PayloadField(PayloadFieldKind.string),
+        'lines': PayloadField(
+          PayloadFieldKind.list,
+          listElementFields: <String, PayloadFieldKind>{
+            'line_id': PayloadFieldKind.string,
+            'product_id': PayloadFieldKind.string,
+            'sku': PayloadFieldKind.string,
+            'name': PayloadFieldKind.string,
+            'qty': PayloadFieldKind.number,
+            'unit_price': PayloadFieldKind.number,
+            'discount': PayloadFieldKind.number,
           },
+          listElementOptionalFields: <String>{'line_id'},
         ),
-        LedgerEventType.returnCommitted: EventPayloadSchema(
-          eventType: LedgerEventType.returnCommitted,
-          fields: <String, PayloadField>{
-            'return_id': PayloadField(PayloadFieldKind.string),
-            'original_sale_id': PayloadField(PayloadFieldKind.string),
-            'lines': PayloadField(
-              PayloadFieldKind.list,
-              listElementFields: <String, PayloadFieldKind>{
-                'product_id': PayloadFieldKind.string,
-                'sku': PayloadFieldKind.string,
-                'name': PayloadFieldKind.string,
-                'qty': PayloadFieldKind.number,
-                'unit_price': PayloadFieldKind.number,
-                'discount': PayloadFieldKind.number,
-              },
-            ),
-            'refund_method': PayloadField(PayloadFieldKind.string),
-            'operator_id': PayloadField(PayloadFieldKind.string),
-          },
+        'refund_method': PayloadField(PayloadFieldKind.string),
+        'operator_id': PayloadField(PayloadFieldKind.string),
+      },
+    ),
+    LedgerEventType.stockMoved: EventPayloadSchema(
+      eventType: LedgerEventType.stockMoved,
+      fields: <String, PayloadField>{
+        'movement_id': PayloadField(PayloadFieldKind.string),
+        'product_id': PayloadField(PayloadFieldKind.string),
+        'direction': PayloadField(
+          PayloadFieldKind.string,
+          allowedValues: <String>{'in', 'out', 'adjust'},
         ),
-        LedgerEventType.stockMoved: EventPayloadSchema(
-          eventType: LedgerEventType.stockMoved,
-          fields: <String, PayloadField>{
-            'movement_id': PayloadField(PayloadFieldKind.string),
-            'product_id': PayloadField(PayloadFieldKind.string),
-            'direction': PayloadField(
-              PayloadFieldKind.string,
-              allowedValues: <String>{'in', 'out', 'adjust'},
-            ),
-            'qty': PayloadField(PayloadFieldKind.number),
-            'reason': PayloadField(PayloadFieldKind.string),
-            'reference': PayloadField(PayloadFieldKind.string),
-          },
-        ),
-        LedgerEventType.productCreated: EventPayloadSchema(
-          eventType: LedgerEventType.productCreated,
-          fields: <String, PayloadField>{
-            'product_id': PayloadField(PayloadFieldKind.string),
-            'sku': PayloadField(PayloadFieldKind.string),
-            'name': PayloadField(PayloadFieldKind.string),
-            'category': PayloadField(PayloadFieldKind.string),
-            'unit': PayloadField(PayloadFieldKind.string),
-            'initial_price': PayloadField(PayloadFieldKind.number),
-          },
-        ),
-        LedgerEventType.productUpdated: EventPayloadSchema(
-          eventType: LedgerEventType.productUpdated,
-          fields: <String, PayloadField>{
-            'product_id': PayloadField(PayloadFieldKind.string),
-            'changed_fields': PayloadField(PayloadFieldKind.list),
-            'old_values': PayloadField(PayloadFieldKind.map),
-          },
-        ),
-        LedgerEventType.priceChanged: EventPayloadSchema(
-          eventType: LedgerEventType.priceChanged,
-          fields: <String, PayloadField>{
-            'product_id': PayloadField(PayloadFieldKind.string),
-            'old_price': PayloadField(PayloadFieldKind.number),
-            'new_price': PayloadField(PayloadFieldKind.number),
-            'effective_at': PayloadField(PayloadFieldKind.string),
-            'operator_id': PayloadField(PayloadFieldKind.string),
-          },
-        ),
-        LedgerEventType.shiftOpened: EventPayloadSchema(
-          eventType: LedgerEventType.shiftOpened,
-          fields: <String, PayloadField>{
-            'shift_id': PayloadField(PayloadFieldKind.string),
-            'operator_id': PayloadField(PayloadFieldKind.string),
-            'opening_cash': PayloadField(PayloadFieldKind.number),
-          },
-        ),
-        LedgerEventType.shiftClosed: EventPayloadSchema(
-          eventType: LedgerEventType.shiftClosed,
-          fields: <String, PayloadField>{
-            'shift_id': PayloadField(PayloadFieldKind.string),
-            'closing_cash': PayloadField(PayloadFieldKind.number),
-            'expected_cash': PayloadField(PayloadFieldKind.number),
-            'variance': PayloadField(PayloadFieldKind.number),
-          },
-        ),
-        LedgerEventType.storeSettingsUpdated: EventPayloadSchema(
-          eventType: LedgerEventType.storeSettingsUpdated,
-          fields: <String, PayloadField>{
-            'key': PayloadField(PayloadFieldKind.string),
-            'value': PayloadField(PayloadFieldKind.any),
-            'operator_id': PayloadField(PayloadFieldKind.string),
-          },
-        ),
-      };
+        'qty': PayloadField(PayloadFieldKind.number),
+        'reason': PayloadField(PayloadFieldKind.string),
+        'reference': PayloadField(PayloadFieldKind.string),
+        'operator_id': PayloadField(PayloadFieldKind.string, required: false),
+        'authorized_by': PayloadField(PayloadFieldKind.string, required: false),
+      },
+    ),
+    LedgerEventType.productCreated: EventPayloadSchema(
+      eventType: LedgerEventType.productCreated,
+      fields: <String, PayloadField>{
+        'product_id': PayloadField(PayloadFieldKind.string),
+        'sku': PayloadField(PayloadFieldKind.string),
+        'name': PayloadField(PayloadFieldKind.string),
+        'category': PayloadField(PayloadFieldKind.string),
+        'unit': PayloadField(PayloadFieldKind.string),
+        'initial_price': PayloadField(PayloadFieldKind.number),
+      },
+    ),
+    LedgerEventType.productUpdated: EventPayloadSchema(
+      eventType: LedgerEventType.productUpdated,
+      fields: <String, PayloadField>{
+        'product_id': PayloadField(PayloadFieldKind.string),
+        'changed_fields': PayloadField(PayloadFieldKind.list),
+        'old_values': PayloadField(PayloadFieldKind.map),
+      },
+    ),
+    LedgerEventType.priceChanged: EventPayloadSchema(
+      eventType: LedgerEventType.priceChanged,
+      fields: <String, PayloadField>{
+        'product_id': PayloadField(PayloadFieldKind.string),
+        'old_price': PayloadField(PayloadFieldKind.number),
+        'new_price': PayloadField(PayloadFieldKind.number),
+        'effective_at': PayloadField(PayloadFieldKind.string),
+        'operator_id': PayloadField(PayloadFieldKind.string),
+      },
+    ),
+    LedgerEventType.shiftOpened: EventPayloadSchema(
+      eventType: LedgerEventType.shiftOpened,
+      fields: <String, PayloadField>{
+        'shift_id': PayloadField(PayloadFieldKind.string),
+        'operator_id': PayloadField(PayloadFieldKind.string),
+        'opening_cash': PayloadField(PayloadFieldKind.number),
+      },
+    ),
+    LedgerEventType.shiftClosed: EventPayloadSchema(
+      eventType: LedgerEventType.shiftClosed,
+      fields: <String, PayloadField>{
+        'shift_id': PayloadField(PayloadFieldKind.string),
+        'closing_cash': PayloadField(PayloadFieldKind.number),
+        'expected_cash': PayloadField(PayloadFieldKind.number),
+        'variance': PayloadField(PayloadFieldKind.number),
+      },
+    ),
+    LedgerEventType.storeSettingsUpdated: EventPayloadSchema(
+      eventType: LedgerEventType.storeSettingsUpdated,
+      fields: <String, PayloadField>{
+        'key': PayloadField(PayloadFieldKind.string),
+        'value': PayloadField(PayloadFieldKind.any),
+        'operator_id': PayloadField(PayloadFieldKind.string),
+      },
+    ),
+  };
 
   /// 返回指定事件类型的 payload schema。
   static EventPayloadSchema schemaFor(LedgerEventType type) => schemas[type]!;
