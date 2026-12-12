@@ -62,6 +62,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     _barcodeFocusNode.dispose();
     _scannerController?.dispose();
     unawaited(_scanSubscription?.cancel());
+    unawaited(_boundHardware?.scanner.stop());
     super.dispose();
   }
 
@@ -69,7 +70,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     if (identical(hardware, _boundHardware)) {
       return;
     }
+    final PosHardware? previous = _boundHardware;
     _boundHardware = hardware;
+    if (previous != null) {
+      unawaited(previous.scanner.stop());
+    }
     unawaited(_scanSubscription?.cancel());
     _scanSubscription = hardware.scanner.scans.listen(_handleHardwareScan);
     unawaited(_startScanner(hardware));

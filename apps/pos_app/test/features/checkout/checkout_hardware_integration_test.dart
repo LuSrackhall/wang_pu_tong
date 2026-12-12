@@ -103,10 +103,21 @@ class _FakePosHardware implements PosHardware {
 
 DateTime _fixedClock() => DateTime.utc(2026, 2, 3, 10, 30);
 
+class _HardwareHolder {
+  _HardwareHolder(this.value);
+
+  _FakePosHardware value;
+}
+
+final Provider<_HardwareHolder> _hardwareHolderProvider =
+    Provider<_HardwareHolder>((Ref ref) => throw UnimplementedError());
+
 Future<_FakePosHardware> _pumpCheckoutPage(
   WidgetTester tester, {
   HardwareSettings settings = const HardwareSettings(),
   int scannerFailures = 0,
+  _FakePosHardware? existingHardware,
+  _HardwareHolder? hardwareHolder,
 }) async {
   final SqliteEventStore store = SqliteEventStore(openInMemoryLedgerDatabase());
   addTearDown(store.database.dispose);
@@ -141,7 +152,8 @@ Future<_FakePosHardware> _pumpCheckoutPage(
     unit: '瓶',
     initialPrice: 3.5,
   );
-  final _FakePosHardware hardware = _FakePosHardware();
+  final _FakePosHardware hardware =
+      hardwareHolder?.value ?? existingHardware ?? _FakePosHardware();
   hardware.fakeScanner.failuresRemaining = scannerFailures;
 
   await tester.pumpWidget(
@@ -153,7 +165,14 @@ Future<_FakePosHardware> _pumpCheckoutPage(
         shiftRepositoryProvider.overrideWith(
           (Ref ref) async => shiftRepository,
         ),
-        posHardwareProvider.overrideWithValue(hardware),
+        if (hardwareHolder == null)
+          posHardwareProvider.overrideWithValue(hardware)
+        else ...[
+          _hardwareHolderProvider.overrideWithValue(hardwareHolder),
+          posHardwareProvider.overrideWith(
+            (Ref ref) => ref.watch(_hardwareHolderProvider).value,
+          ),
+        ],
         initialHardwareSettingsProvider.overrideWithValue(settings),
       ],
       child: const MaterialApp(home: CheckoutPage()),
@@ -213,5 +232,43 @@ void main() {
     expect(find.textContaining('扫码枪不可用'), findsNothing);
     expect(hardware.fakeScanner.isRunning, isTrue);
     expect(hardware.fakeScanner.startCount, 2);
+  });
+
+  testWidgets('页面销毁与重新进入时停止并重启扫码硬件', (WidgetTester tester) async {
+    final _FakePosHardware first = _FakePosHardware();
+    await _pumpCheckoutPage(tester, existingHardware: first);
+    expect(first.fakeScanner.startCount, greaterThanOrEqualTo(1));
+    expect(first.fakeScanner.isRunning, isTrue);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    expect(first.fakeScanner.stopCount, greaterThanOrEqualTo(1));
+    expect(first.fakeScanner.isRunning, isFalse);
+
+    await _pumpCheckoutPage(tester, existingHardware: first);
+    expect(first.fakeScanner.startCount, greaterThanOrEqualTo(2));
+    expect(first.fakeScanner.isRunning, isTrue);
+  });
+
+  testWidgets('切换 posHardwareProvider 时停止旧扫码器并启动新扫码器', (
+    WidgetTester tester,
+  ) async {
+    final _FakePosHardware first = _FakePosHardware();
+    final _FakePosHardware second = _FakePosHardware();
+    final _HardwareHolder holder = _HardwareHolder(first);
+    await _pumpCheckoutPage(tester, hardwareHolder: holder);
+    expect(first.fakeScanner.isRunning, isTrue);
+
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(CheckoutPage)),
+    );
+    holder.value = second;
+    container.invalidate(posHardwareProvider);
+    await tester.pumpAndSettle();
+
+    expect(first.fakeScanner.stopCount, greaterThanOrEqualTo(1));
+    expect(first.fakeScanner.isRunning, isFalse);
+    expect(second.fakeScanner.startCount, greaterThanOrEqualTo(1));
+    expect(second.fakeScanner.isRunning, isTrue);
   });
 }
