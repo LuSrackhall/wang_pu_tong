@@ -37,6 +37,35 @@ class _FakeSerialPortConnection implements SerialPortConnection {
   }
 }
 
+class _FailingOnceSerialPortConnection implements SerialPortConnection {
+  final StreamController<Uint8List> _controller =
+      StreamController<Uint8List>.broadcast();
+  int openAttempts = 0;
+
+  @override
+  Stream<Uint8List> get data => _controller.stream;
+
+  void emit(List<int> bytes) {
+    _controller.add(Uint8List.fromList(bytes));
+  }
+
+  @override
+  Future<void> open() async {
+    openAttempts += 1;
+    if (openAttempts == 1) {
+      throw const HardwareException('无法打开串口 COM9（错误码 5）');
+    }
+  }
+
+  @override
+  Future<void> write(Uint8List bytes) async {}
+
+  @override
+  Future<void> close() async {
+    await _controller.close();
+  }
+}
+
 void main() {
   test('串口扫码按行拆分并支持分片到达', () async {
     final _FakeSerialPortConnection connection = _FakeSerialPortConnection();
@@ -88,6 +117,43 @@ void main() {
 
     await scanner.stop();
     expect(connection.closed, isTrue);
+  });
+
+  test('打开失败后可重试并恢复运行', () async {
+    final _FailingOnceSerialPortConnection connection =
+        _FailingOnceSerialPortConnection();
+    final SerialBarcodeScanner scanner = SerialBarcodeScanner(
+      connection: connection,
+    );
+    final List<ScanEvent> events = <ScanEvent>[];
+    final StreamSubscription<ScanEvent> subscription = scanner.scans.listen(
+      events.add,
+    );
+    addTearDown(() async {
+      await subscription.cancel();
+      await scanner.dispose();
+    });
+
+    await expectLater(
+      scanner.start(),
+      throwsA(
+        isA<HardwareException>().having(
+          (HardwareException error) => error.message,
+          'message',
+          contains('COM9'),
+        ),
+      ),
+    );
+    expect(scanner.isRunning, isFalse);
+    expect(connection.openAttempts, 1);
+
+    await scanner.start();
+    expect(scanner.isRunning, isTrue);
+    expect(connection.openAttempts, 2);
+
+    connection.emit(<int>[..._bytes('RETRY123\r\n')]);
+    await pumpEventQueue();
+    expect(events.single.code, 'RETRY123');
   });
 }
 

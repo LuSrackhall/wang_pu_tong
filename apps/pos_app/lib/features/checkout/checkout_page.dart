@@ -36,6 +36,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
 
   PosHardware? _boundHardware;
   StreamSubscription<ScanEvent>? _scanSubscription;
+  String? _scannerError;
   String? _lastDisplaySignature;
 
   bool get _isAndroid => Platform.isAndroid;
@@ -77,8 +78,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   Future<void> _startScanner(PosHardware hardware) async {
     try {
       await hardware.scanner.start();
+      if (mounted) {
+        setState(() => _scannerError = null);
+      }
     } catch (error) {
       debugPrint('扫码枪启动失败：$error');
+      if (mounted) {
+        setState(() => _scannerError = '$error');
+      }
     }
   }
 
@@ -194,6 +201,31 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
             ],
           ),
         ),
+        if (_scannerError != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Card(
+              key: const ValueKey<String>('checkout-scanner-error'),
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: <Widget>[
+                    const Icon(Icons.warning_amber_rounded),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('扫码枪不可用：$_scannerError')),
+                    TextButton(
+                      key: const ValueKey<String>('checkout-scanner-retry'),
+                      onPressed: _boundHardware == null
+                          ? null
+                          : () => unawaited(_startScanner(_boundHardware!)),
+                      child: const Text('重试'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         if (_scannerOpen) _buildScannerArea(),
         Expanded(
           child: state.cart.isEmpty

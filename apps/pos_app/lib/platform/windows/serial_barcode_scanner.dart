@@ -34,9 +34,20 @@ class SerialBarcodeScanner implements BarcodeScanner {
     if (_running) {
       return;
     }
-    _running = true;
-    await _connection.open();
-    _subscription = _connection.data.listen(_onData);
+    try {
+      await _connection.open();
+      _subscription = _connection.data.listen(_onData);
+      _running = true;
+    } catch (error) {
+      _running = false;
+      await _subscription?.cancel();
+      _subscription = null;
+      _buffer.clear();
+      if (error is HardwareException) {
+        rethrow;
+      }
+      throw HardwareException('无法打开串口：$error');
+    }
   }
 
   void _onData(Uint8List chunk) {

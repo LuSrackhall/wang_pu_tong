@@ -10,6 +10,10 @@ enum ScannerMode {
   final String label;
 
   static ScannerMode fromCode(String? code) {
+    if (code == null) {
+      // 旧配置缺少 scanner_mode 字段时保持默认的 HID 键盘楔入。
+      return ScannerMode.hidKeyboard;
+    }
     for (final ScannerMode mode in values) {
       if (mode.code == code) {
         return mode;

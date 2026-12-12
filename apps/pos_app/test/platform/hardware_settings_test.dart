@@ -55,6 +55,13 @@ void main() {
     expect(settings.scannerSerialPort, 'COM1');
   });
 
+  test('缺少 scanner_mode 字段的旧配置默认 HID 键盘', () {
+    final HardwareSettings settings = HardwareSettings.fromJson(
+      <String, Object?>{},
+    );
+    expect(settings.scannerMode, ScannerMode.hidKeyboard);
+  });
+
   test('copyWith 仅覆盖指定字段', () {
     const HardwareSettings settings = HardwareSettings(printerName: 'A');
     final HardwareSettings updated = settings.copyWith(printerName: 'B');

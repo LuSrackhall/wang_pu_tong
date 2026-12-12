@@ -22,6 +22,9 @@ class _FakeScanner implements BarcodeScanner {
   final StreamController<ScanEvent> _controller =
       StreamController<ScanEvent>.broadcast();
   bool running = false;
+  int startCount = 0;
+  int stopCount = 0;
+  int failuresRemaining = 0;
 
   @override
   bool get isRunning => running;
@@ -30,10 +33,20 @@ class _FakeScanner implements BarcodeScanner {
   Stream<ScanEvent> get scans => _controller.stream;
 
   @override
-  Future<void> start() async => running = true;
+  Future<void> start() async {
+    startCount += 1;
+    if (failuresRemaining > 0) {
+      failuresRemaining -= 1;
+      throw const HardwareException('无法打开串口 COM9（错误码 5）');
+    }
+    running = true;
+  }
 
   @override
-  Future<void> stop() async => running = false;
+  Future<void> stop() async {
+    stopCount += 1;
+    running = false;
+  }
 }
 
 class _FakePrinter implements PosReceiptPrinter {
@@ -90,63 +103,72 @@ class _FakePosHardware implements PosHardware {
 
 DateTime _fixedClock() => DateTime.utc(2026, 2, 3, 10, 30);
 
+Future<_FakePosHardware> _pumpCheckoutPage(
+  WidgetTester tester, {
+  HardwareSettings settings = const HardwareSettings(),
+  int scannerFailures = 0,
+}) async {
+  final SqliteEventStore store = SqliteEventStore(openInMemoryLedgerDatabase());
+  addTearDown(store.database.dispose);
+  final ProductRepository productRepository = ProductRepository(
+    eventStore: store,
+    projectionStore: SqliteProjectionStore(store),
+    storeId: 'store-test',
+    deviceId: 'device-test',
+    clock: _fixedClock,
+  );
+  final CheckoutRepository checkoutRepository = CheckoutRepository(
+    eventStore: store,
+    localStore: CheckoutLocalStore(store.database),
+    productRepository: productRepository,
+    permissions: CheckoutPermissions(store),
+    storeId: 'store-test',
+    deviceId: 'device-test',
+    clock: _fixedClock,
+  );
+  final ShiftRepository shiftRepository = ShiftRepository(
+    eventStore: store,
+    projectionStore: SqliteProjectionStore(store),
+    storeId: 'store-test',
+    deviceId: 'device-test',
+    clock: _fixedClock,
+  );
+  shiftRepository.openShift(operatorId: '店员', openingCash: 0);
+  productRepository.createProduct(
+    sku: '6901234567890',
+    name: '可口可乐',
+    category: '饮料',
+    unit: '瓶',
+    initialPrice: 3.5,
+  );
+  final _FakePosHardware hardware = _FakePosHardware();
+  hardware.fakeScanner.failuresRemaining = scannerFailures;
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        checkoutRepositoryProvider.overrideWith(
+          (Ref ref) async => checkoutRepository,
+        ),
+        shiftRepositoryProvider.overrideWith(
+          (Ref ref) async => shiftRepository,
+        ),
+        posHardwareProvider.overrideWithValue(hardware),
+        initialHardwareSettingsProvider.overrideWithValue(settings),
+      ],
+      child: const MaterialApp(home: CheckoutPage()),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return hardware;
+}
+
 void main() {
   testWidgets('现金结账后自动打印小票并打开钱箱', (WidgetTester tester) async {
-    final SqliteEventStore store = SqliteEventStore(
-      openInMemoryLedgerDatabase(),
+    final _FakePosHardware hardware = await _pumpCheckoutPage(
+      tester,
+      settings: const HardwareSettings(printerName: 'XP-58'),
     );
-    addTearDown(store.database.dispose);
-    final ProductRepository productRepository = ProductRepository(
-      eventStore: store,
-      projectionStore: SqliteProjectionStore(store),
-      storeId: 'store-test',
-      deviceId: 'device-test',
-      clock: _fixedClock,
-    );
-    final CheckoutRepository checkoutRepository = CheckoutRepository(
-      eventStore: store,
-      localStore: CheckoutLocalStore(store.database),
-      productRepository: productRepository,
-      permissions: CheckoutPermissions(store),
-      storeId: 'store-test',
-      deviceId: 'device-test',
-      clock: _fixedClock,
-    );
-    final ShiftRepository shiftRepository = ShiftRepository(
-      eventStore: store,
-      projectionStore: SqliteProjectionStore(store),
-      storeId: 'store-test',
-      deviceId: 'device-test',
-      clock: _fixedClock,
-    );
-    shiftRepository.openShift(operatorId: '店员', openingCash: 0);
-    productRepository.createProduct(
-      sku: '6901234567890',
-      name: '可口可乐',
-      category: '饮料',
-      unit: '瓶',
-      initialPrice: 3.5,
-    );
-    final _FakePosHardware hardware = _FakePosHardware();
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          checkoutRepositoryProvider.overrideWith(
-            (Ref ref) async => checkoutRepository,
-          ),
-          shiftRepositoryProvider.overrideWith(
-            (Ref ref) async => shiftRepository,
-          ),
-          posHardwareProvider.overrideWithValue(hardware),
-          initialHardwareSettingsProvider.overrideWithValue(
-            const HardwareSettings(printerName: 'XP-58'),
-          ),
-        ],
-        child: const MaterialApp(home: CheckoutPage()),
-      ),
-    );
-    await tester.pumpAndSettle();
 
     await tester.enterText(
       find.byKey(const ValueKey<String>('checkout-barcode-field')),
@@ -168,5 +190,28 @@ void main() {
     expect(hardware.fakePrinter.receipts, hasLength(1));
     expect(hardware.fakePrinter.receipts.single.total, 3.5);
     expect(hardware.fakeDrawer.opens, 1);
+  });
+
+  testWidgets('串口扫码启动失败显示提示并可重试', (WidgetTester tester) async {
+    final _FakePosHardware hardware = await _pumpCheckoutPage(
+      tester,
+      scannerFailures: 1,
+    );
+
+    expect(find.textContaining('扫码枪不可用'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('checkout-scanner-retry')),
+      findsOneWidget,
+    );
+    expect(hardware.fakeScanner.isRunning, isFalse);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-scanner-retry')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('扫码枪不可用'), findsNothing);
+    expect(hardware.fakeScanner.isRunning, isTrue);
+    expect(hardware.fakeScanner.startCount, 2);
   });
 }
