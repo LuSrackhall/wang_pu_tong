@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
 import '../../products/data/product_repository.dart';
@@ -231,15 +233,22 @@ class CheckoutRepository {
       createdAt: _clock(),
     );
 
+    final fingerprint = _draftFingerprint(draft);
     final existingEventId = _localStore.committedEventId(draft.saleId);
     if (existingEventId != null) {
-      _localStore.delete(draft.draftId);
-      return CommitSaleResult(
-        saleId: draft.saleId,
-        eventId: existingEventId,
-        duplicate: true,
-        receipt: receipt,
+      final String? existingFingerprint = _localStore.committedFingerprint(
+        draft.saleId,
       );
+      if (existingFingerprint != null && existingFingerprint == fingerprint) {
+        _localStore.delete(draft.draftId);
+        return CommitSaleResult(
+          saleId: draft.saleId,
+          eventId: existingEventId,
+          duplicate: true,
+          receipt: receipt,
+        );
+      }
+      throw CheckoutException('该收银单已提交，草稿内容与已提交收据不一致，请重新开单');
     }
 
     final now = _clock();
@@ -286,13 +295,14 @@ class CheckoutRepository {
         saleId: draft.saleId,
         eventId: event.eventId,
         committedAt: now,
+        fingerprint: fingerprint,
       );
+      _localStore.delete(draft.draftId);
       database.execute('COMMIT');
     } catch (_) {
       database.execute('ROLLBACK');
       rethrow;
     }
-    _localStore.delete(draft.draftId);
 
     return CommitSaleResult(
       saleId: draft.saleId,
@@ -300,5 +310,21 @@ class CheckoutRepository {
       duplicate: false,
       receipt: receipt,
     );
+  }
+
+  /// 草稿内容稳定指纹：行标识（缺失时用草稿内位置）、商品、数量、单价、
+  /// 折扣排序后 JSON，再加总额。用于识别「已提交后又编辑」的草稿。
+  static String _draftFingerprint(CartDraft draft) {
+    final List<String> lines = <String>[
+      for (var index = 0; index < draft.lines.length; index++)
+        jsonEncode(<String, Object?>{
+          'line_id': draft.lines[index].lineId ?? '${draft.draftId}:$index',
+          'product_id': draft.lines[index].productId,
+          'qty': draft.lines[index].qty,
+          'unit_price': draft.lines[index].unitPrice,
+          'discount': draft.lines[index].discount,
+        }),
+    ]..sort();
+    return jsonEncode(<String, Object?>{'lines': lines, 'total': draft.total});
   }
 }

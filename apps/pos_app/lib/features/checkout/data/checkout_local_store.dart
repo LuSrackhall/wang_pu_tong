@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS checkout_drafts (
 CREATE TABLE IF NOT EXISTS checkout_committed_sales (
   sale_id TEXT NOT NULL PRIMARY KEY,
   event_id TEXT NOT NULL,
-  committed_at_ms INTEGER NOT NULL
+  committed_at_ms INTEGER NOT NULL,
+  fingerprint TEXT
 ) WITHOUT ROWID
 ''',
   ];
@@ -106,18 +107,38 @@ ON CONFLICT (draft_id) DO UPDATE SET
     return rows.isEmpty ? null : rows.first['event_id'] as String;
   }
 
+  /// 已提交收银单的内容指纹；旧记录无指纹时返回 null。
+  String? committedFingerprint(String saleId) {
+    final rows = _db.select(
+      'SELECT fingerprint FROM checkout_committed_sales WHERE sale_id = ?',
+      <Object?>[saleId],
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    final value = rows.first['fingerprint'];
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
   void markCommitted({
     required String saleId,
     required String eventId,
     required DateTime committedAt,
+    String? fingerprint,
   }) {
     _db.execute(
       '''
-INSERT INTO checkout_committed_sales (sale_id, event_id, committed_at_ms)
-VALUES (?, ?, ?)
+INSERT INTO checkout_committed_sales (
+  sale_id, event_id, committed_at_ms, fingerprint
+) VALUES (?, ?, ?, ?)
 ON CONFLICT (sale_id) DO NOTHING
 ''',
-      <Object?>[saleId, eventId, committedAt.toUtc().millisecondsSinceEpoch],
+      <Object?>[
+        saleId,
+        eventId,
+        committedAt.toUtc().millisecondsSinceEpoch,
+        fingerprint,
+      ],
     );
   }
 
@@ -156,6 +177,15 @@ ON CONFLICT (sale_id) DO NOTHING
   void _ensureSchema() {
     for (final statement in _schemaStatements) {
       _db.execute(statement);
+    }
+    final columns = _db.select('PRAGMA table_info(checkout_committed_sales)');
+    final hasFingerprint = columns.any(
+      (Row row) => row['name'] == 'fingerprint',
+    );
+    if (!hasFingerprint) {
+      _db.execute(
+        'ALTER TABLE checkout_committed_sales ADD COLUMN fingerprint TEXT',
+      );
     }
   }
 }

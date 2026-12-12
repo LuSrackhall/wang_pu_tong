@@ -181,6 +181,124 @@ void main() {
       expect(projection.sales.summary.saleCount, 1);
     });
 
+    test('崩溃窗口恢复的草稿被编辑后提交应报错且不重复计账', () {
+      final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct();
+      final draft = harness.draftWith(product, qty: 2);
+
+      final first = harness.checkoutRepository.commitSale(
+        draft: draft,
+        operatorId: '店员小王',
+        payments: const <CheckoutPayment>[
+          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        ],
+        shiftId: 'shift-test',
+      );
+
+      final recovered = draft.copyWith(
+        lines: <CheckoutLine>[
+          ...draft.lines,
+          CheckoutLine.fromProduct(product),
+        ],
+        updatedAt: DateTime.utc(2026, 2, 3, 10, 45),
+      );
+      harness.checkoutRepository.saveDraft(recovered);
+
+      expect(
+        () => harness.checkoutRepository.commitSale(
+          draft: recovered,
+          operatorId: '店员小王',
+          payments: const <CheckoutPayment>[
+            CheckoutPayment(method: PaymentMethods.cash, amount: 10.5),
+          ],
+          shiftId: 'shift-test',
+        ),
+        throwsA(
+          predicate<CheckoutException>(
+            (CheckoutException error) => error.message.contains('不一致'),
+          ),
+        ),
+      );
+
+      final saleEvents = harness.store
+          .eventsForDevice('device-test')
+          .where((LedgerEvent event) => event.type == 'sale.committed')
+          .toList();
+      expect(saleEvents, hasLength(1));
+      expect(saleEvents.single.eventId, first.eventId);
+      expect(saleEvents.single.payload['total'], 7);
+      final localStore = CheckoutLocalStore(harness.store.database);
+      expect(localStore.activeDraft()!.draftId, draft.draftId);
+    });
+
+    test('事务失败回滚后草稿保留且无提交标记', () {
+      final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct();
+      final draft = harness.draftWith(product);
+
+      harness.store.database.execute(
+        "CREATE TRIGGER fail_committed BEFORE INSERT ON "
+        "checkout_committed_sales BEGIN SELECT RAISE(ABORT, 'forced'); END;",
+      );
+      addTearDown(() {
+        harness.store.database.execute('DROP TRIGGER IF EXISTS fail_committed');
+      });
+
+      expect(
+        () => harness.checkoutRepository.commitSale(
+          draft: draft,
+          operatorId: '店员小王',
+          payments: const <CheckoutPayment>[
+            CheckoutPayment(method: PaymentMethods.cash, amount: 3.5),
+          ],
+          shiftId: 'shift-test',
+        ),
+        throwsA(anything),
+      );
+
+      expect(
+        harness.store
+            .eventsForDevice('device-test')
+            .where((LedgerEvent event) => event.type == 'sale.committed'),
+        isEmpty,
+      );
+      final localStore = CheckoutLocalStore(harness.store.database);
+      expect(localStore.committedEventId(draft.saleId), isNull);
+      expect(localStore.activeDraft()!.draftId, draft.draftId);
+    });
+
+    test('旧记录无指纹时拒绝重复提交', () {
+      final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct();
+      final draft = harness.draftWith(product);
+      harness.store.database.execute(
+        'INSERT INTO checkout_committed_sales '
+        '(sale_id, event_id, committed_at_ms) VALUES (?, ?, ?)',
+        <Object?>[draft.saleId, 'legacy-event', 1],
+      );
+
+      expect(
+        () => harness.checkoutRepository.commitSale(
+          draft: draft,
+          operatorId: '店员小王',
+          payments: const <CheckoutPayment>[
+            CheckoutPayment(method: PaymentMethods.cash, amount: 3.5),
+          ],
+          shiftId: 'shift-test',
+        ),
+        throwsA(isA<CheckoutException>()),
+      );
+      expect(
+        harness.store
+            .eventsForDevice('device-test')
+            .where((LedgerEvent event) => event.type == 'sale.committed'),
+        isEmpty,
+      );
+    });
+
     test('支付金额合计不一致时拒绝提交且不写事件', () {
       final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
       addTearDown(harness.store.database.dispose);
