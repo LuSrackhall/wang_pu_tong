@@ -56,6 +56,16 @@ class SettingsPage extends ConsumerWidget {
           ),
           Card(
             child: ListTile(
+              key: const ValueKey<String>('settings-sync'),
+              leading: const Icon(Icons.sync_outlined),
+              title: const Text('同步状态'),
+              subtitle: const Text('各设备链路状态、最后同步时间与数据新鲜度'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/sync'),
+            ),
+          ),
+          Card(
+            child: ListTile(
               key: const ValueKey<String>('settings-backup'),
               leading: const Icon(Icons.backup_outlined),
               title: const Text('备份与恢复'),
