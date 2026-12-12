@@ -218,7 +218,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag="edge-${GITHUB_SHA::7}"
+          short="${GITHUB_SHA::7}"
+          tag="$(gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -- "-${short}$" | head -n1 || true)"
+          if [ -z "$tag" ]; then
+            tag="edge-$(date -u +%Y%m%d-%H%M)-${short}"
+          fi
           notes="自动构建的 edge 渠道产物。commit: ${GITHUB_SHA}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             find dist -maxdepth 1 -type f -print0 | sort -z | xargs -0 -r gh release upload "$tag" --clobber --repo "$GITHUB_REPOSITORY"

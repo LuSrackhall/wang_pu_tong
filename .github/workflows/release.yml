@@ -55,13 +55,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          edge_tag="edge-$(git rev-parse --short=7 "${TAG}^{commit}")"
-          if gh release download "$edge_tag" --pattern '*' --dir dist --repo "$GITHUB_REPOSITORY"; then
+          short="$(git rev-parse --short=7 "${TAG}^{commit}")"
+          edge_tag="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -- "-${short}$" | head -n1 || true)"
+          if [ -n "$edge_tag" ] && gh release download "$edge_tag" --pattern '*' --dir dist --repo "$GITHUB_REPOSITORY"; then
             echo "downloaded edge artifacts from $edge_tag"
           else
-            echo "::warning::edge release $edge_tag not found; generating placeholder stable artifact"
+            echo "::warning::edge release for commit ${short} not found; generating placeholder stable artifact"
             printf '%s\n' \
-              "placeholder stable artifact: no edge release found for ${TAG} (${edge_tag})." \
+              "placeholder stable artifact: no edge release found for ${TAG} (commit ${short})." \
               > dist/stable-placeholder.txt
           fi
 

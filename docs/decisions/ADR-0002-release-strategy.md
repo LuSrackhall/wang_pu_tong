@@ -14,7 +14,7 @@
 采用 **主干开发 + edge 持续部署 + stable 持续交付**：
 
 1. **主干开发（trunk-based）**：小 PR、频繁合并 `main`；不做长期分支。
-2. **edge 渠道自动持续部署**：`main` 每次 CI 通过自动构建 Android APK/AAB、Windows 安装包（鸿蒙 HAP 视环境），发布 GitHub Pre-release `edge-<sha>`，供内部/种子店安装。
+2. **edge 渠道自动持续部署**：`main` 每次 CI 通过自动构建 Android APK/AAB、Windows 安装包（鸿蒙 HAP 视环境），发布 GitHub Pre-release `edge-<YYYYMMDD-HHMM>-<sha>`，供内部/种子店安装。
 3. **stable 渠道持续交付**：用 `release-please` + Conventional Commits 自动生成版本号与 changelog；打 `v*` tag 后，把 edge 已测试的同一产物提升为 stable Release，不重新编译。
 4. **渠道分级**：`edge` → `beta` → `stable`；stable 需 GitHub Environment 人工审批。
 5. **分阶段放量**：Android/鸿蒙商店 staged rollout；Windows 自动更新分波；保留上一版安装包用于回滚。
