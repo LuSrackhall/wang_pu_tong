@@ -1,0 +1,79 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
+import '../hlc.dart';
+import 'projection_support.dart';
+
+/// 账本投影的完整快照。
+///
+/// 快照只用于加速恢复；事件账本始终是权威数据源。快照携带已应用的最大
+/// HLC 水位与版本向量，恢复时只需回放水位之后的事件。
+final class LedgerProjectionSnapshot {
+  LedgerProjectionSnapshot({
+    required this.schemaVersion,
+    required this.watermark,
+    required Map<String, int> vector,
+    this.appliedEventCount = 0,
+    required Map<String, Object?> state,
+  }) : vector = Map<String, int>.unmodifiable(vector),
+       state = Map<String, Object?>.unmodifiable(state);
+
+  /// 当前投影快照 schema 版本。
+  static const int currentSchemaVersion = 1;
+
+  final int schemaVersion;
+  final Hlc? watermark;
+  final Map<String, int> vector;
+  final int appliedEventCount;
+  final Map<String, Object?> state;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'schema_version': schemaVersion,
+    'watermark': watermark?.toJson(),
+    'vector': <String, Object?>{
+      for (final entry in vector.entries) entry.key: entry.value,
+    },
+    'applied_event_count': appliedEventCount,
+    'state': state,
+  };
+
+  factory LedgerProjectionSnapshot.fromJson(Map<String, Object?> json) {
+    final schemaVersion = json['schema_version'];
+    if (schemaVersion is! int) {
+      throw const FormatException('projection snapshot schema_version missing');
+    }
+    if (schemaVersion != currentSchemaVersion) {
+      throw FormatException(
+        'unsupported projection snapshot schema_version $schemaVersion '
+        '(supported: $currentSchemaVersion)',
+      );
+    }
+    final watermarkJson = json['watermark'];
+    final vectorJson = json['vector'];
+    final stateJson = json['state'];
+    if (stateJson is! Map) {
+      throw const FormatException('projection snapshot state must be a map');
+    }
+    return LedgerProjectionSnapshot(
+      schemaVersion: schemaVersion,
+      watermark: watermarkJson is Map
+          ? Hlc.fromJson(Map<String, Object?>.from(watermarkJson))
+          : null,
+      vector: <String, int>{
+        if (vectorJson is Map)
+          for (final entry in vectorJson.entries)
+            entry.key.toString(): (entry.value as num).toInt(),
+      },
+      appliedEventCount: json['applied_event_count'] is int
+          ? json['applied_event_count'] as int
+          : 0,
+      state: Map<String, Object?>.from(stateJson),
+    );
+  }
+
+  /// 快照内容的稳定 SHA-256 摘要。
+  String get contentHash => sha256
+      .convert(utf8.encode(jsonEncode(canonicalProjectionJson(toJson()))))
+      .toString();
+}

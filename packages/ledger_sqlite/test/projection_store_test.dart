@@ -1,0 +1,171 @@
+import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:sqlite3/sqlite3.dart';
+import 'package:test/test.dart';
+
+final DateTime _base = DateTime.utc(2026, 4, 1, 9);
+
+Map<String, Object?> _productPayload(String productId, {num price = 10}) =>
+    <String, Object?>{
+      'product_id': productId,
+      'sku': 'SKU-$productId',
+      'name': '测试商品',
+      'category': '食品',
+      'unit': '个',
+      'initial_price': price,
+    };
+
+Map<String, Object?> _pricePayload(
+  String productId, {
+  required num oldPrice,
+  required num newPrice,
+}) => <String, Object?>{
+  'product_id': productId,
+  'old_price': oldPrice,
+  'new_price': newPrice,
+  'effective_at': '2026-04-01T09:00:00Z',
+  'operator_id': 'op-1',
+};
+
+Map<String, Object?> _stockPayload(
+  String movementId,
+  String productId,
+  String direction,
+  num qty,
+) => <String, Object?>{
+  'movement_id': movementId,
+  'product_id': productId,
+  'direction': direction,
+  'qty': qty,
+  'reason': 'test',
+  'reference': 'ref-$movementId',
+};
+
+Map<String, Object?> _salePayload(String saleId, {required num total}) =>
+    <String, Object?>{
+      'sale_id': saleId,
+      'lines': <Object?>[
+        <String, Object?>{
+          'product_id': 'p1',
+          'sku': 'SKU-p1',
+          'name': '商品',
+          'qty': 1,
+          'unit_price': total,
+          'discount': 0,
+        },
+      ],
+      'payments': <Object?>[
+        <String, Object?>{'method': 'cash', 'amount': total},
+      ],
+      'total': total,
+      'operator_id': 'op-1',
+      'shift_id': 'shift-1',
+    };
+
+LedgerEvent _append(
+  SqliteEventStore store,
+  String type,
+  Map<String, Object?> payload,
+  int index,
+) {
+  return store.appendNew(
+    storeId: 'store-1',
+    deviceId: 'device-a',
+    type: type,
+    payload: payload,
+    now: _base.add(Duration(seconds: index)),
+  );
+}
+
+void main() {
+  late SqliteEventStore eventStore;
+
+  setUp(() {
+    eventStore = SqliteEventStore(sqlite3.openInMemory());
+  });
+
+  tearDown(() {
+    eventStore.close();
+  });
+
+  test('rebuild 物化商品、价格历史、库存流水与当前库存', () {
+    _append(eventStore, 'product.created', _productPayload('p1'), 1);
+    _append(
+      eventStore,
+      'price.changed',
+      _pricePayload('p1', oldPrice: 10, newPrice: 12),
+      2,
+    );
+    _append(eventStore, 'stock.moved', _stockPayload('m1', 'p1', 'in', 5), 3);
+    _append(eventStore, 'stock.moved', _stockPayload('m2', 'p1', 'out', 3), 4);
+    _append(eventStore, 'sale.committed', _salePayload('sale-1', total: 24), 5);
+
+    final projectionStore = SqliteProjectionStore(eventStore);
+    final projection = projectionStore.rebuild(
+      initialStock: <String, num>{'p1': 10},
+    );
+
+    expect(projection.products.product('p1')!.currentPrice, 12);
+    expect(projectionStore.stockFor('p1'), 12);
+    expect(projectionStore.stockLevels(), <String, num>{'p1': 12});
+    expect(projectionStore.priceHistory('p1'), hasLength(1));
+    expect(projectionStore.stockMovements('p1'), hasLength(2));
+    expect(projectionStore.productRow('p1')!['sku'], 'SKU-p1');
+    expect(projectionStore.salesRows(), hasLength(1));
+    expect(projection.sales.grossSales, 24);
+  });
+
+  test('restore 从最新快照恢复并回放快照之后的事件', () {
+    _append(eventStore, 'product.created', _productPayload('p1'), 1);
+    _append(eventStore, 'stock.moved', _stockPayload('m1', 'p1', 'in', 5), 2);
+
+    final firstStore = SqliteProjectionStore(eventStore);
+    firstStore.rebuild(initialStock: <String, num>{'p1': 10});
+    expect(firstStore.stockFor('p1'), 15);
+
+    _append(eventStore, 'stock.moved', _stockPayload('m2', 'p1', 'out', 4), 3);
+    _append(eventStore, 'sale.committed', _salePayload('sale-1', total: 20), 4);
+
+    final restoredStore = SqliteProjectionStore(eventStore);
+    final restored = restoredStore.restore();
+
+    expect(restoredStore.stockFor('p1'), 11);
+    expect(restoredStore.stockLevels(), <String, num>{'p1': 11});
+    expect(restored.sales.grossSales, 20);
+    expect(restored.appliedEventCount, 4);
+    expect(
+      eventStore.latestSnapshot(SqliteProjectionStore.projectionName),
+      isNotNull,
+    );
+  });
+
+  test('refresh 增量回放新事件并保持投影表同步', () {
+    _append(eventStore, 'product.created', _productPayload('p1'), 1);
+    _append(eventStore, 'stock.moved', _stockPayload('m1', 'p1', 'in', 5), 2);
+
+    final projectionStore = SqliteProjectionStore(eventStore);
+    projectionStore.rebuild(initialStock: <String, num>{'p1': 10});
+
+    _append(eventStore, 'stock.moved', _stockPayload('m2', 'p1', 'in', 7), 3);
+    final refreshed = projectionStore.refresh();
+
+    expect(refreshed.appliedEventCount, 3);
+    expect(projectionStore.stockFor('p1'), 22);
+    expect(projectionStore.stockMovements('p1'), hasLength(2));
+  });
+
+  test('rebuild 可重复执行且结果确定', () {
+    _append(eventStore, 'product.created', _productPayload('p1'), 1);
+    _append(eventStore, 'stock.moved', _stockPayload('m1', 'p1', 'in', 5), 2);
+
+    final projectionStore = SqliteProjectionStore(eventStore);
+    final first = projectionStore.rebuild(
+      initialStock: <String, num>{'p1': 10},
+    );
+    final firstHash = first.snapshot().contentHash;
+    final second = projectionStore.rebuild();
+    final secondHash = second.snapshot().contentHash;
+
+    expect(secondHash, firstHash);
+    expect(projectionStore.stockFor('p1'), 15);
+  });
+}
