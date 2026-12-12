@@ -65,6 +65,17 @@ jobs:
               > dist/stable-placeholder.txt
           fi
 
+      - name: Normalize dist layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for dir in dist/*/; do
+            name="$(basename "$dir")"
+            tar -C "$dir" -czf "dist/${name}.tar.gz" .
+            rm -rf "$dir"
+          done
+
       - name: Verify edge artifact checksums
         shell: bash
         run: |
@@ -79,10 +90,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd dist
-          rm -f SHA256SUMS
-          sha256sum -- * > SHA256SUMS
-          cat SHA256SUMS
+          ( cd dist && find . -type f ! -name 'SHA256SUMS' -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS && cat SHA256SUMS )
 
       - name: Upload stable workflow artifact
         uses: actions/upload-artifact@v4
@@ -100,9 +108,9 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+            find dist -maxdepth 1 -type f -print0 | sort -z | xargs -0 -r gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" dist/* \
+            find dist -maxdepth 1 -type f -print0 | sort -z | xargs -0 -r gh release create "$TAG" \
               --repo "$GITHUB_REPOSITORY" \
               --verify-tag \
               --generate-notes \

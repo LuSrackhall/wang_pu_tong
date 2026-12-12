@@ -149,7 +149,12 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           $releaseDir = "apps/pos_app/build/windows/x64/runner/Release"
           if (Test-Path $releaseDir) {
-            Copy-Item -Path "$releaseDir/*" -Destination dist -Recurse -Force
+            $stage = Join-Path $env:RUNNER_TEMP "edge-windows-stage"
+            if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+            New-Item -ItemType Directory -Force $stage | Out-Null
+            Copy-Item -Path "$releaseDir/*" -Destination $stage -Recurse -Force
+            $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+            Compress-Archive -Path "$stage/*" -DestinationPath "dist/wangputong-edge-windows-$shortSha.zip" -Force
           }
           if ((Get-ChildItem dist -Force | Measure-Object).Count -eq 0) {
             "placeholder edge artifact: Flutter workspace not bootstrapped yet (commit $env:GITHUB_SHA)." |
@@ -177,14 +182,22 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Normalize dist layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for dir in dist/*/; do
+            name="$(basename "$dir")"
+            tar -C "$dir" -czf "dist/${name}.tar.gz" .
+            rm -rf "$dir"
+          done
+
       - name: Compute checksums
         shell: bash
         run: |
           set -euo pipefail
-          cd dist
-          rm -f SHA256SUMS
-          sha256sum -- * > SHA256SUMS
-          cat SHA256SUMS
+          ( cd dist && find . -type f ! -name 'SHA256SUMS' -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS && cat SHA256SUMS )
 
       - name: Publish edge pre-release
         env:
@@ -195,9 +208,9 @@ jobs:
           tag="edge-${GITHUB_SHA::7}"
           notes="自动构建的 edge 渠道产物。commit: ${GITHUB_SHA}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+            find dist -maxdepth 1 -type f -print0 | sort -z | xargs -0 -r gh release upload "$tag" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$tag" dist/* \
+            find dist -maxdepth 1 -type f -print0 | sort -z | xargs -0 -r gh release create "$tag" \
               --repo "$GITHUB_REPOSITORY" \
               --prerelease \
               --title "Edge $tag" \
