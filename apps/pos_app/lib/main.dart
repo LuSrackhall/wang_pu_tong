@@ -1,33 +1,30 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'app/app.dart';
+import 'app/errors/app_error_handler.dart';
+import 'app/logging/app_logger.dart';
 
 void main() {
-  runApp(const WangPuTongApp());
-}
+  final AppLogger logger = AppLogger();
 
-class WangPuTongApp extends StatelessWidget {
-  const WangPuTongApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '旺铺通',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-      ),
-      home: const HomePage(),
-    );
-  }
-}
-
-class HomePage extends StatelessWidget {
-  const HomePage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('旺铺通')),
-      body: const Center(child: Text('离线优先收银系统')),
-    );
-  }
+  runZonedGuarded(
+    () {
+      WidgetsFlutterBinding.ensureInitialized();
+      AppErrorHandler(logger: logger).install();
+      logger.info('应用启动');
+      runApp(
+        ProviderScope(
+          overrides: [appLoggerProvider.overrideWithValue(logger)],
+          child: const WangPuTongApp(),
+        ),
+      );
+    },
+    (Object error, StackTrace stackTrace) {
+      logger.logError('Zoned 未捕获错误', error, stackTrace);
+    },
+  );
 }

@@ -1,0 +1,95 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../features/checkout/checkout_page.dart';
+import '../features/inventory/inventory_page.dart';
+import '../features/products/products_page.dart';
+import '../features/reports/reports_page.dart';
+import '../features/settings/device_info_page.dart';
+import '../features/settings/settings_page.dart';
+import 'shell/app_shell.dart';
+
+final appRouterProvider = Provider<GoRouter>((ref) {
+  final GoRouter router = createAppRouter();
+  ref.onDispose(router.dispose);
+  return router;
+});
+
+/// 创建应用路由；测试中可独立创建，避免共享状态。
+GoRouter createAppRouter({String initialLocation = '/'}) {
+  return GoRouter(
+    initialLocation: initialLocation,
+    routes: <RouteBase>[
+      StatefulShellRoute.indexedStack(
+        builder:
+            (
+              BuildContext context,
+              GoRouterState state,
+              StatefulNavigationShell navigationShell,
+            ) => AppShell(navigationShell: navigationShell),
+        branches: <StatefulShellBranch>[
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: '/',
+                name: 'checkout',
+                builder: (BuildContext context, GoRouterState state) =>
+                    const CheckoutPage(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: '/products',
+                name: 'products',
+                builder: (BuildContext context, GoRouterState state) =>
+                    const ProductsPage(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: '/inventory',
+                name: 'inventory',
+                builder: (BuildContext context, GoRouterState state) =>
+                    const InventoryPage(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: '/reports',
+                name: 'reports',
+                builder: (BuildContext context, GoRouterState state) =>
+                    const ReportsPage(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: <RouteBase>[
+              GoRoute(
+                path: '/settings',
+                name: 'settings',
+                builder: (BuildContext context, GoRouterState state) =>
+                    const SettingsPage(),
+                routes: <RouteBase>[
+                  GoRoute(
+                    path: 'device',
+                    name: 'deviceInfo',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const DeviceInfoPage(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
+  );
+}
