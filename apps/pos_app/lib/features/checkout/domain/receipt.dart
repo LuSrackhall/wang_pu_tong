@@ -1,0 +1,91 @@
+import 'checkout_models.dart';
+
+/// 小票中的一行。
+final class ReceiptLine {
+  const ReceiptLine({
+    required this.name,
+    required this.sku,
+    required this.qty,
+    required this.unitPrice,
+    required this.total,
+  });
+
+  final String name;
+  final String sku;
+  final num qty;
+  final num unitPrice;
+  final num total;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'name': name,
+    'sku': sku,
+    'qty': qty,
+    'unit_price': unitPrice,
+    'total': total,
+  };
+}
+
+/// 一张待打印的小票。
+final class ReceiptDocument {
+  const ReceiptDocument({
+    required this.saleId,
+    required this.storeId,
+    required this.operatorId,
+    required this.lines,
+    required this.payments,
+    required this.total,
+    required this.createdAt,
+  });
+
+  factory ReceiptDocument.fromDraft({
+    required CartDraft draft,
+    required String storeId,
+    required String operatorId,
+    required List<CheckoutPayment> payments,
+    required DateTime createdAt,
+  }) {
+    return ReceiptDocument(
+      saleId: draft.saleId,
+      storeId: storeId,
+      operatorId: operatorId,
+      lines: List<ReceiptLine>.unmodifiable(<ReceiptLine>[
+        for (final line in draft.lines)
+          ReceiptLine(
+            name: line.name,
+            sku: line.sku,
+            qty: line.qty,
+            unitPrice: line.unitPrice,
+            total: line.total,
+          ),
+      ]),
+      payments: List<CheckoutPayment>.unmodifiable(payments),
+      total: draft.total,
+      createdAt: createdAt,
+    );
+  }
+
+  final String saleId;
+  final String storeId;
+  final String operatorId;
+  final List<ReceiptLine> lines;
+  final List<CheckoutPayment> payments;
+  final num total;
+  final DateTime createdAt;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'sale_id': saleId,
+    'store_id': storeId,
+    'operator_id': operatorId,
+    'lines': <Object?>[for (final line in lines) line.toJson()],
+    'payments': <Object?>[for (final payment in payments) payment.toJson()],
+    'total': total,
+    'created_at': createdAt.toUtc().toIso8601String(),
+  };
+}
+
+/// 小票打印接口预留。
+///
+/// 第一版不接外设；后续 ESC/POS、蓝牙或系统打印实现本接口即可。
+abstract interface class ReceiptPrinter {
+  Future<void> printReceipt(ReceiptDocument document);
+}
