@@ -65,11 +65,11 @@ jobs:
 
       - name: Build iOS (no codesign)
         if: steps.detect.outputs.workspace == 'true'
-        run: flutter build ios --release --no-codesign
+        run: cd apps/pos_app && flutter build ios --release --no-codesign
 
       - name: Build macOS
         if: steps.detect.outputs.workspace == 'true'
-        run: flutter build macos --release
+        run: cd apps/pos_app && flutter build macos --release
 
       - name: Upload Apple builds
         if: steps.detect.outputs.workspace == 'true'

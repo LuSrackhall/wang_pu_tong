@@ -88,7 +88,7 @@ jobs:
 
       - name: Build Android release APK
         if: steps.detect.outputs.workspace == 'true'
-        run: flutter build apk --release --split-per-abi
+        run: cd apps/pos_app && flutter build apk --release --split-per-abi
 
       - name: Upload Android artifacts
         if: steps.detect.outputs.workspace == 'true'
@@ -152,7 +152,7 @@ jobs:
 
       - name: Build Windows release
         if: steps.detect.outputs.workspace == 'true'
-        run: flutter build windows --release
+        run: cd apps/pos_app && flutter build windows --release
 
       - name: Upload Windows build
         if: steps.detect.outputs.workspace == 'true'

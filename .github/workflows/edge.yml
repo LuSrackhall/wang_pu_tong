@@ -60,6 +60,7 @@ jobs:
       - name: Build Android APK and AAB
         if: steps.detect.outputs.workspace == 'true'
         run: |
+          cd apps/pos_app
           flutter build apk --release --split-per-abi
           flutter build appbundle --release
 
@@ -128,7 +129,7 @@ jobs:
 
       - name: Build Windows release
         if: steps.detect.outputs.workspace == 'true'
-        run: flutter build windows --release
+        run: cd apps/pos_app && flutter build windows --release
 
       - name: Stage Windows artifacts
         shell: pwsh
