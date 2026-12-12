@@ -1,0 +1,96 @@
+name: Build HarmonyOS
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-harmony-${{ github.event.workflow_run.head_sha || github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_OH_VERSION: "3.41.10-ohos-1.0.1"
+  HARMONYOS_CLI_VERSION: "6.1.1.280"
+
+jobs:
+  harmony:
+    name: Build HarmonyOS NEXT
+    # 异步非阻塞：CI 成功后单独运行，不属于 required check
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev
+
+      - name: Setup HarmonyOS command line tools
+        uses: ErBWs/setup-ohos@v2
+        with:
+          version: ${{ env.HARMONYOS_CLI_VERSION }}
+          cache: true
+
+      - name: Clone Flutter-OH SDK
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_OH_VERSION" \
+            https://gitcode.com/CPF-Flutter/flutter_flutter.git "$HOME/flutter-oh"
+          echo "$HOME/flutter-oh/bin" >> "$GITHUB_PATH"
+
+      - name: Flutter-OH version
+        run: |
+          flutter --version
+          flutter config --enable-ohos || true
+
+      - name: Install dependencies
+        run: cd apps/pos_app && flutter pub get
+
+      - name: Ensure ohos platform project
+        run: |
+          cd apps/pos_app
+          if [ ! -d ohos ]; then
+            flutter create --platforms ohos .
+          fi
+
+      - name: Build HAP (release, ohos-arm64)
+        run: cd apps/pos_app && flutter build hap --release --target-platform ohos-arm64
+
+      - name: Upload HarmonyOS HAP
+        uses: actions/upload-artifact@v4
+        with:
+          name: harmonyos-hap
+          path: |
+            apps/pos_app/build/ohos/**/*.hap
+            apps/pos_app/ohos/**/build/**/*.hap
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Result summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## HarmonyOS NEXT 异步构建"
+            echo ""
+            echo "- Flutter-OH: $FLUTTER_OH_VERSION"
+            echo "- HarmonyOS CLI: $HARMONYOS_CLI_VERSION"
+            echo "- Commit: ${{ github.event.workflow_run.head_sha || github.sha }}"
+            echo "- 本工作流为异步非阻塞，不参与 PR 必需检查。"
+          } >> "$GITHUB_STEP_SUMMARY"

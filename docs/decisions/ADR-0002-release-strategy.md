@@ -18,7 +18,7 @@
 3. **stable 渠道持续交付**：用 `release-please` + Conventional Commits 自动生成版本号与 changelog；打 `v*` tag 后，把 edge 已测试的同一产物提升为 stable Release，不重新编译。
 4. **渠道分级**：`edge` → `beta` → `stable`；stable 需 GitHub Environment 人工审批。
 5. **分阶段放量**：Android/鸿蒙商店 staged rollout；Windows 自动更新分波；保留上一版安装包用于回滚。
-6. **Apple 异步**：`build-apple.yml` 独立 workflow，由 `workflow_run` 在 `ci.yml` 成功后启动 `macos-latest`，非 required check，不阻塞主流程；第一版不启用。
+6. **Apple 与鸿蒙异步**：`build-apple.yml`、`build-harmony.yml` 为独立 workflow，由 `workflow_run` 在 `ci.yml` 成功后启动，非 required check，不阻塞主流程；按 commit SHA 追踪、不取消历史版本（详见 ADR-0005）。
 
 ## 理由
 
@@ -32,7 +32,7 @@
 - 需要维护分支保护、CI 门禁、签名 Secrets、渠道配置和回滚脚本。
 - edge 渠道可能包含未完成功能；通过功能开关和 beta 标签控制，不把 edge 给普通门店。
 - 商店审核时间不可控；stable 发布时间要预留审核窗口。
-- 鸿蒙 CI 工具链尚未解决；初期本地/手动构建 HAP，edge 仅覆盖 Android/Windows。
+- 鸿蒙构建走独立的异步 `build-harmony.yml`（见 ADR-0005）；edge 仍只覆盖 Android/Windows，待签名与真机验收后再进入发布流程。
 
 ## 验证方式
 

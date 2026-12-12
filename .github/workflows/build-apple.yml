@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: build-apple-${{ github.event.workflow_run.head_branch || github.ref }}
-  cancel-in-progress: true
+  group: build-apple-${{ github.event.workflow_run.head_sha || github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
