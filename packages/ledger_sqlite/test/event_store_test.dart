@@ -1,6 +1,17 @@
+import 'dart:convert';
+
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
+
+Map<String, Object?> _movementPayload(int index) => <String, Object?>{
+  'movement_id': 'movement-$index',
+  'product_id': 'product-1',
+  'direction': 'in',
+  'qty': 1,
+  'reason': 'test',
+  'reference': 'ref-$index',
+};
 
 void main() {
   late SqliteEventStore store;
@@ -17,20 +28,20 @@ void main() {
     final first = store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'spike.scan',
-      payload: <String, Object?>{'barcode': '6901234567890'},
+      type: 'stock.moved',
+      payload: _movementPayload(0),
     );
     final second = store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'spike.scan',
-      payload: <String, Object?>{'barcode': '6901234567891'},
+      type: 'stock.moved',
+      payload: _movementPayload(1),
     );
     final otherDevice = store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-b',
-      type: 'spike.scan',
-      payload: <String, Object?>{'barcode': '6901234567892'},
+      type: 'stock.moved',
+      payload: _movementPayload(2),
     );
 
     expect(first.seq, 1);
@@ -41,13 +52,13 @@ void main() {
 
   test('duplicate event ids are ignored idempotently', () {
     const eventId = '01930000-0000-7000-8000-000000000001';
-    final event = StoredEvent.create(
+    final event = LedgerEvent.create(
       eventId: eventId,
       storeId: 'store-1',
       deviceId: 'device-a',
       seq: 1,
-      type: 'spike.scan',
-      payload: <String, Object?>{'barcode': '6901234567890'},
+      type: 'stock.moved',
+      payload: _movementPayload(1),
     );
 
     expect(store.append(event).inserted, isTrue);
@@ -59,15 +70,15 @@ void main() {
     final first = store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'spike.scan',
-      payload: const <String, Object?>{},
+      type: 'stock.moved',
+      payload: _movementPayload(0),
     );
-    final conflicting = StoredEvent.create(
+    final conflicting = LedgerEvent.create(
       storeId: 'store-1',
       deviceId: 'device-a',
       seq: first.seq,
-      type: 'spike.scan',
-      payload: const <String, Object?>{},
+      type: 'stock.moved',
+      payload: _movementPayload(1),
     );
 
     expect(() => store.append(conflicting), throwsA(isA<SqliteException>()));
@@ -78,16 +89,16 @@ void main() {
       store.appendNew(
         storeId: 'store-1',
         deviceId: 'device-a',
-        type: 'spike.bench',
-        payload: <String, Object?>{'index': index},
+        type: 'stock.moved',
+        payload: _movementPayload(index),
       );
     }
     for (var index = 0; index < 3; index++) {
       store.appendNew(
         storeId: 'store-1',
         deviceId: 'device-b',
-        type: 'spike.bench',
-        payload: <String, Object?>{'index': index},
+        type: 'stock.moved',
+        payload: _movementPayload(index),
       );
     }
 
@@ -102,15 +113,29 @@ void main() {
     ]);
   });
 
+  test('eventsAfter supports an empty vector and a result limit', () {
+    for (var index = 0; index < 7; index++) {
+      store.appendNew(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        type: 'stock.moved',
+        payload: _movementPayload(index),
+      );
+    }
+
+    expect(store.eventsAfter(<String, int>{}).length, 7);
+    expect(store.eventsAfter(<String, int>{}, limit: 3).length, 3);
+  });
+
   test('batch append is transactional and reports inserted rows', () {
-    final events = <StoredEvent>[
+    final events = <LedgerEvent>[
       for (var index = 0; index < 50; index++)
-        StoredEvent.create(
+        LedgerEvent.create(
           storeId: 'store-1',
           deviceId: 'device-a',
           seq: index + 1,
-          type: 'spike.bench',
-          payload: <String, Object?>{'index': index},
+          type: 'stock.moved',
+          payload: _movementPayload(index),
         ),
     ];
 
@@ -119,19 +144,41 @@ void main() {
     expect(store.count(), 50);
   });
 
-  test('appendNew keeps HLC strictly increasing within one millisecond', () {
-    final base = DateTime.utc(2026, 1, 1, 12, 0, 0, 500);
-    StoredEvent appendAt(DateTime now, String barcode) => store.appendNew(
+  test('batch append rolls back on a conflicting event', () {
+    final existing = store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'spike.scan',
-      payload: <String, Object?>{'barcode': barcode},
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+    );
+    final conflicting = LedgerEvent.create(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      seq: existing.seq,
+      type: 'stock.moved',
+      payload: _movementPayload(1),
+    );
+
+    expect(
+      () => store.appendBatch(<LedgerEvent>[existing, conflicting]),
+      throwsA(isA<SqliteException>()),
+    );
+    expect(store.count(), 1);
+  });
+
+  test('appendNew keeps HLC strictly increasing within one millisecond', () {
+    final base = DateTime.utc(2026, 1, 1, 12, 0, 0, 500);
+    LedgerEvent appendAt(DateTime now, int index) => store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(index),
       now: now,
     );
 
-    final first = appendAt(base, 'barcode-a');
-    final second = appendAt(base, 'barcode-b');
-    final third = appendAt(base, 'barcode-c');
+    final first = appendAt(base, 0);
+    final second = appendAt(base, 1);
+    final third = appendAt(base, 2);
 
     expect(first.hlc.physical, base.millisecondsSinceEpoch);
     expect(second.hlc.physical, base.millisecondsSinceEpoch);
@@ -143,12 +190,93 @@ void main() {
     expect(first.hlc.compareTo(second.hlc), lessThan(0));
     expect(second.hlc.compareTo(third.hlc), lessThan(0));
 
-    final afterTick = appendAt(
-      base.add(const Duration(milliseconds: 1)),
-      'barcode-d',
-    );
+    final afterTick = appendAt(base.add(const Duration(milliseconds: 1)), 3);
     expect(afterTick.hlc.physical, base.millisecondsSinceEpoch + 1);
     expect(afterTick.hlc.logical, 0);
+  });
+
+  test('currentHlcWatermark returns the greatest HLC in the ledger', () {
+    final base = DateTime.utc(2026, 2, 1, 8, 0, 0);
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+      now: base,
+    );
+    final latest = store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-b',
+      type: 'stock.moved',
+      payload: _movementPayload(1),
+      now: base.add(const Duration(seconds: 1)),
+    );
+
+    final watermark = store.currentHlcWatermark();
+    expect(watermark, isNotNull);
+    expect(watermark!.compareTo(latest.hlc), 0);
+  });
+
+  test('eventsByHlc filters events after a watermark in HLC order', () {
+    final base = DateTime.utc(2026, 2, 2, 9, 0, 0);
+    final created = <LedgerEvent>[
+      for (var index = 0; index < 5; index++)
+        store.appendNew(
+          storeId: 'store-1',
+          deviceId: 'device-a',
+          type: 'stock.moved',
+          payload: _movementPayload(index),
+          now: base.add(Duration(milliseconds: index)),
+        ),
+    ];
+
+    final all = store.eventsByHlc();
+    expect(
+      all.map((event) => event.eventId),
+      created.map((event) => event.eventId),
+    );
+
+    final tail = store.eventsByHlc(after: created[2].hlc);
+    expect(
+      tail.map((event) => event.eventId),
+      created.skip(3).map((event) => event.eventId),
+    );
+  });
+
+  test('eventsForDevice filters by seq', () {
+    for (var index = 0; index < 4; index++) {
+      store.appendNew(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        type: 'stock.moved',
+        payload: _movementPayload(index),
+      );
+    }
+
+    expect(
+      store.eventsForDevice('device-a', afterSeq: 2).map((event) => event.seq),
+      <int>[3, 4],
+    );
+  });
+
+  test('appendBatch with assignLocalReceivedAt rewrites received_at only', () {
+    final occurredAt = DateTime.utc(2020, 1, 1);
+    final events = <LedgerEvent>[
+      LedgerEvent.create(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        seq: 1,
+        type: 'stock.moved',
+        payload: _movementPayload(0),
+        occurredAt: occurredAt,
+        receivedAt: occurredAt,
+      ),
+    ];
+
+    expect(store.appendBatch(events, assignLocalReceivedAt: true), 1);
+    final stored = store.eventsAfter(<String, int>{}).single;
+    expect(stored.occurredAt, occurredAt);
+    expect(stored.receivedAt.isAfter(occurredAt), isTrue);
   });
 
   test('metadata round-trips', () {
@@ -157,5 +285,178 @@ void main() {
 
     expect(store.meta('device_id'), 'device-b');
     expect(store.meta('missing'), isNull);
+  });
+
+  test('import batch records are idempotent and readable', () {
+    expect(
+      store.recordImportBatch(
+        batchId: 'batch-1',
+        source: 'manual-export',
+        eventCount: 10,
+        duplicateCount: 2,
+        contentHash: 'sha256:abc',
+      ),
+      isTrue,
+    );
+    expect(
+      store.recordImportBatch(
+        batchId: 'batch-1',
+        source: 'manual-export',
+        eventCount: 10,
+        duplicateCount: 2,
+        contentHash: 'sha256:abc',
+      ),
+      isFalse,
+    );
+
+    final record = store.importBatch('batch-1');
+    expect(record, isNotNull);
+    expect(record!.eventCount, 10);
+    expect(record.duplicateCount, 2);
+    expect(record.contentHash, 'sha256:abc');
+    expect(store.importBatches(), hasLength(1));
+  });
+
+  test('snapshots round-trip and latest follows the HLC watermark', () {
+    final early = Hlc(physical: 1000, logical: 0, deviceId: 'device-a');
+    final late = Hlc(physical: 2000, logical: 3, deviceId: 'device-b');
+
+    expect(
+      store.saveSnapshot(
+        snapshotId: 'snapshot-early',
+        projection: 'inventory',
+        watermark: early,
+        vector: <String, int>{'device-a': 10},
+        schemaVersion: 1,
+        contentHash: 'sha256:early',
+        state: <String, Object?>{'stock': 1},
+        createdAt: DateTime.utc(2026, 1, 1),
+      ),
+      isTrue,
+    );
+    expect(
+      store.saveSnapshot(
+        snapshotId: 'snapshot-late',
+        projection: 'inventory',
+        watermark: late,
+        vector: <String, int>{'device-a': 10, 'device-b': 2},
+        schemaVersion: 1,
+        contentHash: 'sha256:late',
+        state: <String, Object?>{'stock': 2},
+        createdAt: DateTime.utc(2026, 1, 2),
+      ),
+      isTrue,
+    );
+
+    final latest = store.latestSnapshot('inventory');
+    expect(latest, isNotNull);
+    expect(latest!.snapshotId, 'snapshot-late');
+    expect(latest.watermark.compareTo(late), 0);
+    expect(latest.vector, <String, int>{'device-a': 10, 'device-b': 2});
+    expect(latest.state['stock'], 2);
+    expect(store.latestSnapshot('missing'), isNull);
+  });
+
+  test('migrations are repeatable and preserve existing data', () {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    migrateLedgerDatabase(db);
+    expect(db.userVersion, ledgerSchemaVersion);
+
+    final directStore = SqliteEventStore(db);
+    directStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+    );
+
+    migrateLedgerDatabase(db);
+    migrateLedgerDatabase(db);
+    expect(db.userVersion, ledgerSchemaVersion);
+    expect(directStore.count(), 1);
+  });
+
+  test('upgrading a v1 database keeps events and adds snapshots', () {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    migrateLedgerDatabase(db, targetVersion: 1);
+    expect(db.userVersion, 1);
+
+    db.execute(
+      '''
+INSERT INTO events (
+  event_id, store_id, device_id, seq, type, schema_version,
+  hlc_physical, hlc_logical, occurred_at_ms, received_at_ms, payload_json
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        'legacy-event-1',
+        'store-1',
+        'device-a',
+        1,
+        'store.settings_updated',
+        1,
+        1000,
+        0,
+        1000,
+        1000,
+        jsonEncode(<String, Object?>{
+          'key': 'legacy',
+          'value': 1,
+          'operator_id': 'raw',
+        }),
+      ],
+    );
+
+    migrateLedgerDatabase(db);
+    expect(db.userVersion, ledgerSchemaVersion);
+    expect(db.select('SELECT COUNT(*) AS total FROM events').first['total'], 1);
+    expect(
+      db.select('SELECT COUNT(*) AS total FROM snapshots').first['total'],
+      0,
+    );
+  });
+
+  test('eventsAfterJson forwards rows without schema validation', () {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    migrateLedgerDatabase(db);
+    final directStore = SqliteEventStore(db);
+
+    final now = DateTime.now().toUtc();
+    db.execute(
+      '''
+INSERT INTO events (
+  event_id, store_id, device_id, seq, type, schema_version,
+  hlc_physical, hlc_logical, occurred_at_ms, received_at_ms, payload_json
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        '01930000-0000-7000-8000-000000000099',
+        'store-1',
+        'device-a',
+        1,
+        'store.settings_updated',
+        99,
+        now.millisecondsSinceEpoch,
+        0,
+        now.millisecondsSinceEpoch,
+        now.millisecondsSinceEpoch,
+        jsonEncode(<String, Object?>{
+          'key': 'future',
+          'value': true,
+          'operator_id': 'raw',
+        }),
+      ],
+    );
+
+    final raw = directStore.eventsAfterJson(<String, int>{});
+    expect(raw, hasLength(1));
+    expect(raw.single['schema_version'], 99);
+    expect(
+      () => directStore.eventsAfter(<String, int>{}),
+      throwsFormatException,
+    );
   });
 }

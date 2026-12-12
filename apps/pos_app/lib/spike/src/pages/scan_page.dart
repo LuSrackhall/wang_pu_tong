@@ -98,11 +98,15 @@ class _ScanPageState extends State<ScanPage> {
     widget.store.appendNew(
       storeId: widget.store.meta('store_id') ?? 'spike-store',
       deviceId: widget.deviceId,
-      type: 'spike.scan',
+      type: 'store.settings_updated',
       payload: <String, Object?>{
-        'barcode': value,
-        'symbology': symbology,
-        'source': source.name,
+        'key': 'spike.scan',
+        'value': <String, Object?>{
+          'barcode': value,
+          'symbology': symbology,
+          'source': source.name,
+        },
+        'operator_id': 'spike',
       },
     );
     stopwatch.stop();

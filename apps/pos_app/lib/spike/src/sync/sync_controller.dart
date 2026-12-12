@@ -92,10 +92,11 @@ class SyncController extends ChangeNotifier {
         storeId: storeId,
         deviceId: deviceId,
         count: count,
-        type: 'spike.bench',
+        type: 'store.settings_updated',
         payloadBuilder: (index) => <String, Object?>{
-          'index': index,
-          'source': 'benchmark',
+          'key': 'spike.bench',
+          'value': <String, Object?>{'index': index, 'source': 'benchmark'},
+          'operator_id': 'spike',
         },
       );
       stopwatch.stop();

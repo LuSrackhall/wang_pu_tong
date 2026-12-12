@@ -1,7 +1,7 @@
 import 'package:sqlite3/sqlite3.dart';
 
-/// Schema version stored in SQLite's `user_version` pragma.
-const int ledgerSchemaVersion = 1;
+/// 账本数据库当前 schema 版本，存储在 SQLite 的 `user_version` pragma 中。
+const int ledgerSchemaVersion = 2;
 
 const List<String> _migrationV1 = <String>[
   '''
@@ -40,19 +40,59 @@ CREATE TABLE IF NOT EXISTS import_batches (
 ''',
 ];
 
-/// Applies pending schema migrations. Safe to call on every startup.
-void migrateLedgerDatabase(Database db) {
-  final current = db.userVersion;
-  if (current >= ledgerSchemaVersion) {
+const List<String> _migrationV2 = <String>[
+  '''
+CREATE TABLE IF NOT EXISTS snapshots (
+  snapshot_id TEXT NOT NULL PRIMARY KEY,
+  projection TEXT NOT NULL,
+  hlc_physical INTEGER NOT NULL,
+  hlc_logical INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL,
+  vector_json TEXT NOT NULL,
+  schema_version INTEGER NOT NULL,
+  content_hash TEXT NOT NULL,
+  state_json TEXT NOT NULL,
+  created_at_ms INTEGER NOT NULL
+) WITHOUT ROWID
+''',
+  'CREATE INDEX IF NOT EXISTS idx_snapshots_projection_hlc ON snapshots (projection, hlc_physical, hlc_logical, hlc_device_id)',
+  'CREATE INDEX IF NOT EXISTS idx_import_batches_imported ON import_batches (imported_at_ms)',
+];
+
+/// 应用待执行的 schema 迁移，可安全重复调用。
+///
+/// [targetVersion] 默认迁移到最新版本；测试和排查时可只迁移到指定版本。
+/// 迁移在一个事务内完成，任一步失败都会回滚，保证不丢数据。
+void migrateLedgerDatabase(
+  Database db, {
+  int targetVersion = ledgerSchemaVersion,
+}) {
+  if (targetVersion < 0 || targetVersion > ledgerSchemaVersion) {
+    throw ArgumentError.value(
+      targetVersion,
+      'targetVersion',
+      'must be between 0 and $ledgerSchemaVersion',
+    );
+  }
+  var version = db.userVersion;
+  if (version >= targetVersion) {
     return;
   }
   db.execute('BEGIN IMMEDIATE');
   try {
-    if (current < 1) {
+    if (version < 1 && targetVersion >= 1) {
       for (final statement in _migrationV1) {
         db.execute(statement);
       }
+      version = 1;
       db.userVersion = 1;
+    }
+    if (version < 2 && targetVersion >= 2) {
+      for (final statement in _migrationV2) {
+        db.execute(statement);
+      }
+      version = 2;
+      db.userVersion = 2;
     }
     db.execute('COMMIT');
   } catch (_) {

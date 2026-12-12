@@ -101,21 +101,24 @@ class SpikeSyncServer {
                   storeId: localStoreId,
                   deviceId: _store.meta('device_id') ?? 'server',
                   vector: _store.currentVector(),
+                  hlcWatermark: _store.currentHlcWatermark(),
                 ).toJson('hello'),
               ),
             );
             var sent = 0;
             final cursor = <String, int>{...hello.vector};
             while (true) {
-              final events = _store.eventsAfter(cursor, limit: batchSize);
+              final events = _store.eventsAfterJson(cursor, limit: batchSize);
               if (events.isEmpty) {
                 break;
               }
-              socket.add(jsonEncode(encodeEventsMessage(events)));
+              socket.add(jsonEncode(encodeEventJsonMessage(events)));
               for (final event in events) {
-                final current = cursor[event.deviceId] ?? 0;
-                if (event.seq > current) {
-                  cursor[event.deviceId] = event.seq;
+                final deviceId = event['device_id'] as String;
+                final seq = event['seq'] as int;
+                final current = cursor[deviceId] ?? 0;
+                if (seq > current) {
+                  cursor[deviceId] = seq;
                 }
               }
               sent += events.length;
@@ -130,27 +133,46 @@ class SpikeSyncServer {
               }),
             );
           case 'push_events':
-            final events = decodeEventsMessage(message);
-            for (final event in events) {
-              final code = eventRejectionCode(event, storeId: localStoreId);
+            final rawEvents = decodeEventJsonList(message);
+            for (final raw in rawEvents) {
+              final code = eventRejectionCodeForJson(
+                raw,
+                storeId: localStoreId,
+              );
               if (code != null) {
                 final reason = code == 'foreign_store'
-                    ? 'event ${event.eventId} belongs to store '
-                          '${event.storeId}, expected $localStoreId'
-                    : 'event ${event.eventId} uses unsupported schema '
-                          'version ${event.schemaVersion} '
+                    ? 'event ${raw['event_id']} belongs to store '
+                          '${raw['store_id']}, expected $localStoreId'
+                    : 'event ${raw['event_id']} uses unsupported schema '
+                          'version ${raw['schema_version']} '
                           '(supported: $supportedEventSchemaVersion)';
                 socket.add(
                   jsonEncode(<String, Object?>{
                     'type': 'error',
                     'code': code,
-                    'event_id': event.eventId,
+                    'event_id': raw['event_id'],
                     'message': reason,
                   }),
                 );
                 await socket.close();
                 return;
               }
+            }
+            final List<LedgerEvent> events;
+            try {
+              events = rawEvents
+                  .map(LedgerEvent.fromJson)
+                  .toList(growable: false);
+            } on FormatException catch (error) {
+              socket.add(
+                jsonEncode(<String, Object?>{
+                  'type': 'error',
+                  'code': 'malformed_event',
+                  'message': 'malformed event: $error',
+                }),
+              );
+              await socket.close();
+              return;
             }
             final inserted = _store.appendBatch(
               events,
