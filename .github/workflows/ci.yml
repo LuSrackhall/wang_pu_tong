@@ -117,6 +117,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install unzip
+        run: choco install unzip -y --no-progress
+
       - name: Detect Flutter workspace
         id: detect
         shell: pwsh
