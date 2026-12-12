@@ -13,6 +13,7 @@ import '../features/reports/reports_page.dart';
 import '../features/settings/device_info_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/shifts/shift_page.dart';
+import '../features/sync/sync_status_page.dart';
 import 'shell/app_shell.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
@@ -113,6 +114,12 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
                             const PairingScanPage(),
                       ),
                     ],
+                  ),
+                  GoRoute(
+                    path: 'sync',
+                    name: 'syncStatus',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const SyncStatusPage(),
                   ),
                 ],
               ),

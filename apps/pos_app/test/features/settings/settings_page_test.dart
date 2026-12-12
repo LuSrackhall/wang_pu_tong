@@ -65,12 +65,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('设备信息'), findsOneWidget);
     expect(find.text('设备配对'), findsOneWidget);
+    expect(find.text('同步状态'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('诊断日志'), 200);
     expect(find.text('诊断日志'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('关于'), 200);
     expect(find.text('关于'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('设备信息'), -200);
+    await tester.ensureVisible(find.text('设备信息'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('设备信息'));
     await tester.pumpAndSettle();
@@ -126,6 +131,14 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('settings-change-pin')),
+      200,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('settings-change-pin')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('settings-change-pin')));
     await tester.pumpAndSettle();
