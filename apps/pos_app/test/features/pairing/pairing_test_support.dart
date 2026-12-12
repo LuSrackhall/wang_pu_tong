@@ -25,6 +25,9 @@ class FakePeerDiscoveryService implements PeerDiscoveryService {
       StreamController<DiscoveredPeer>.broadcast();
   bool started = false;
 
+  /// 最近一次启动时本机广播的角色。
+  StoreRole lastRole = StoreRole.terminal;
+
   @override
   Stream<DiscoveredPeer> get peers => _controller.stream;
 
@@ -33,8 +36,10 @@ class FakePeerDiscoveryService implements PeerDiscoveryService {
     required DeviceIdentity identity,
     required String storeId,
     required List<String> addresses,
+    StoreRole role = StoreRole.terminal,
   }) async {
     started = true;
+    lastRole = role;
   }
 
   @override

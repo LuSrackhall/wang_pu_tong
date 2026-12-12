@@ -48,6 +48,7 @@ void main() {
         storeId: 'store-1',
         publicKey: 'public-key-a',
         addresses: <String>['192.168.1.10:8765'],
+        role: StoreRole.storeHost,
       );
 
       final MdnsPeerRecord? parsed = MdnsPeerRecord.fromTxtText(
@@ -61,6 +62,7 @@ void main() {
       expect(parsed.storeId, 'store-1');
       expect(parsed.publicKey, 'public-key-a');
       expect(parsed.addresses, <String>['192.168.1.10:8765']);
+      expect(parsed.role, StoreRole.storeHost);
       expect(record.instanceName, 'device-a._wangputong._tcp.local');
     });
 
@@ -79,6 +81,7 @@ void main() {
         identity,
         storeId: 'store-1',
         addresses: const <String>['192.168.1.10:8765'],
+        role: StoreRole.storeHost,
         now: DateTime.utc(2026, 12, 13, 1, 2, 3),
       );
 
@@ -92,7 +95,21 @@ void main() {
       expect(parsed.storeId, 'store-1');
       expect(parsed.publicKey, identity.keyPair.publicKey);
       expect(parsed.addresses, <String>['192.168.1.10:8765']);
+      expect(parsed.role, StoreRole.storeHost);
       expect(parsed.sentAt, DateTime.utc(2026, 12, 13, 1, 2, 3));
+    });
+
+    test('旧版信标缺少 role 字段时按终端解析', () {
+      final PeerAnnouncement? parsed = PeerAnnouncement.tryParse(
+        '{"protocol":"wpt-peer-announce","version":1,'
+        '"device_id":"device-a","device_name":"收银台 A","store_id":"store-1",'
+        '"public_key":"public-key-a","addresses":[],'
+        '"sent_at":"2026-12-13T01:02:03Z"}',
+      );
+
+      expect(parsed, isNotNull);
+      expect(parsed!.role, StoreRole.terminal);
+      expect(parsed.toDiscoveredPeer().isStoreHost, isFalse);
     });
 
     test('非法输入返回 null', () {

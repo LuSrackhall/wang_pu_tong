@@ -16,6 +16,10 @@ import 'package:pos_app/features/products/data/product_repository_provider.dart'
 
 void main() {
   testWidgets('设置页可进入设备信息页', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final AppLogger logger = AppLogger();
     addTearDown(logger.dispose);
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
@@ -65,6 +69,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('设备信息'), findsOneWidget);
     expect(find.text('设备配对'), findsOneWidget);
+    expect(find.text('店主机角色'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('诊断日志'), 200);
     expect(find.text('诊断日志'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('关于'), 200);
@@ -80,6 +87,10 @@ void main() {
   });
 
   testWidgets('设置页可修改管理授权码且旧码失效', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final AppLogger logger = AppLogger();
     addTearDown(logger.dispose);
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
@@ -127,6 +138,10 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('settings-change-pin')),
+      200,
+    );
     await tester.tap(find.byKey(const ValueKey<String>('settings-change-pin')));
     await tester.pumpAndSettle();
 

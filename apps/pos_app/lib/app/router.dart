@@ -11,6 +11,7 @@ import '../features/pairing/pairing_scan_page.dart';
 import '../features/products/products_page.dart';
 import '../features/reports/reports_page.dart';
 import '../features/settings/device_info_page.dart';
+import '../features/settings/hub_role_page.dart';
 import '../features/settings/settings_page.dart';
 import '../features/shifts/shift_page.dart';
 import 'shell/app_shell.dart';
@@ -113,6 +114,12 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
                             const PairingScanPage(),
                       ),
                     ],
+                  ),
+                  GoRoute(
+                    path: 'hub',
+                    name: 'hubRole',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const HubRolePage(),
                   ),
                 ],
               ),

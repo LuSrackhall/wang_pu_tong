@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../store_config.dart';
 import 'device_identity.dart';
 
 /// 设备发现来源。
@@ -23,6 +24,8 @@ final class DiscoveredPeer {
     required this.addresses,
     required this.source,
     required this.lastSeenAt,
+    this.publicKey,
+    this.role = StoreRole.terminal,
   });
 
   final String deviceId;
@@ -31,6 +34,15 @@ final class DiscoveredPeer {
   final List<String> addresses;
   final PeerDiscoverySource source;
   final DateTime lastSeenAt;
+
+  /// 对端 Ed25519 公钥（base64url）；旧版广播可能没有。
+  final String? publicKey;
+
+  /// 对端在店铺中的角色；旧版广播默认按终端处理。
+  final StoreRole role;
+
+  /// 是否为店主机档下的店主机。
+  bool get isStoreHost => role == StoreRole.storeHost;
 }
 
 /// 手动 IP 兜底地址。
@@ -112,6 +124,7 @@ final class MdnsPeerRecord {
     required this.storeId,
     required this.publicKey,
     required this.addresses,
+    this.role = StoreRole.terminal,
   });
 
   /// DNS-SD 服务类型。
@@ -126,6 +139,9 @@ final class MdnsPeerRecord {
   final String publicKey;
   final List<String> addresses;
 
+  /// 设备角色；店主机会在 TXT 记录中广播 `role=store_host`。
+  final StoreRole role;
+
   /// 服务的实例名（设备 ID + 服务类型）。
   String get instanceName => '$deviceId.$localServiceDomain';
 
@@ -135,6 +151,7 @@ final class MdnsPeerRecord {
     'store_id=$storeId',
     'device_name=$displayName',
     'public_key=$publicKey',
+    'role=${role.wireName}',
   ];
 
   /// 从 mDNS TXT 文本解析；缺少必填键时返回 null。
@@ -166,12 +183,17 @@ final class MdnsPeerRecord {
         publicKey.isEmpty) {
       return null;
     }
+    final String? rawRole = values['role'];
+    final StoreRole role = rawRole == null
+        ? StoreRole.terminal
+        : (StoreRole.tryParse(rawRole) ?? StoreRole.terminal);
     return MdnsPeerRecord(
       deviceId: deviceId,
       displayName: deviceName,
       storeId: storeId,
       publicKey: publicKey,
       addresses: List<String>.unmodifiable(addresses),
+      role: role,
     );
   }
 }
@@ -189,6 +211,7 @@ final class PeerAnnouncement {
     required this.publicKey,
     required this.addresses,
     required this.sentAt,
+    this.role = StoreRole.terminal,
   });
 
   /// 信标协议标识。
@@ -204,6 +227,7 @@ final class PeerAnnouncement {
     DeviceIdentity identity, {
     required String storeId,
     required List<String> addresses,
+    StoreRole role = StoreRole.terminal,
     DateTime? now,
   }) {
     return PeerAnnouncement(
@@ -213,6 +237,7 @@ final class PeerAnnouncement {
       publicKey: identity.keyPair.publicKey,
       addresses: List<String>.unmodifiable(addresses),
       sentAt: (now ?? DateTime.now()).toUtc(),
+      role: role,
     );
   }
 
@@ -222,6 +247,9 @@ final class PeerAnnouncement {
   final String publicKey;
   final List<String> addresses;
   final DateTime sentAt;
+
+  /// 设备角色；店主机档下店主机广播 `store_host`。
+  final StoreRole role;
 
   String encode() => jsonEncode(<String, Object?>{
     'protocol': protocol,
@@ -236,6 +264,7 @@ final class PeerAnnouncement {
     'public_key': publicKey,
     'addresses': addresses,
     'sent_at': sentAt.toIso8601String(),
+    'role': role.wireName,
   };
 
   /// 解析组播信标；任何非法输入返回 null（网络数据不可信）。
@@ -275,6 +304,10 @@ final class PeerAnnouncement {
     if (sentAt == null) {
       return null;
     }
+    final Object? rawRole = json['role'];
+    final StoreRole role = rawRole is String
+        ? (StoreRole.tryParse(rawRole) ?? StoreRole.terminal)
+        : StoreRole.terminal;
     return PeerAnnouncement(
       deviceId: deviceId,
       displayName: deviceName,
@@ -285,6 +318,7 @@ final class PeerAnnouncement {
           if (address is String && address.isNotEmpty) address,
       ]),
       sentAt: sentAt.toUtc(),
+      role: role,
     );
   }
 
@@ -296,6 +330,8 @@ final class PeerAnnouncement {
       addresses: addresses,
       source: PeerDiscoverySource.beacon,
       lastSeenAt: sentAt,
+      publicKey: publicKey,
+      role: role,
     );
   }
 }
