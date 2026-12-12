@@ -109,6 +109,17 @@ class SqliteProjectionStore {
     return projection;
   }
 
+  /// 安装对端同步快照作为投影基线。
+  ///
+  /// 仅用于同步协议的新设备恢复路径：快照只加速恢复，后续事件仍按版本
+  /// 向量从事件账本回放。
+  void restoreFromSnapshot(LedgerProjectionSnapshot snapshot) {
+    final projection = LedgerProjection.fromSnapshot(snapshot);
+    _projection = projection;
+    _materialize();
+    _saveSnapshot(projection);
+  }
+
   /// 在已构建的投影上增量回放账本中的新事件。
   LedgerProjection refresh() {
     final current = _projection;

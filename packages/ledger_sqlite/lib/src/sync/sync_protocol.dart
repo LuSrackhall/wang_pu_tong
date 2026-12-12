@@ -1,18 +1,18 @@
 import '../event.dart';
 
 /// Handshake exchanged at the start of a spike sync session.
-class SyncHello {
-  const SyncHello({
+class SpikeSyncHello {
+  const SpikeSyncHello({
     required this.storeId,
     required this.deviceId,
     required this.vector,
     this.hlcWatermark,
   });
 
-  factory SyncHello.fromJson(Map<String, Object?> json) {
+  factory SpikeSyncHello.fromJson(Map<String, Object?> json) {
     final rawVector = json['vector']! as Map<String, Object?>;
     final rawWatermark = json['hlc_watermark'];
-    return SyncHello(
+    return SpikeSyncHello(
       storeId: json['store_id'] as String,
       deviceId: json['device_id'] as String,
       vector: <String, int>{
@@ -40,8 +40,8 @@ class SyncHello {
 }
 
 /// Outcome of a completed sync session.
-class SyncResult {
-  const SyncResult({
+class SpikeSyncResult {
+  const SpikeSyncResult({
     required this.sent,
     required this.received,
     required this.duplicates,
