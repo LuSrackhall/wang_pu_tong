@@ -4,15 +4,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/app/app.dart';
+import 'package:pos_app/features/checkout/data/checkout_local_store.dart';
+import 'package:pos_app/features/checkout/data/checkout_repository.dart';
+import 'package:pos_app/features/checkout/data/checkout_repository_provider.dart';
+import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/products/data/product_repository_provider.dart';
 
 void main() {
   testWidgets('底部导航覆盖收银、商品、库存、报表、设置', (WidgetTester tester) async {
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
     final repository = ProductRepository(
       eventStore: store,
       projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+    final checkoutRepository = CheckoutRepository(
+      eventStore: store,
+      localStore: CheckoutLocalStore(store.database),
+      productRepository: repository,
+      permissions: CheckoutPermissions(store),
       storeId: 'store-test',
       deviceId: 'device-test',
     );
@@ -21,6 +34,9 @@ void main() {
       ProviderScope(
         overrides: [
           productRepositoryProvider.overrideWith((Ref ref) async => repository),
+          checkoutRepositoryProvider.overrideWith(
+            (Ref ref) async => checkoutRepository,
+          ),
         ],
         child: const WangPuTongApp(),
       ),

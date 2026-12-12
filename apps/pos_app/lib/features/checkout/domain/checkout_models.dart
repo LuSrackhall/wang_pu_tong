@@ -1,0 +1,291 @@
+import 'package:ledger_core/ledger_core.dart';
+
+/// 金额统一保留到分，避免浮点误差进入事件账本。
+num roundMoney(num value) => (value * 100).roundToDouble() / 100;
+
+/// 面向用户的收银业务错误。
+final class CheckoutException implements Exception {
+  CheckoutException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 草稿状态：当前正在编辑的购物车，或已挂起等待取回。
+enum DraftStatus {
+  active('active'),
+  held('held');
+
+  const DraftStatus(this.wireName);
+
+  final String wireName;
+
+  static DraftStatus parse(String value) {
+    for (final status in values) {
+      if (status.wireName == value) {
+        return status;
+      }
+    }
+    throw FormatException('unknown draft status: $value');
+  }
+}
+
+/// 购物车中的一行。
+final class CheckoutLine {
+  const CheckoutLine({
+    required this.productId,
+    required this.sku,
+    required this.name,
+    required this.qty,
+    required this.unitPrice,
+    this.discount = 0,
+    this.originalPrice,
+    this.priceOverriddenBy,
+  });
+
+  factory CheckoutLine.fromProduct(ProductRecord product, {num qty = 1}) {
+    return CheckoutLine(
+      productId: product.productId,
+      sku: product.sku,
+      name: product.name,
+      qty: qty,
+      unitPrice: product.currentPrice,
+    );
+  }
+
+  factory CheckoutLine.fromJson(Map<String, Object?> json) {
+    final originalPrice = json['original_price'];
+    final overriddenBy = json['price_overridden_by'];
+    return CheckoutLine(
+      productId: _requireString(json, 'product_id'),
+      sku: _requireString(json, 'sku'),
+      name: _requireString(json, 'name'),
+      qty: _requireNumber(json, 'qty'),
+      unitPrice: _requireNumber(json, 'unit_price'),
+      discount: json.containsKey('discount')
+          ? _requireNumber(json, 'discount')
+          : 0,
+      originalPrice: originalPrice == null
+          ? null
+          : _asNumber(originalPrice, 'original_price'),
+      priceOverriddenBy: overriddenBy == null
+          ? null
+          : _asString(overriddenBy, 'price_overridden_by'),
+    );
+  }
+
+  final String productId;
+  final String sku;
+  final String name;
+  final num qty;
+  final num unitPrice;
+  final num discount;
+
+  /// 改价前的原始单价；未改价时为 null。
+  final num? originalPrice;
+
+  /// 本次改价的授权人；未改价时为 null。
+  final String? priceOverriddenBy;
+
+  bool get priceOverridden => originalPrice != null;
+
+  /// 行金额 = 数量 × 单价 − 折扣。
+  num get total => roundMoney(qty * unitPrice - discount);
+
+  CheckoutLine withQty(num value) {
+    return CheckoutLine(
+      productId: productId,
+      sku: sku,
+      name: name,
+      qty: value,
+      unitPrice: unitPrice,
+      discount: discount,
+      originalPrice: originalPrice,
+      priceOverriddenBy: priceOverriddenBy,
+    );
+  }
+
+  CheckoutLine withPrice({
+    required num newPrice,
+    required String authorizedBy,
+  }) {
+    return CheckoutLine(
+      productId: productId,
+      sku: sku,
+      name: name,
+      qty: qty,
+      unitPrice: newPrice,
+      discount: discount,
+      originalPrice: originalPrice ?? unitPrice,
+      priceOverriddenBy: authorizedBy,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'product_id': productId,
+    'sku': sku,
+    'name': name,
+    'qty': qty,
+    'unit_price': unitPrice,
+    'discount': discount,
+    if (originalPrice != null) 'original_price': originalPrice,
+    if (priceOverriddenBy != null) 'price_overridden_by': priceOverriddenBy,
+  };
+}
+
+/// 一笔待结账的购物车草稿。
+///
+/// 草稿每次变更都落盘到 SQLite，因此应用重启或断电后未结单不会丢失。
+final class CartDraft {
+  const CartDraft({
+    required this.draftId,
+    required this.saleId,
+    required this.status,
+    required this.note,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.lines,
+  });
+
+  factory CartDraft.fromJson(Map<String, Object?> json) {
+    final rawLines = json['lines'];
+    if (rawLines is! List) {
+      throw const FormatException('lines must be a list');
+    }
+    return CartDraft(
+      draftId: _requireString(json, 'draft_id'),
+      saleId: _requireString(json, 'sale_id'),
+      status: DraftStatus.parse(_requireString(json, 'status')),
+      note: json['note'] is String ? json['note']! as String : '',
+      createdAt: _requireDateTime(json, 'created_at_ms'),
+      updatedAt: _requireDateTime(json, 'updated_at_ms'),
+      lines: List<CheckoutLine>.unmodifiable(<CheckoutLine>[
+        for (final raw in rawLines)
+          if (raw is Map) CheckoutLine.fromJson(Map<String, Object?>.from(raw)),
+      ]),
+    );
+  }
+
+  final String draftId;
+  final String saleId;
+  final DraftStatus status;
+  final String note;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final List<CheckoutLine> lines;
+
+  num get total =>
+      roundMoney(lines.fold<num>(0, (sum, line) => sum + line.total));
+
+  num get totalQty => lines.fold<num>(0, (sum, line) => sum + line.qty);
+
+  bool get isEmpty => lines.isEmpty;
+
+  CheckoutLine? lineFor(String productId) {
+    for (final line in lines) {
+      if (line.productId == productId) {
+        return line;
+      }
+    }
+    return null;
+  }
+
+  CartDraft copyWith({
+    DraftStatus? status,
+    String? note,
+    DateTime? updatedAt,
+    List<CheckoutLine>? lines,
+  }) {
+    return CartDraft(
+      draftId: draftId,
+      saleId: saleId,
+      status: status ?? this.status,
+      note: note ?? this.note,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      lines: lines ?? this.lines,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'draft_id': draftId,
+    'sale_id': saleId,
+    'status': status.wireName,
+    'note': note,
+    'created_at_ms': createdAt.toUtc().millisecondsSinceEpoch,
+    'updated_at_ms': updatedAt.toUtc().millisecondsSinceEpoch,
+    'lines': <Object?>[for (final line in lines) line.toJson()],
+  };
+}
+
+/// 一种支付方式与对应金额。
+final class CheckoutPayment {
+  const CheckoutPayment({required this.method, required this.amount});
+
+  final String method;
+  final num amount;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'method': method,
+    'amount': amount,
+  };
+}
+
+/// 第一版支持的支付方式。
+abstract final class PaymentMethods {
+  static const String cash = 'cash';
+  static const String wechat = 'wechat';
+  static const String alipay = 'alipay';
+  static const String bankCard = 'bank_card';
+  static const String other = 'other';
+
+  static const List<String> all = <String>[
+    cash,
+    wechat,
+    alipay,
+    bankCard,
+    other,
+  ];
+
+  static String label(String method) => switch (method) {
+    cash => '现金',
+    wechat => '微信',
+    alipay => '支付宝',
+    bankCard => '银行卡',
+    other => '其他',
+    _ => method,
+  };
+}
+
+String _requireString(Map<String, Object?> json, String key) {
+  final value = json[key];
+  return _asString(value, key);
+}
+
+String _asString(Object? value, String key) {
+  if (value is! String || value.trim().isEmpty) {
+    throw FormatException('$key must be a non-empty string');
+  }
+  return value;
+}
+
+num _requireNumber(Map<String, Object?> json, String key) {
+  return _asNumber(json[key], key);
+}
+
+num _asNumber(Object? value, String key) {
+  if (value is! num) {
+    throw FormatException('$key must be a number');
+  }
+  return value;
+}
+
+DateTime _requireDateTime(Map<String, Object?> json, String key) {
+  final value = json[key];
+  if (value is! int) {
+    throw FormatException('$key must be an integer timestamp');
+  }
+  return DateTime.fromMillisecondsSinceEpoch(value, isUtc: true);
+}
