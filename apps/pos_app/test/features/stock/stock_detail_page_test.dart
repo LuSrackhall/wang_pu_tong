@@ -1,0 +1,162 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/stock/data/stock_repository.dart';
+import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
+import 'package:pos_app/features/stock/stock_detail_page.dart';
+
+void main() {
+  late SqliteEventStore store;
+  late ProductRepository products;
+  late StockRepository stock;
+
+  setUp(() {
+    store = SqliteEventStore(openInMemoryLedgerDatabase());
+    products = ProductRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+      clock: () => DateTime.utc(2026, 1, 2, 3, 4),
+    );
+    stock = StockRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+      clock: () => DateTime.utc(2026, 1, 2, 3, 4),
+    );
+  });
+
+  ProductRecord createProduct() {
+    return products.createProduct(
+      sku: 'SKU-001',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: 3.5,
+    );
+  }
+
+  Future<void> pumpDetailPage(WidgetTester tester, String productId) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+        ],
+        child: MaterialApp(home: StockDetailPage(productId: productId)),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('库存详情展示负库存提示与完整流水', (WidgetTester tester) async {
+    final product = createProduct();
+    stock.recordMovement(
+      productId: product.productId,
+      direction: StockDirection.inbound,
+      qty: 2,
+      reason: '进货',
+    );
+    stock.recordMovement(
+      productId: product.productId,
+      direction: StockDirection.outbound,
+      qty: 5,
+      reason: '销售出库',
+      reference: 'SO-1',
+    );
+
+    await pumpDetailPage(tester, product.productId);
+
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('stock-detail-quantity')),
+          )
+          .data,
+      '-3 瓶',
+    );
+    expect(
+      find.byKey(const ValueKey<String>('stock-detail-negative')),
+      findsOneWidget,
+    );
+    expect(find.text('库存流水'), findsOneWidget);
+    expect(find.text('+2'), findsOneWidget);
+    expect(find.text('-5'), findsOneWidget);
+    expect(find.text('原因：进货'), findsOneWidget);
+    expect(find.text('原因：销售出库'), findsOneWidget);
+    expect(find.text('单据：SO-1'), findsOneWidget);
+  });
+
+  testWidgets('详情页入库操作刷新当前库存与流水', (WidgetTester tester) async {
+    final product = createProduct();
+    stock.recordMovement(
+      productId: product.productId,
+      direction: StockDirection.outbound,
+      qty: 3,
+    );
+
+    await pumpDetailPage(tester, product.productId);
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('stock-detail-quantity')),
+          )
+          .data,
+      '-3 瓶',
+    );
+
+    await tester.tap(find.byKey(const ValueKey<String>('stock-in-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('录入库存变动'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('stock-qty-field')),
+      '4',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('stock-submit-button')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('stock-detail-quantity')),
+          )
+          .data,
+      '1 瓶',
+    );
+    expect(find.text('+4'), findsOneWidget);
+  });
+
+  testWidgets('详情页盘点操作按实盘数量调整库存', (WidgetTester tester) async {
+    final product = createProduct();
+    stock.recordMovement(
+      productId: product.productId,
+      direction: StockDirection.inbound,
+      qty: 5,
+    );
+
+    await pumpDetailPage(tester, product.productId);
+    await tester.tap(find.byKey(const ValueKey<String>('stock-adjust-button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('stock-qty-field')),
+      '3',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('stock-submit-button')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('stock-detail-quantity')),
+          )
+          .data,
+      '3 瓶',
+    );
+    expect(find.text('盘点数量：3'), findsOneWidget);
+    expect(find.text('-2'), findsOneWidget);
+  });
+}

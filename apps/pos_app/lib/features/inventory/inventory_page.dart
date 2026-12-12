@@ -1,27 +1,14 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
-/// 库存管理页占位页，库存功能在后续任务中实现。
+import '../stock/stock_page.dart';
+
+/// 库存管理页：具体实现在 `features/stock`，此处保持应用壳路由不变。
 class InventoryPage extends StatelessWidget {
   const InventoryPage({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('库存')),
-      body: const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(Icons.warehouse_outlined, size: 64),
-              SizedBox(height: 16),
-              Text('库存功能将在后续任务中实现', style: TextStyle(fontSize: 18)),
-            ],
-          ),
-        ),
-      ),
-    );
+    return const StockPage();
   }
 }
