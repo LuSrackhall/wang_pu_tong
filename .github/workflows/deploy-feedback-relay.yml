@@ -54,7 +54,16 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: wrangler whoami || true
+        run: |
+          wrangler whoami || true
+          echo "--- token verify ---"
+          curl -sS https://api.cloudflare.com/client/v4/user/tokens/verify \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" | jq '{success, errors, result}'
+          echo "--- accessible accounts ---"
+          curl -sS https://api.cloudflare.com/client/v4/accounts \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" | jq '{success, errors, accounts: [.result[]? | {id, name}]}'
+          echo "--- configured account id suffix ---"
+          printf '%s\n' "${CLOUDFLARE_ACCOUNT_ID}" | sed -E 's/^(.{4}).*(.{4})$/\1…\2/'
 
       # 凭据通过 env 注入，GitHub 会自动在日志中对 Secret 值做掩码；
       # deploy_relay.sh 自身也不打印 token。
