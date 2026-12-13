@@ -185,6 +185,80 @@ void main() {
       expect(find.textContaining('1 条失败'), findsOneWidget);
     });
 
+    testWidgets('已修复记录展示修复版本，无版本记录不展示', (WidgetTester tester) async {
+      final _FakeFeedbackHistoryStore store = _FakeFeedbackHistoryStore()
+        ..entries.addAll(<FeedbackHistoryEntry>[
+          _entry(
+            id: 'WPT-FB-20261213-ABC123',
+            kind: FeedbackKind.issue,
+            description: '收银页闪退',
+            status: FeedbackIssueState.fixed,
+            issueNumber: 7,
+            fixVersion: '0.2.0',
+          ),
+          _entry(
+            id: 'WPT-FB-20261212-DEF456',
+            kind: FeedbackKind.suggestion,
+            description: '希望支持批量导入',
+            status: FeedbackIssueState.fixed,
+            issueNumber: 8,
+          ),
+        ]);
+      await _pumpPage(tester, store: store);
+
+      expect(find.text('修复版本：0.2.0'), findsOneWidget);
+      expect(
+        find.byKey(
+          const ValueKey<String>(
+            'feedback-history-fix-version-WPT-FB-20261213-ABC123',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          const ValueKey<String>(
+            'feedback-history-fix-version-WPT-FB-20261212-DEF456',
+          ),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('单条刷新后展示修复版本并持久化', (WidgetTester tester) async {
+      final _FakeFeedbackHistoryStore store = _FakeFeedbackHistoryStore()
+        ..entries.add(
+          _entry(
+            id: 'WPT-FB-20261213-ABC123',
+            kind: FeedbackKind.issue,
+            description: '收银页闪退',
+            status: FeedbackIssueState.unknown,
+          ),
+        );
+      final _FakeFeedbackStatusSource source = _FakeFeedbackStatusSource(
+        results: <String, FeedbackIssueStatus>{
+          'WPT-FB-20261213-ABC123': const FeedbackIssueStatus(
+            state: FeedbackIssueState.fixed,
+            issueNumber: 7,
+            fixVersion: '0.2.0',
+          ),
+        },
+      );
+      await _pumpPage(tester, store: store, source: source);
+
+      await tester.tap(
+        find.byKey(
+          const ValueKey<String>(
+            'feedback-history-refresh-WPT-FB-20261213-ABC123',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('修复版本：0.2.0'), findsOneWidget);
+      expect(store.entries.single.fixVersion, '0.2.0');
+    });
+
     testWidgets('路由 /settings/feedback/history 可进入我的反馈页', (
       WidgetTester tester,
     ) async {
@@ -252,6 +326,7 @@ FeedbackHistoryEntry _entry({
   DateTime? createdAt,
   DateTime? lastCheckedAt,
   DateTime? issueUpdatedAt,
+  String? fixVersion,
 }) {
   return FeedbackHistoryEntry(
     feedbackId: id,
@@ -262,6 +337,7 @@ FeedbackHistoryEntry _entry({
     issueNumber: issueNumber,
     lastCheckedAt: lastCheckedAt,
     issueUpdatedAt: issueUpdatedAt,
+    fixVersion: fixVersion,
   );
 }
 

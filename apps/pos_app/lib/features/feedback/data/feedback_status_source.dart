@@ -146,7 +146,20 @@ class GitHubFeedbackStatusSource implements FeedbackStatusSource {
       updatedAt: rawUpdatedAt is String
           ? DateTime.tryParse(rawUpdatedAt)
           : null,
+      fixVersion: parseFixVersion(_stringOrNull(selected['body'])),
     );
+  }
+
+  /// 从 Issue 正文解析 `修复版本：x.y.z` 约定行；未命中返回 null。
+  static String? parseFixVersion(String? body) {
+    if (body == null || body.isEmpty) {
+      return null;
+    }
+    final RegExpMatch? match = RegExp(
+      r'修复版本\s*[:：]\s*([^\s，,。;；]+)',
+    ).firstMatch(body);
+    final String? value = match?.group(1)?.trim();
+    return value == null || value.isEmpty ? null : value;
   }
 
   /// 标签优先于 Issue 原生 state 的映射规则。

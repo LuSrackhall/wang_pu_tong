@@ -36,6 +36,7 @@ void main() {
       status: FeedbackIssueState.inProgress,
       lastCheckedAt: DateTime.utc(2026, 12, 13, 6),
       issueUpdatedAt: DateTime.utc(2026, 12, 13, 5, 30),
+      fixVersion: '0.2.0',
     );
 
     await store.upsert(entry);
@@ -53,6 +54,49 @@ void main() {
     expect(actual.status, FeedbackIssueState.inProgress);
     expect(actual.lastCheckedAt, entry.lastCheckedAt);
     expect(actual.issueUpdatedAt, entry.issueUpdatedAt);
+    expect(actual.fixVersion, '0.2.0');
+  });
+
+  test('tryFromJson 只接受非空字符串修复版本', () {
+    Map<String, Object?> json(Object? fixVersion) => <String, Object?>{
+      'feedback_id': 'WPT-FB-20261213-ABC123',
+      'description': '收银页闪退',
+      'created_at': '2026-12-13T05:00:00.000Z',
+      if (fixVersion != null) 'fix_version': fixVersion,
+    };
+
+    expect(
+      FeedbackHistoryEntry.tryFromJson(json('0.2.0'))!.fixVersion,
+      '0.2.0',
+    );
+    expect(FeedbackHistoryEntry.tryFromJson(json(null))!.fixVersion, isNull);
+    expect(FeedbackHistoryEntry.tryFromJson(json(''))!.fixVersion, isNull);
+    expect(FeedbackHistoryEntry.tryFromJson(json(42))!.fixVersion, isNull);
+    expect(FeedbackHistoryEntry.tryFromJson(json('   '))!.fixVersion, isNull);
+  });
+
+  test('applyStatus 写入修复版本并在最新查询无版本时清空', () {
+    final FeedbackHistoryEntry entry = _entry(
+      id: 'WPT-FB-20261213-ABC123',
+      description: '收银页闪退',
+      createdAt: DateTime.utc(2026, 12, 13, 5),
+    );
+
+    final FeedbackHistoryEntry fixed = entry.applyStatus(
+      const FeedbackIssueStatus(
+        state: FeedbackIssueState.fixed,
+        issueNumber: 42,
+        fixVersion: '0.2.0',
+      ),
+      checkedAt: DateTime.utc(2026, 12, 13, 6),
+    );
+    expect(fixed.fixVersion, '0.2.0');
+
+    final FeedbackHistoryEntry cleared = fixed.applyStatus(
+      FeedbackIssueStatus.notFound(),
+      checkedAt: DateTime.utc(2026, 12, 13, 7),
+    );
+    expect(cleared.fixVersion, isNull);
   });
 
   test('按反馈编号 upsert 更新既有记录', () async {

@@ -105,6 +105,48 @@ void main() {
       expect(status.issueNumber, 42);
     });
 
+    test('从 Issue 正文解析修复版本', () {
+      final FeedbackIssueStatus status =
+          GitHubFeedbackStatusSource.parseSearchResponse(<String, Object?>{
+            'items': <Object?>[
+              _issue(
+                number: 42,
+                state: 'closed',
+                stateReason: 'completed',
+                body: '反馈编号：WPT-FB-20261213-ABC123\n修复版本：0.2.0',
+              ),
+            ],
+          }, feedbackId: 'WPT-FB-20261213-ABC123');
+
+      expect(status.state, FeedbackIssueState.fixed);
+      expect(status.fixVersion, '0.2.0');
+    });
+
+    test('Issue 正文无修复版本时为 null', () {
+      final FeedbackIssueStatus status =
+          GitHubFeedbackStatusSource.parseSearchResponse(<String, Object?>{
+            'items': <Object?>[_issue(state: 'open')],
+          }, feedbackId: 'WPT-FB-20261213-ABC123');
+
+      expect(status.fixVersion, isNull);
+    });
+
+    test('parseFixVersion 支持中文/英文冒号并忽略无效输入', () {
+      expect(GitHubFeedbackStatusSource.parseFixVersion('修复版本：0.2.0'), '0.2.0');
+      expect(
+        GitHubFeedbackStatusSource.parseFixVersion('修复版本: 1.0.0'),
+        '1.0.0',
+      );
+      expect(
+        GitHubFeedbackStatusSource.parseFixVersion(
+          '反馈编号：WPT-FB-20261213-ABC123',
+        ),
+        isNull,
+      );
+      expect(GitHubFeedbackStatusSource.parseFixVersion(null), isNull);
+      expect(GitHubFeedbackStatusSource.parseFixVersion(''), isNull);
+    });
+
     test('closed completed 映射已修复', () {
       final FeedbackIssueStatus status =
           GitHubFeedbackStatusSource.parseSearchResponse(<String, Object?>{

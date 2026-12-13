@@ -19,6 +19,7 @@ class FeedbackHistoryEntry {
     this.status = FeedbackIssueState.unknown,
     this.lastCheckedAt,
     this.issueUpdatedAt,
+    this.fixVersion,
   });
 
   factory FeedbackHistoryEntry.fromPackage(FeedbackPackage package) {
@@ -44,6 +45,9 @@ class FeedbackHistoryEntry {
   /// 对应 Issue 在 GitHub 上的最后更新时间；未录入或未知时为 null。
   final DateTime? issueUpdatedAt;
 
+  /// 对应 Issue 正文回写的修复版本；未回写时为 null。
+  final String? fixVersion;
+
   /// 列表展示用的单行摘要，最长 80 个字符。
   String get summary {
     final String normalized = description
@@ -61,6 +65,7 @@ class FeedbackHistoryEntry {
     FeedbackIssueState? status,
     DateTime? lastCheckedAt,
     DateTime? issueUpdatedAt,
+    String? fixVersion,
   }) {
     return FeedbackHistoryEntry(
       feedbackId: feedbackId,
@@ -73,6 +78,7 @@ class FeedbackHistoryEntry {
       status: status ?? this.status,
       lastCheckedAt: lastCheckedAt ?? this.lastCheckedAt,
       issueUpdatedAt: issueUpdatedAt ?? this.issueUpdatedAt,
+      fixVersion: fixVersion ?? this.fixVersion,
     );
   }
 
@@ -92,6 +98,7 @@ class FeedbackHistoryEntry {
       status: status.state,
       lastCheckedAt: checkedAt,
       issueUpdatedAt: status.updatedAt,
+      fixVersion: status.fixVersion,
     );
   }
 
@@ -106,6 +113,7 @@ class FeedbackHistoryEntry {
     'status': status.wireName,
     'last_checked_at': lastCheckedAt?.toUtc().toIso8601String(),
     'issue_updated_at': issueUpdatedAt?.toUtc().toIso8601String(),
+    'fix_version': fixVersion,
   };
 
   /// 解析单条记录；关键字段缺失或非法时返回 null。
@@ -127,6 +135,7 @@ class FeedbackHistoryEntry {
     final Object? rawIssueUrl = json['issue_url'];
     final Object? rawLastCheckedAt = json['last_checked_at'];
     final Object? rawIssueUpdatedAt = json['issue_updated_at'];
+    final Object? rawFixVersion = json['fix_version'];
     final Object? rawKind = json['kind'];
     final Object? rawStatus = json['status'];
     final Object? rawContact = json['contact'];
@@ -148,6 +157,9 @@ class FeedbackHistoryEntry {
           : null,
       issueUpdatedAt: rawIssueUpdatedAt is String
           ? DateTime.tryParse(rawIssueUpdatedAt)
+          : null,
+      fixVersion: rawFixVersion is String && rawFixVersion.trim().isNotEmpty
+          ? rawFixVersion.trim()
           : null,
     );
   }

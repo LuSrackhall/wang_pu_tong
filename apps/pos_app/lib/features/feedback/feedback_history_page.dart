@@ -251,6 +251,16 @@ class _HistoryCard extends StatelessWidget {
               ),
               style: theme.textTheme.bodySmall,
             ),
+            if (entry.fixVersion != null) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                '修复版本：${entry.fixVersion}',
+                key: ValueKey<String>(
+                  'feedback-history-fix-version-${entry.feedbackId}',
+                ),
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
             const SizedBox(height: 4),
             Text(
               updatedAt == null
