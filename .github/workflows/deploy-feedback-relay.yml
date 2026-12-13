@@ -1,0 +1,85 @@
+name: Deploy Feedback Relay
+
+# 把反馈中继 Worker（services/feedback_relay）部署到 Cloudflare，并写入 Worker Secrets。
+# 所有凭据来自仓库 Secrets，日志中不打印 token。
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "只校验依赖与部署命令，不实际部署或写 Secret"
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "services/feedback_relay/**"
+      - "tools/feedback/deploy_relay.sh"
+      - ".github/workflows/deploy-feedback-relay.yml"
+
+concurrency:
+  group: deploy-feedback-relay
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy / Feedback Relay
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install worker dependencies
+        working-directory: services/feedback_relay
+        run: npm install --no-audit --no-fund
+
+      - name: Run worker unit tests
+        working-directory: services/feedback_relay
+        run: npm test
+
+      - name: Install wrangler
+        run: npm install --global wrangler@3
+
+      # 凭据通过 env 注入，GitHub 会自动在日志中对 Secret 值做掩码；
+      # deploy_relay.sh 自身也不打印 token。
+      - name: Deploy worker and write secrets
+        if: ${{ github.event_name == 'push' || inputs.dry_run != true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_TOKEN: ${{ secrets.FEEDBACK_GITHUB_TOKEN }}
+          APP_TOKEN: ${{ secrets.FEEDBACK_APP_TOKEN }}
+        run: bash tools/feedback/deploy_relay.sh --write-secrets
+
+      - name: Dry run deploy
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_TOKEN: ${{ secrets.FEEDBACK_GITHUB_TOKEN }}
+          APP_TOKEN: ${{ secrets.FEEDBACK_APP_TOKEN }}
+        run: bash tools/feedback/deploy_relay.sh --write-secrets --dry-run
+
+      - name: Health check
+        if: ${{ github.event_name == 'push' || inputs.dry_run != true }}
+        env:
+          RELAY_URL: ${{ vars.GC_FEEDBACK_RELAY_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RELAY_URL:-}" ]; then
+            echo "未配置仓库变量 GC_FEEDBACK_RELAY_URL，跳过健康检查。"
+            exit 0
+          fi
+          curl -fsS "${RELAY_URL%/}/health"
+          echo
+          echo "健康检查通过：${RELAY_URL%/}/health"
