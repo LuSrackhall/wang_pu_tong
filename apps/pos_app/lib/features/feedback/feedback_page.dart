@@ -1,12 +1,15 @@
+import 'dart:io';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'data/feedback_diagnostics_collector.dart';
 import 'data/feedback_export_service.dart';
 import 'domain/feedback_models.dart';
 
-/// 意见反馈页：类型选择、描述与联系方式、诊断信息开关与预览、复制/分享/保存。
+/// 意见反馈页：类型选择、描述与联系方式、图片附件、诊断信息与完整反馈包预览。
 class FeedbackPage extends ConsumerStatefulWidget {
   const FeedbackPage({super.key});
 
@@ -17,6 +20,7 @@ class FeedbackPage extends ConsumerStatefulWidget {
 class _FeedbackPageState extends ConsumerState<FeedbackPage> {
   final TextEditingController _descriptionController = TextEditingController();
   final TextEditingController _contactController = TextEditingController();
+  final List<FeedbackAttachment> _attachments = <FeedbackAttachment>[];
   FeedbackKind _kind = FeedbackKind.issue;
   bool _includeDiagnostics = true;
   bool _busy = false;
@@ -39,9 +43,48 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
         description: _descriptionController.text.trim(),
         contact: contact.isEmpty ? null : contact,
         includeDiagnostics: _includeDiagnostics,
+        attachments: List<FeedbackAttachment>.unmodifiable(_attachments),
       ),
       diagnostics: diagnostics,
     );
+  }
+
+  Future<void> _addImages() async {
+    if (_busy) {
+      return;
+    }
+    final int remaining =
+        FeedbackDraft.maxAttachments - _attachments.length;
+    if (remaining <= 0) {
+      _showMessage('最多添加 ${FeedbackDraft.maxAttachments} 张图片');
+      return;
+    }
+    try {
+      final List<FeedbackAttachment> picked = await ref
+          .read(feedbackExportServiceProvider)
+          .pickImages(maxCount: remaining);
+      if (!mounted || picked.isEmpty) {
+        return;
+      }
+      setState(() {
+        _attachments.addAll(picked.take(remaining));
+      });
+      if (picked.length > remaining) {
+        _showMessage(
+          '最多添加 ${FeedbackDraft.maxAttachments} 张图片，已忽略多余图片',
+        );
+      }
+    } on UnimplementedError {
+      _showMessage('当前平台暂不支持选择图片');
+    } on MissingPluginException {
+      _showMessage('当前平台暂不支持选择图片');
+    } on Object catch (error) {
+      _showMessage('选择图片失败：$error');
+    }
+  }
+
+  void _removeImage(int index) {
+    setState(() => _attachments.removeAt(index));
   }
 
   Future<void> _copy() {
@@ -59,6 +102,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
       final FeedbackShareResult result = await service.shareText(
         markdown,
         subject: '旺铺通意见反馈',
+        attachments: List<FeedbackAttachment>.unmodifiable(_attachments),
       );
       if (result == FeedbackShareResult.unavailable) {
         await service.copyText(markdown);
@@ -69,13 +113,23 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     });
   }
 
-  Future<void> _saveMarkdown() {
+  Future<void> _exportPackage() {
     return _runExport((String markdown) async {
+      final List<FeedbackAttachment> attachments =
+          List<FeedbackAttachment>.unmodifiable(_attachments);
       final String? path = await ref
           .read(feedbackExportServiceProvider)
-          .saveMarkdown(feedbackMarkdownFileName(DateTime.now()), markdown);
+          .savePackage(
+            feedbackMarkdownFileName(DateTime.now()),
+            markdown,
+            attachments: attachments,
+          );
       if (path != null) {
-        _showMessage('反馈文件已保存到 $path');
+        _showMessage(
+          attachments.isEmpty
+              ? '反馈包已保存到 $path'
+              : '反馈包与 ${attachments.length} 张图片已保存到 $path',
+        );
       }
     });
   }
@@ -119,6 +173,10 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     final AsyncValue<FeedbackDiagnostics> asyncDiagnostics = ref.watch(
       feedbackDiagnosticsProvider,
     );
+    final FeedbackDiagnostics? previewDiagnostics = _includeDiagnostics
+        ? asyncDiagnostics.asData?.value
+        : null;
+    final String packagePreview = _buildPackage(previewDiagnostics).toMarkdown();
     return Scaffold(
       appBar: AppBar(title: const Text('意见反馈')),
       body: ListView(
@@ -132,24 +190,23 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                 children: <Widget>[
                   Text('反馈类型', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
-                  SegmentedButton<FeedbackKind>(
+                  Wrap(
                     key: const ValueKey<String>('feedback-kind'),
-                    segments: const <ButtonSegment<FeedbackKind>>[
-                      ButtonSegment<FeedbackKind>(
-                        value: FeedbackKind.issue,
-                        icon: Icon(Icons.bug_report_outlined),
-                        label: Text('问题反馈'),
-                      ),
-                      ButtonSegment<FeedbackKind>(
-                        value: FeedbackKind.suggestion,
-                        icon: Icon(Icons.lightbulb_outline),
-                        label: Text('功能建议'),
-                      ),
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: <Widget>[
+                      for (final FeedbackKind kind in FeedbackKind.values)
+                        ChoiceChip(
+                          key: ValueKey<String>('feedback-kind-${kind.wireName}'),
+                          label: Text(kind.label),
+                          selected: _kind == kind,
+                          onSelected: (bool selected) {
+                            if (selected) {
+                              setState(() => _kind = kind);
+                            }
+                          },
+                        ),
                     ],
-                    selected: <FeedbackKind>{_kind},
-                    onSelectionChanged: (Set<FeedbackKind> selection) {
-                      setState(() => _kind = selection.first);
-                    },
                   ),
                   const SizedBox(height: 16),
                   TextField(
@@ -173,6 +230,62 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                       hintText: '邮箱、微信或其他方便联系的方式',
                       border: OutlineInputBorder(),
                     ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          '图片附件（最多 ${FeedbackDraft.maxAttachments} 张）',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                      ),
+                      Text(
+                        '${_attachments.length}/${FeedbackDraft.maxAttachments}',
+                        key: const ValueKey<String>('feedback-attachment-count'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  const Text('支持从相册或文件选择，随分享与导出反馈包一并提供。'),
+                  if (_attachments.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        for (var index = 0; index < _attachments.length; index++)
+                          _AttachmentPreview(
+                            key: ValueKey<String>('feedback-attachment-$index'),
+                            attachment: _attachments[index],
+                            onRemove: () => _removeImage(index),
+                            removeKey: ValueKey<String>(
+                              'feedback-remove-image-$index',
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const ValueKey<String>('feedback-add-image'),
+                    onPressed:
+                        _attachments.length >= FeedbackDraft.maxAttachments
+                        ? null
+                        : _addImages,
+                    icon: const Icon(Icons.add_photo_alternate_outlined),
+                    label: const Text('添加图片'),
                   ),
                 ],
               ),
@@ -221,30 +334,118 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
               ],
             ),
           ),
+          const SizedBox(height: 12),
+          Card(
+            child: ExpansionTile(
+              key: const ValueKey<String>('feedback-package-preview'),
+              title: const Text('完整反馈包预览'),
+              subtitle: const Text('包含反馈内容、诊断信息、最近日志与图片附件清单'),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (_includeDiagnostics && asyncDiagnostics.isLoading)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text('诊断信息采集中，预览将在采集完成后更新。'),
+                  ),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: SelectableText(
+                    packagePreview,
+                    key: const ValueKey<String>(
+                      'feedback-package-preview-text',
+                    ),
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 16),
           Wrap(
             spacing: 12,
             runSpacing: 8,
             children: <Widget>[
+              FilledButton.icon(
+                key: const ValueKey<String>('feedback-share'),
+                onPressed: _canSubmit ? _share : null,
+                icon: const Icon(Icons.send_outlined),
+                label: const Text('发送反馈'),
+              ),
               OutlinedButton.icon(
                 key: const ValueKey<String>('feedback-copy'),
                 onPressed: _canSubmit ? _copy : null,
                 icon: const Icon(Icons.copy_all_outlined),
-                label: const Text('复制反馈内容'),
-              ),
-              OutlinedButton.icon(
-                key: const ValueKey<String>('feedback-share'),
-                onPressed: _canSubmit ? _share : null,
-                icon: const Icon(Icons.share_outlined),
-                label: const Text('系统分享'),
+                label: const Text('复制'),
               ),
               OutlinedButton.icon(
                 key: const ValueKey<String>('feedback-save'),
-                onPressed: _canSubmit ? _saveMarkdown : null,
-                icon: const Icon(Icons.save_alt_outlined),
-                label: const Text('保存 Markdown'),
+                onPressed: _canSubmit ? _exportPackage : null,
+                icon: const Icon(Icons.ios_share_outlined),
+                label: const Text('导出反馈包'),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AttachmentPreview extends StatelessWidget {
+  const _AttachmentPreview({
+    super.key,
+    required this.attachment,
+    required this.onRemove,
+    required this.removeKey,
+  });
+
+  final FeedbackAttachment attachment;
+  final VoidCallback onRemove;
+  final Key removeKey;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 132,
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          SizedBox(
+            height: 56,
+            child: Image.file(
+              File(attachment.path),
+              fit: BoxFit.cover,
+              errorBuilder: (BuildContext context, Object error, StackTrace? stackTrace) =>
+                  const Icon(Icons.image_outlined, size: 32),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            attachment.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          IconButton(
+            key: removeKey,
+            tooltip: '删除图片',
+            icon: const Icon(Icons.delete_outline, size: 18),
+            visualDensity: VisualDensity.compact,
+            onPressed: onRemove,
           ),
         ],
       ),

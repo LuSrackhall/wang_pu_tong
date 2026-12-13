@@ -273,7 +273,7 @@ class _FakeSource implements FeedbackDiagnosticsSource {
   final bool logEntriesThrow;
 
   @override
-  DeviceInfo loadDeviceInfo() {
+  Future<DeviceInfo> loadDeviceInfo() async {
     if (deviceInfoThrows) {
       throw StateError('device info unavailable');
     }

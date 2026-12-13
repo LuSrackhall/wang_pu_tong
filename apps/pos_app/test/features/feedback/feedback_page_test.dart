@@ -47,6 +47,15 @@ void main() {
       expect(_button(tester, 'feedback-save').onPressed, isNotNull);
     });
 
+    testWidgets('反馈类型包含问题、建议、使用咨询与其他', (WidgetTester tester) async {
+      await _pumpPage(tester);
+
+      expect(find.text('问题'), findsOneWidget);
+      expect(find.text('建议'), findsOneWidget);
+      expect(find.text('使用咨询'), findsOneWidget);
+      expect(find.text('其他'), findsOneWidget);
+    });
+
     testWidgets('诊断信息默认附带且可预览、可关闭', (WidgetTester tester) async {
       await _pumpPage(tester);
 
@@ -100,20 +109,119 @@ void main() {
       expect(find.textContaining('INFO 应用启动'), findsOneWidget);
     });
 
+    testWidgets('添加图片后可预览、计数与删除', (WidgetTester tester) async {
+      final _FakeFeedbackExportService service = await _pumpPage(
+        tester,
+        imagesToPick: <FeedbackAttachment>[
+          _attachment('photo-1.png'),
+          _attachment('photo-2.png'),
+        ],
+      );
+
+      expect(find.text('0/3'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-add-image')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(service.pickCalls, 1);
+      expect(find.text('2/3'), findsOneWidget);
+      expect(find.text('photo-1.png'), findsOneWidget);
+      expect(find.text('photo-2.png'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-remove-image-0')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('1/3'), findsOneWidget);
+      expect(find.text('photo-1.png'), findsNothing);
+      expect(find.text('photo-2.png'), findsOneWidget);
+    });
+
+    testWidgets('最多添加 3 张图片，达到上限后禁用添加', (WidgetTester tester) async {
+      await _pumpPage(
+        tester,
+        imagesToPick: <FeedbackAttachment>[
+          _attachment('a.png'),
+          _attachment('b.png'),
+          _attachment('c.png'),
+          _attachment('d.png'),
+        ],
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-add-image')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('3/3'), findsOneWidget);
+      expect(find.text('a.png'), findsOneWidget);
+      expect(find.text('d.png'), findsNothing);
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.byKey(const ValueKey<String>('feedback-add-image')),
+            )
+            .onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('不支持图片选择的平台给出明确提示', (WidgetTester tester) async {
+      await _pumpPage(tester, pickError: UnimplementedError('unsupported'));
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-add-image')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('当前平台暂不支持选择图片'), findsOneWidget);
+    });
+
+    testWidgets('完整反馈包预览包含最近日志与附件清单', (WidgetTester tester) async {
+      await _pumpPage(
+        tester,
+        imagesToPick: <FeedbackAttachment>[_attachment('preview.png')],
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '预览反馈包',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-add-image')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('完整反馈包预览'));
+      await tester.pumpAndSettle();
+
+      final SelectableText preview = tester.widget<SelectableText>(
+        find.byKey(const ValueKey<String>('feedback-package-preview-text')),
+      );
+      expect(preview.data, contains('## 图片附件'));
+      expect(preview.data, contains('- 图片 1：preview.png'));
+      expect(preview.data, contains('## 最近日志（最多 100 条）'));
+      expect(preview.data, contains('INFO 应用启动'));
+    });
+
     testWidgets('复制生成反馈包并提示成功', (WidgetTester tester) async {
       final _FakeFeedbackExportService service = await _pumpPage(tester);
       await tester.enterText(
         find.byKey(const ValueKey<String>('feedback-description')),
         '希望支持小票自定义',
       );
-      await tester.tap(find.text('功能建议'));
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-kind-suggestion')),
+      );
       await tester.pump();
 
       await tester.tap(find.byKey(const ValueKey<String>('feedback-copy')));
       await tester.pumpAndSettle();
 
       expect(service.copiedText, isNotNull);
-      expect(service.copiedText, contains('类型：功能建议'));
+      expect(service.copiedText, contains('类型：建议'));
       expect(service.copiedText, contains('描述：希望支持小票自定义'));
       expect(service.copiedText, contains('## 诊断信息'));
       expect(service.copiedText, contains('| 应用版本 | 0.1.0 |'));
@@ -236,13 +344,41 @@ void main() {
       expect(find.text('系统分享不可用，已复制到剪贴板'), findsOneWidget);
     });
 
-    testWidgets('保存 Markdown 使用默认文件名并提示路径', (WidgetTester tester) async {
-      final _FakeFeedbackExportService service = await _pumpPage(tester);
+    testWidgets('发送反馈时携带图片附件', (WidgetTester tester) async {
+      final _FakeFeedbackExportService service = await _pumpPage(
+        tester,
+        imagesToPick: <FeedbackAttachment>[_attachment('share.png')],
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '带图分享',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-add-image')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
+      await tester.pumpAndSettle();
+
+      expect(service.sharedAttachments, hasLength(1));
+      expect(service.sharedAttachments.single.name, 'share.png');
+      expect(find.text('已打开系统分享'), findsOneWidget);
+    });
+
+    testWidgets('导出反馈包使用默认文件名并携带附件', (WidgetTester tester) async {
+      final _FakeFeedbackExportService service = await _pumpPage(
+        tester,
+        imagesToPick: <FeedbackAttachment>[_attachment('export.png')],
+      );
       await tester.enterText(
         find.byKey(const ValueKey<String>('feedback-description')),
         '导出反馈文件',
       );
-      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-add-image')),
+      );
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey<String>('feedback-save')));
       await tester.pumpAndSettle();
@@ -251,7 +387,9 @@ void main() {
       expect(service.savedName, startsWith('wanputong-feedback-'));
       expect(service.savedName, endsWith('.md'));
       expect(service.savedContent, contains('# 旺铺通意见反馈'));
-      expect(find.textContaining('反馈文件已保存到'), findsOneWidget);
+      expect(service.savedAttachments, hasLength(1));
+      expect(service.savedAttachments.single.name, 'export.png');
+      expect(find.textContaining('反馈包与 1 张图片已保存到'), findsOneWidget);
     });
 
     testWidgets('设置页意见反馈入口可进入反馈页', (WidgetTester tester) async {
@@ -283,8 +421,8 @@ void main() {
         ProviderScope(
           overrides: [
             eventStoreProvider.overrideWith((Ref ref) async => store),
-            deviceInfoProvider.overrideWithValue(
-              const DeviceInfo(
+            deviceInfoProvider.overrideWith(
+              (Ref ref) async => const DeviceInfo(
                 appVersion: '9.9.9',
                 platform: 'android',
                 osVersion: 'Android 14',
@@ -336,13 +474,17 @@ Future<_FakeFeedbackExportService> _pumpPage(
   FeedbackShareResult shareResult = FeedbackShareResult.shared,
   Future<FeedbackDiagnostics> Function(Ref ref)? diagnosticsFactory,
   bool settle = true,
+  List<FeedbackAttachment> imagesToPick = const <FeedbackAttachment>[],
+  Object? pickError,
 }) async {
   tester.view.physicalSize = const Size(800, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   final _FakeFeedbackExportService service = _FakeFeedbackExportService()
-    ..shareResult = shareResult;
+    ..shareResult = shareResult
+    ..imagesToPick = imagesToPick
+    ..pickError = pickError;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -362,8 +504,14 @@ Future<_FakeFeedbackExportService> _pumpPage(
   return service;
 }
 
-OutlinedButton _button(WidgetTester tester, String key) {
-  return tester.widget<OutlinedButton>(find.byKey(ValueKey<String>(key)));
+ButtonStyleButton _button(WidgetTester tester, String key) {
+  return tester.widget<ButtonStyleButton>(
+    find.byKey(ValueKey<String>(key)),
+  );
+}
+
+FeedbackAttachment _attachment(String name) {
+  return FeedbackAttachment(path: '/tmp/$name', name: name);
 }
 
 FeedbackDiagnostics _diagnostics() {
@@ -393,9 +541,14 @@ FeedbackDiagnostics _diagnostics() {
 class _FakeFeedbackExportService implements FeedbackExportService {
   String? copiedText;
   String? sharedText;
+  List<FeedbackAttachment> sharedAttachments = const <FeedbackAttachment>[];
   String? savedName;
   String? savedContent;
+  List<FeedbackAttachment> savedAttachments = const <FeedbackAttachment>[];
   FeedbackShareResult shareResult = FeedbackShareResult.shared;
+  List<FeedbackAttachment> imagesToPick = const <FeedbackAttachment>[];
+  Object? pickError;
+  int pickCalls = 0;
 
   @override
   Future<void> copyText(String text) async {
@@ -403,15 +556,37 @@ class _FakeFeedbackExportService implements FeedbackExportService {
   }
 
   @override
-  Future<FeedbackShareResult> shareText(String text, {String? subject}) async {
+  Future<FeedbackShareResult> shareText(
+    String text, {
+    String? subject,
+    List<FeedbackAttachment> attachments = const <FeedbackAttachment>[],
+  }) async {
     sharedText = text;
+    sharedAttachments = attachments;
     return shareResult;
   }
 
   @override
-  Future<String?> saveMarkdown(String suggestedName, String content) async {
+  Future<String?> savePackage(
+    String suggestedName,
+    String content, {
+    List<FeedbackAttachment> attachments = const <FeedbackAttachment>[],
+  }) async {
     savedName = suggestedName;
     savedContent = content;
+    savedAttachments = attachments;
     return '/tmp/$suggestedName';
+  }
+
+  @override
+  Future<List<FeedbackAttachment>> pickImages({
+    int maxCount = FeedbackDraft.maxAttachments,
+  }) async {
+    pickCalls += 1;
+    final Object? error = pickError;
+    if (error != null) {
+      throw error;
+    }
+    return imagesToPick.take(maxCount).toList(growable: false);
   }
 }

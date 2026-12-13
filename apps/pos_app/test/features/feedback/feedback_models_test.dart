@@ -36,9 +36,11 @@ void main() {
     ).toMarkdown();
 
     expect(markdown, contains('# 旺铺通意见反馈'));
-    expect(markdown, contains('- 类型：问题反馈'));
+    expect(markdown, contains('- 类型：问题'));
     expect(markdown, contains('- 描述：收银页闪退'));
     expect(markdown, contains('- 联系方式：13800000000'));
+    expect(markdown, contains('## 图片附件'));
+    expect(markdown, contains('（无附件）'));
     expect(markdown, contains('| 应用版本 | 0.1.0+1 |'));
     expect(markdown, contains('| 构建提交 | abc1234 |'));
     expect(markdown, contains('| 构建时间 | 2025-12-13T04:00:00.000Z |'));
@@ -50,6 +52,35 @@ void main() {
     expect(markdown, contains('| 账本事件总数 | 42 |'));
     expect(markdown, contains('## 最近日志（最多 100 条）'));
     expect(markdown, contains('INFO 应用启动'));
+  });
+
+  test('FeedbackPackage.toMarkdown 渲染图片附件清单', () {
+    final String markdown = FeedbackPackage(
+      draft: const FeedbackDraft(
+        kind: FeedbackKind.consultation,
+        description: '如何使用同步功能',
+        attachments: <FeedbackAttachment>[
+          FeedbackAttachment(path: '/tmp/screenshot.png', name: 'screenshot.png'),
+          FeedbackAttachment(path: '/tmp/photo.jpg', name: 'photo.jpg'),
+        ],
+      ),
+    ).toMarkdown();
+
+    expect(markdown, contains('- 类型：使用咨询'));
+    expect(markdown, contains('## 图片附件'));
+    expect(markdown, contains('- 图片 1：screenshot.png'));
+    expect(markdown, contains('- 图片 2：photo.jpg'));
+    expect(markdown, isNot(contains('（无附件）')));
+  });
+
+  test('反馈类型包含问题、建议、使用咨询与其他四类', () {
+    expect(FeedbackKind.values, hasLength(4));
+    expect(
+      FeedbackKind.values.map((FeedbackKind kind) => kind.label).toList(),
+      <String>['问题', '建议', '使用咨询', '其他'],
+    );
+    expect(FeedbackKind.tryParse('consultation'), FeedbackKind.consultation);
+    expect(FeedbackKind.tryParse('other'), FeedbackKind.other);
   });
 
   test('未附带诊断信息时明确标注', () {

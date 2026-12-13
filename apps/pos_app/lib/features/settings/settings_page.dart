@@ -18,7 +18,7 @@ class SettingsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final DeviceInfo device = ref.watch(deviceInfoProvider);
+    final AsyncValue<DeviceInfo> asyncDevice = ref.watch(deviceInfoProvider);
     final AppLogger logger = ref.watch(appLoggerProvider);
     final AppLogEntry? latest = logger.latestEntry;
 
@@ -32,7 +32,12 @@ class SettingsPage extends ConsumerWidget {
               leading: const Icon(Icons.devices_outlined),
               title: const Text('设备信息'),
               subtitle: Text(
-                '${device.platformLabel} · 应用版本 ${device.appVersion}',
+                asyncDevice.when(
+                  data: (DeviceInfo device) =>
+                      '${device.platformLabel} · 应用版本 ${device.appVersion}',
+                  loading: () => '正在读取设备信息…',
+                  error: (Object error, StackTrace stackTrace) => '设备信息暂不可用',
+                ),
               ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push('/settings/device'),
@@ -114,7 +119,7 @@ class SettingsPage extends ConsumerWidget {
               key: const ValueKey<String>('settings-feedback'),
               leading: const Icon(Icons.feedback_outlined),
               title: const Text('意见反馈'),
-              subtitle: const Text('问题反馈、功能建议与诊断信息导出'),
+              subtitle: const Text('问题、建议、使用咨询与诊断信息导出'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push('/settings/feedback'),
             ),
