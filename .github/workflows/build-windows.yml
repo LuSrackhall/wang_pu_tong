@@ -2,6 +2,9 @@ name: Build Windows
 
 on:
   workflow_call:
+    secrets:
+      FEEDBACK_APP_TOKEN:
+        required: false
     inputs:
       channel:
         description: "更新渠道（edge/stable）"
