@@ -111,7 +111,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
       await ref
           .read(feedbackExportServiceProvider)
           .copyText(package.toMarkdown());
-      _showMessage('反馈内容已复制');
+      _showMessage('反馈文字已复制（不含图片）；完整图文请使用「发送反馈」或「导出反馈包」');
       return true;
     });
   }
@@ -121,16 +121,25 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
       final FeedbackExportService service = ref.read(
         feedbackExportServiceProvider,
       );
-      final FeedbackShareResult result = await service.shareText(
+      final List<FeedbackAttachment> attachments = package.draft.attachments;
+      final FeedbackShareResult result = await service.sharePackage(
+        feedbackZipFileName(DateTime.now()),
         package.toMarkdown(),
         subject: '旺铺通意见反馈',
-        attachments: package.draft.attachments,
+        shareText: attachments.isEmpty
+            ? '旺铺通意见反馈包（详见 ZIP 内 feedback.md）'
+            : '旺铺通意见反馈包（含 ${attachments.length} 张图片，详见 ZIP 内 feedback.md）',
+        attachments: attachments,
       );
       if (result == FeedbackShareResult.unavailable) {
         await service.copyText(package.toMarkdown());
-        _showMessage('系统分享不可用，已复制到剪贴板');
+        _showMessage('系统分享不可用，已复制反馈文字（不含图片）到剪贴板');
       } else {
-        _showMessage('已打开系统分享');
+        _showMessage(
+          attachments.isEmpty
+              ? '已打开系统分享（ZIP 反馈包）'
+              : '已打开系统分享（ZIP 反馈包含 ${attachments.length} 张图片）',
+        );
       }
       return true;
     });
@@ -142,7 +151,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
       final String? path = await ref
           .read(feedbackExportServiceProvider)
           .savePackage(
-            feedbackMarkdownFileName(DateTime.now()),
+            feedbackZipFileName(DateTime.now()),
             package.toMarkdown(),
             attachments: attachments,
           );
@@ -151,8 +160,8 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
       }
       _showMessage(
         attachments.isEmpty
-            ? '反馈包已保存到 $path'
-            : '反馈包与 ${attachments.length} 张图片已保存到 $path',
+            ? '反馈包 ZIP 已保存到 $path'
+            : '反馈包 ZIP 已保存到 $path（含 ${attachments.length} 张图片）',
       );
       return true;
     });
@@ -396,7 +405,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                     ],
                   ),
                   const SizedBox(height: 4),
-                  const Text('支持从相册或文件选择，随分享与导出反馈包一并提供。'),
+                  const Text('支持从相册或文件选择，随发送与导出的 ZIP 反馈包一并提供。'),
                   if (_attachments.isNotEmpty) ...<Widget>[
                     const SizedBox(height: 12),
                     Wrap(
@@ -481,10 +490,31 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
             child: ExpansionTile(
               key: const ValueKey<String>('feedback-package-preview'),
               title: const Text('完整反馈包预览'),
-              subtitle: const Text('包含反馈内容、诊断信息、最近日志与图片附件清单'),
+              subtitle: const Text('包含反馈内容、诊断信息、最近日志与图片缩略图'),
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               expandedCrossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
+                if (_attachments.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        for (
+                          var index = 0;
+                          index < _attachments.length;
+                          index++
+                        )
+                          _PackageThumbnail(
+                            key: ValueKey<String>(
+                              'feedback-preview-thumbnail-$index',
+                            ),
+                            attachment: _attachments[index],
+                          ),
+                      ],
+                    ),
+                  ),
                 if (_includeDiagnostics && asyncDiagnostics.isLoading)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 8),
@@ -537,7 +567,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                 key: const ValueKey<String>('feedback-copy'),
                 onPressed: _canSubmit ? _copy : null,
                 icon: const Icon(Icons.copy_all_outlined),
-                label: const Text('复制'),
+                label: const Text('复制文字（不含图片）'),
               ),
               if (ref.watch(feedbackExportServiceProvider).canSavePackage)
                 OutlinedButton.icon(
@@ -628,6 +658,54 @@ class _AttachmentPreview extends StatelessWidget {
             icon: const Icon(Icons.delete_outline, size: 18),
             visualDensity: VisualDensity.compact,
             onPressed: onRemove,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PackageThumbnail extends StatelessWidget {
+  const _PackageThumbnail({super.key, required this.attachment});
+
+  final FeedbackAttachment attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 88,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Image.file(
+              File(attachment.path),
+              width: 88,
+              height: 88,
+              fit: BoxFit.cover,
+              errorBuilder:
+                  (
+                    BuildContext context,
+                    Object error,
+                    StackTrace? stackTrace,
+                  ) => Container(
+                    width: 88,
+                    height: 88,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    child: const Icon(Icons.image_outlined, size: 32),
+                  ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            attachment.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
       ),
