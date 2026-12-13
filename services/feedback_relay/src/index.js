@@ -57,7 +57,7 @@ async function handleFeedback(request, env) {
   }
 
   return json(
-    { issue_number: created.issue_number, issue_url: created.issue_url },
+    { ok: true, issue_number: created.issue_number, issue_url: created.issue_url },
     201,
   );
 }

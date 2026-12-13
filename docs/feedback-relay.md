@@ -20,10 +20,10 @@ Phase 6/7 的反馈渠道要求用户手动导出反馈包，再由内部人员�
 ┌────────────┐   POST /v1/feedback    ┌──────────────────────┐   POST /repos/.../issues   ┌────────────┐
 │  旺铺通 App │ ─────────────────────▶ │  Cloudflare Worker    │ ─────────────────────────▶ │ GitHub API │
 │ (Bearer 令牌)│ ◀───────────────────── │  (反馈中继)            │ ◀───────────────────────── │  Issues    │
-└────────────┘   {issue_number,url}   └──────────────────────┘    {number,html_url}         └────────────┘
+└────────────┘ {ok,issue_number,url}  └──────────────────────┘    {number,html_url}         └────────────┘
 ```
 
-- **传输**：App 通过 HTTPS 调用 `POST <relay>/v1/feedback`，请求体为公开版反馈字段；除 `/health` 外所有请求须带 `Authorization: Bearer <APP_TOKEN>`，缺失/错误返回 `401 unauthorized`，Worker 未配置 `APP_TOKEN` 返回 `503 relay_not_configured`；成功返回 `201 {issue_number, issue_url}`。
+- **传输**：App 通过 HTTPS 调用 `POST <relay>/v1/feedback`，请求体为公开版反馈字段；除 `/health` 外所有请求须带 `Authorization: Bearer <APP_TOKEN>`，缺失/错误返回 `401 unauthorized`，Worker 未配置 `APP_TOKEN` 返回 `503 relay_not_configured`；成功返回 `201 {ok, issue_number, issue_url}`。
 - **建 Issue**：中继用服务端 Secret `GITHUB_TOKEN`（GitHub PAT）调用 GitHub REST API 创建 Issue，标题 `[反馈] <编号> <摘要>`，标签 `source:user-feedback`、`needs-triage`，正文为 App 生成的公开版 Markdown（不含联系方式）。
 - **健康检查**：`GET <relay>/health` 返回 `{status:"ok"}`，供部署流水线与运维探活。
 - **无状态**：Worker 不持久化任何请求正文、联系方式或附件；日志只保留无敏感信息的计数与状态。

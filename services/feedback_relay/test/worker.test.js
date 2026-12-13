@@ -86,6 +86,7 @@ test('合法请求创建 Issue 并返回编号与 URL', async (t) => {
   const res = await worker.fetch(postRequest(validPayload()), makeEnv());
   assert.equal(res.status, 201);
   const body = await res.json();
+  assert.equal(body.ok, true);
   assert.equal(body.issue_number, 7);
   assert.equal(body.issue_url, 'https://github.com/owner/repo/issues/7');
 
