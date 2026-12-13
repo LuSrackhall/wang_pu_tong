@@ -119,7 +119,7 @@ class SettingsPage extends ConsumerWidget {
               key: const ValueKey<String>('settings-feedback'),
               leading: const Icon(Icons.feedback_outlined),
               title: const Text('意见反馈'),
-              subtitle: const Text('问题、建议、使用咨询与诊断信息导出'),
+              subtitle: const Text('问题、建议、使用咨询与诊断信息导出，可在应用内查看处理进度'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push('/settings/feedback'),
             ),

@@ -13,9 +13,12 @@ import 'package:pos_app/features/checkout/data/checkout_local_store.dart';
 import 'package:pos_app/features/checkout/data/checkout_repository.dart';
 import 'package:pos_app/features/checkout/data/checkout_repository_provider.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
+import 'package:pos_app/features/feedback/application/feedback_history_controller.dart';
 import 'package:pos_app/features/feedback/data/feedback_diagnostics_collector.dart';
 import 'package:pos_app/features/feedback/data/feedback_export_service.dart';
+import 'package:pos_app/features/feedback/data/feedback_history_store.dart';
 import 'package:pos_app/features/feedback/domain/feedback_models.dart';
+import 'package:pos_app/features/feedback/domain/feedback_status.dart';
 import 'package:pos_app/features/feedback/feedback_page.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/products/data/product_repository_provider.dart';
@@ -402,6 +405,84 @@ void main() {
       );
     });
 
+    testWidgets('进入页面生成并展示反馈编号，导出使用同一编号', (WidgetTester tester) async {
+      final _FakeFeedbackExportService service = await _pumpPage(tester);
+      final SelectableText feedbackId = tester.widget<SelectableText>(
+        find.byKey(const ValueKey<String>('feedback-id')),
+      );
+      expect(feedbackId.data, matches(RegExp(r'^WPT-FB-\d{8}-[0-9A-Z]{6}$')));
+
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '反馈编号测试',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-copy')));
+      await tester.pumpAndSettle();
+
+      expect(service.copiedText, contains('feedback_id: ${feedbackId.data}'));
+      expect(service.copiedText, contains('反馈编号：${feedbackId.data}'));
+    });
+
+    testWidgets('复制成功后写入本地历史', (WidgetTester tester) async {
+      final _FakeFeedbackHistoryStore historyStore =
+          _FakeFeedbackHistoryStore();
+      final _FakeFeedbackExportService service = await _pumpPage(
+        tester,
+        historyStore: historyStore,
+      );
+      final SelectableText feedbackId = tester.widget<SelectableText>(
+        find.byKey(const ValueKey<String>('feedback-id')),
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '希望支持批量导入',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-copy')));
+      await tester.pumpAndSettle();
+
+      expect(service.copiedText, isNotNull);
+      expect(historyStore.entries, hasLength(1));
+      final FeedbackHistoryEntry entry = historyStore.entries.single;
+      expect(entry.feedbackId, feedbackId.data);
+      expect(entry.kind, FeedbackKind.issue);
+      expect(entry.description, '希望支持批量导入');
+      expect(entry.status, FeedbackIssueState.unknown);
+    });
+
+    testWidgets('分享成功后写入本地历史', (WidgetTester tester) async {
+      final _FakeFeedbackHistoryStore historyStore =
+          _FakeFeedbackHistoryStore();
+      await _pumpPage(tester, historyStore: historyStore);
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '分享反馈',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
+      await tester.pumpAndSettle();
+
+      expect(historyStore.entries, hasLength(1));
+      expect(historyStore.entries.single.description, '分享反馈');
+    });
+
+    testWidgets('取消导出时不写入本地历史', (WidgetTester tester) async {
+      final _FakeFeedbackHistoryStore historyStore =
+          _FakeFeedbackHistoryStore();
+      await _pumpPage(tester, historyStore: historyStore, cancelSave: true);
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '取消导出',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-save')));
+      await tester.pumpAndSettle();
+
+      expect(historyStore.entries, isEmpty);
+    });
+
     testWidgets('设置页意见反馈入口可进入反馈页', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -463,6 +544,7 @@ void main() {
         find.byKey(const ValueKey<String>('settings-feedback')),
         200,
       );
+      expect(find.textContaining('可在应用内查看处理进度'), findsOneWidget);
       await tester.ensureVisible(
         find.byKey(const ValueKey<String>('settings-feedback')),
       );
@@ -487,6 +569,8 @@ Future<_FakeFeedbackExportService> _pumpPage(
   List<FeedbackAttachment> imagesToPick = const <FeedbackAttachment>[],
   Object? pickError,
   bool canSavePackage = true,
+  bool cancelSave = false,
+  _FakeFeedbackHistoryStore? historyStore,
 }) async {
   tester.view.physicalSize = const Size(800, 2400);
   tester.view.devicePixelRatio = 1.0;
@@ -496,7 +580,10 @@ Future<_FakeFeedbackExportService> _pumpPage(
     ..shareResult = shareResult
     ..imagesToPick = imagesToPick
     ..pickError = pickError
-    ..canSavePackage = canSavePackage;
+    ..canSavePackage = canSavePackage
+    ..cancelSave = cancelSave;
+  final _FakeFeedbackHistoryStore history =
+      historyStore ?? _FakeFeedbackHistoryStore();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -504,6 +591,7 @@ Future<_FakeFeedbackExportService> _pumpPage(
           diagnosticsFactory ?? (Ref ref) async => _diagnostics(),
         ),
         feedbackExportServiceProvider.overrideWithValue(service),
+        feedbackHistoryStoreProvider.overrideWithValue(history),
       ],
       child: const MaterialApp(home: FeedbackPage()),
     ),
@@ -559,6 +647,7 @@ class _FakeFeedbackExportService implements FeedbackExportService {
   List<FeedbackAttachment> imagesToPick = const <FeedbackAttachment>[];
   Object? pickError;
   int pickCalls = 0;
+  bool cancelSave = false;
 
   @override
   bool canSavePackage = true;
@@ -585,6 +674,9 @@ class _FakeFeedbackExportService implements FeedbackExportService {
     String content, {
     List<FeedbackAttachment> attachments = const <FeedbackAttachment>[],
   }) async {
+    if (cancelSave) {
+      return null;
+    }
     savedName = suggestedName;
     savedContent = content;
     savedAttachments = attachments;
@@ -601,5 +693,23 @@ class _FakeFeedbackExportService implements FeedbackExportService {
       throw error;
     }
     return imagesToPick.take(maxCount).toList(growable: false);
+  }
+}
+
+class _FakeFeedbackHistoryStore implements FeedbackHistoryStore {
+  final List<FeedbackHistoryEntry> entries = <FeedbackHistoryEntry>[];
+
+  @override
+  Future<List<FeedbackHistoryEntry>> load() async {
+    return List<FeedbackHistoryEntry>.of(entries);
+  }
+
+  @override
+  Future<void> upsert(FeedbackHistoryEntry entry) async {
+    entries.removeWhere(
+      (FeedbackHistoryEntry existing) =>
+          existing.feedbackId == entry.feedbackId,
+    );
+    entries.add(entry);
   }
 }
