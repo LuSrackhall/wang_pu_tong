@@ -6,4 +6,12 @@ abstract final class AppInfo {
     'GC_APP_VERSION',
     defaultValue: '0.1.0+1',
   );
+
+  /// 构建时通过 `--dart-define=GC_BUILD_COMMIT=<git sha>` 写入的提交。
+  static const String buildCommit = String.fromEnvironment('GC_BUILD_COMMIT');
+
+  /// 构建时通过 `--dart-define=GC_BUILD_TIMESTAMP=<utc 秒>` 写入的构建时间。
+  static const String buildTimestamp = String.fromEnvironment(
+    'GC_BUILD_TIMESTAMP',
+  );
 }

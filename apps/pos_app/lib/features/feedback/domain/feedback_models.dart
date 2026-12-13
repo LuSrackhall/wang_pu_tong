@@ -1,0 +1,263 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:ledger_core/ledger_core.dart';
+
+/// 诊断包 schema 版本；字段结构变化时递增，便于分诊时识别。
+const int feedbackDiagnosticsSchemaVersion = 1;
+
+/// store_id/device_id 的脱敏短哈希：SHA-256 前 12 位十六进制。
+String? shortIdentifierHash(String? raw) {
+  final String? value = raw?.trim();
+  if (value == null || value.isEmpty) {
+    return null;
+  }
+  return sha256.convert(utf8.encode(value)).toString().substring(0, 12);
+}
+
+/// 反馈类型。
+enum FeedbackKind {
+  issue('issue', '问题反馈'),
+  suggestion('suggestion', '功能建议');
+
+  const FeedbackKind(this.wireName, this.label);
+
+  final String wireName;
+  final String label;
+
+  static FeedbackKind? tryParse(String? raw) {
+    final String value = raw?.trim() ?? '';
+    for (final FeedbackKind kind in values) {
+      if (kind.wireName == value) {
+        return kind;
+      }
+    }
+    return null;
+  }
+}
+
+/// 用户填写的反馈草稿。
+class FeedbackDraft {
+  const FeedbackDraft({
+    required this.kind,
+    required this.description,
+    this.contact,
+    this.includeDiagnostics = true,
+  });
+
+  final FeedbackKind kind;
+  final String description;
+  final String? contact;
+
+  /// 是否随反馈附带自动诊断信息，默认附带。
+  final bool includeDiagnostics;
+}
+
+/// 同步子系统摘要。
+class FeedbackSyncSummary {
+  const FeedbackSyncSummary({
+    required this.lastSuccessfulSyncAt,
+    required this.consecutiveFailureCount,
+    required this.missingEventCount,
+  });
+
+  final DateTime? lastSuccessfulSyncAt;
+  final int consecutiveFailureCount;
+  final int missingEventCount;
+}
+
+/// 账本子系统摘要。
+class FeedbackLedgerStats {
+  const FeedbackLedgerStats({
+    required this.eventCount,
+    required this.lastEventAt,
+  });
+
+  final int eventCount;
+  final DateTime? lastEventAt;
+}
+
+/// 反馈诊断信息：只包含白名单字段，不读取销售、商品与顾客数据。
+class FeedbackDiagnostics {
+  const FeedbackDiagnostics({
+    required this.generatedAt,
+    required this.appVersion,
+    required this.buildCommit,
+    required this.buildTimestamp,
+    required this.platform,
+    required this.osVersion,
+    required this.processorCount,
+    required this.deviceModel,
+    required this.storeIdHash,
+    required this.deviceIdHash,
+    required this.topology,
+    required this.role,
+    required this.pairedDeviceCount,
+    required this.lastSuccessfulSyncAt,
+    required this.syncFailureCount,
+    required this.syncGapEventCount,
+    required this.eventCount,
+    required this.lastEventAt,
+    required this.recentLogs,
+  });
+
+  /// 日志最多保留的条数。
+  static const int maxLogEntries = 100;
+
+  /// 单条堆栈最多保留的字符数。
+  static const int maxStackTraceLength = 4096;
+
+  final DateTime generatedAt;
+  final String appVersion;
+  final String? buildCommit;
+  final String? buildTimestamp;
+  final String platform;
+  final String osVersion;
+  final int? processorCount;
+  final String? deviceModel;
+
+  /// 店铺 ID 的 SHA-256 前 12 位；不保存原始 ID。
+  final String? storeIdHash;
+
+  /// 设备 ID 的 SHA-256 前 12 位；不保存原始 ID。
+  final String? deviceIdHash;
+
+  final StoreTopology? topology;
+  final StoreRole? role;
+  final int? pairedDeviceCount;
+  final DateTime? lastSuccessfulSyncAt;
+  final int? syncFailureCount;
+  final int? syncGapEventCount;
+  final int? eventCount;
+  final DateTime? lastEventAt;
+  final List<String> recentLogs;
+
+  String get topologyLabel {
+    return switch (topology) {
+      StoreTopology.standalone => '单机档',
+      StoreTopology.peer => '同店多机档',
+      StoreTopology.hub => '店主机档',
+      StoreTopology.cloudRelay => '云中继档（预留）',
+      null => '未知',
+    };
+  }
+
+  String get roleLabel {
+    return switch (role) {
+      StoreRole.terminal => '终端',
+      StoreRole.storeHost => '店主机',
+      null => '未知',
+    };
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'schema_version': feedbackDiagnosticsSchemaVersion,
+    'generated_at': generatedAt.toUtc().toIso8601String(),
+    'app_version': appVersion,
+    'build_commit': buildCommit,
+    'build_timestamp': buildTimestamp,
+    'platform': platform,
+    'os_version': osVersion,
+    'processor_count': processorCount,
+    'device_model': deviceModel,
+    'store_id_hash': storeIdHash,
+    'device_id_hash': deviceIdHash,
+    'topology': topology?.wireName,
+    'role': role?.wireName,
+    'paired_device_count': pairedDeviceCount,
+    'last_successful_sync_at': lastSuccessfulSyncAt?.toUtc().toIso8601String(),
+    'sync_failure_count': syncFailureCount,
+    'sync_gap_event_count': syncGapEventCount,
+    'event_count': eventCount,
+    'last_event_at': lastEventAt?.toUtc().toIso8601String(),
+    'recent_logs': recentLogs,
+  };
+
+  /// Markdown 表格行，顺序固定便于人工分诊。
+  List<MapEntry<String, String>> get markdownRows => <MapEntry<String, String>>[
+    MapEntry<String, String>('生成时间', _formatTime(generatedAt)),
+    MapEntry<String, String>('应用版本', appVersion),
+    MapEntry<String, String>('构建提交', buildCommit ?? '未知'),
+    MapEntry<String, String>('构建时间', buildTimestamp ?? '未知'),
+    MapEntry<String, String>('平台', platform),
+    MapEntry<String, String>('系统版本', osVersion),
+    MapEntry<String, String>('处理器数量', processorCount?.toString() ?? '未知'),
+    MapEntry<String, String>('设备型号', deviceModel ?? '未知'),
+    MapEntry<String, String>('店铺 ID（哈希）', storeIdHash ?? '未知'),
+    MapEntry<String, String>('设备 ID（哈希）', deviceIdHash ?? '未知'),
+    MapEntry<String, String>('店铺拓扑', topologyLabel),
+    MapEntry<String, String>('设备角色', roleLabel),
+    MapEntry<String, String>('已配对设备数', pairedDeviceCount?.toString() ?? '未知'),
+    MapEntry<String, String>(
+      '最近成功同步时间',
+      _formatTime(lastSuccessfulSyncAt, unknown: '未知'),
+    ),
+    MapEntry<String, String>('连续同步失败次数', syncFailureCount?.toString() ?? '未知'),
+    MapEntry<String, String>('同步缺口事件数', syncGapEventCount?.toString() ?? '未知'),
+    MapEntry<String, String>('账本事件总数', eventCount?.toString() ?? '未知'),
+    MapEntry<String, String>('最后事件时间', _formatTime(lastEventAt, unknown: '未知')),
+  ];
+}
+
+/// 一次反馈提交的完整内容：用户草稿与可选诊断信息。
+class FeedbackPackage {
+  const FeedbackPackage({required this.draft, this.diagnostics});
+
+  final FeedbackDraft draft;
+  final FeedbackDiagnostics? diagnostics;
+
+  /// 生成可直接粘贴进 GitHub Issue 的 Markdown 反馈包。
+  String toMarkdown() {
+    final StringBuffer buffer = StringBuffer()
+      ..writeln('# 旺铺通意见反馈')
+      ..writeln()
+      ..writeln('## 反馈内容')
+      ..writeln()
+      ..writeln('- 类型：${draft.kind.label}')
+      ..writeln('- 描述：${_tableCell(draft.description)}');
+    final String? contact = draft.contact?.trim();
+    if (contact != null && contact.isNotEmpty) {
+      buffer.writeln('- 联系方式：${_tableCell(contact)}');
+    }
+
+    buffer
+      ..writeln()
+      ..writeln('## 诊断信息')
+      ..writeln();
+    final FeedbackDiagnostics? diagnostics = this.diagnostics;
+    if (diagnostics == null) {
+      buffer.writeln('未包含诊断信息。');
+      return buffer.toString();
+    }
+    buffer
+      ..writeln('| 字段 | 值 |')
+      ..writeln('| --- | --- |');
+    for (final MapEntry<String, String> row in diagnostics.markdownRows) {
+      buffer.writeln('| ${row.key} | ${_tableCell(row.value)} |');
+    }
+
+    buffer
+      ..writeln()
+      ..writeln('## 最近日志（最多 ${FeedbackDiagnostics.maxLogEntries} 条）')
+      ..writeln();
+    if (diagnostics.recentLogs.isEmpty) {
+      buffer.writeln('（无日志）');
+    } else {
+      for (final String log in diagnostics.recentLogs) {
+        buffer
+          ..writeln('```')
+          ..writeln(log)
+          ..writeln('```');
+      }
+    }
+    return buffer.toString();
+  }
+}
+
+String _formatTime(DateTime? time, {String unknown = '未知'}) {
+  return time == null ? unknown : time.toUtc().toIso8601String();
+}
+
+String _tableCell(String value) {
+  return value.replaceAll('|', '\\|').replaceAll('\n', ' ');
+}
