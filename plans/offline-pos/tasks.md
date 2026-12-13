@@ -8,8 +8,8 @@ requirements_file: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans/offline-pos/requi
 implementation_plan_file: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans/offline-pos/implementation-plan.md
 status: created
 created_at: '2026-12-12T07:35:00Z'
-updated_at: '2026-12-12T07:59:01Z'
-created_beads_at: '2026-12-12T07:59:01Z'
+updated_at: '2026-12-13T09:20:00Z'
+created_beads_at: '2026-12-13T05:52:35Z'
 ---
 
 # Task Plan: 旺铺通（离线优先收银系统）第一版
@@ -546,6 +546,209 @@ convoys:
           - ci-baseline
         verification:
           - 发布演练
+  - key: feedback-channel
+    title: "Phase 6：用户反馈渠道"
+    description: |
+      应用内意见反馈入口、自动诊断包、复制/分享导出，以及 GitHub Issue 模板与分诊规则；不依赖服务端，不采集账目明细。
+    labels:
+      - phase:6
+    metadata:
+      gc.plan.phase: "6"
+    beads:
+      - key: feedback-diagnostics
+        title: "反馈诊断采集与反馈包模型"
+        type: task
+        priority: P1
+        description: |
+          实现反馈领域模型与诊断采集：应用/构建信息、设备与系统信息（型号 best-effort）、店铺身份短哈希、拓扑与角色、同步状态摘要、账本统计、脱敏日志，并生成 Markdown 反馈包。
+        acceptance_criteria:
+          - 诊断模型字段稳定，包含 AppInfo.buildCommit/buildTimestamp
+          - 设备型号可获取时自动采集（Android/Windows），不可得时降级为未知
+          - store_id/device_id 只输出 SHA-256 前 12 位
+          - 诊断包不包含金额、商品名、顾客信息、密钥与完整 store_id
+          - 单元测试覆盖采集、脱敏与 Markdown 渲染
+        files:
+          - apps/pos_app/lib/features/feedback/domain/feedback_models.dart
+          - apps/pos_app/lib/features/feedback/data/feedback_diagnostics_collector.dart
+          - apps/pos_app/lib/app/app_info.dart
+          - apps/pos_app/lib/app/device/device_info.dart
+          - apps/pos_app/test/features/feedback/
+        verification:
+          - fvm flutter analyze
+          - fvm flutter test apps/pos_app
+      - key: feedback-ui
+        title: "意见反馈页与分享导出"
+        type: task
+        priority: P1
+        description: |
+          新增设置入口与反馈页：类型选择、描述必填、联系方式可选、诊断信息预览开关；支持复制、系统分享、保存 Markdown，分享不可用时回退剪贴板。
+        acceptance_criteria:
+          - 设置页出现「意见反馈」入口并可进入 /settings/feedback
+          - 描述为空时不可提交（按钮禁用）
+          - 诊断信息默认附带，可关闭并预览
+          - 复制成功有提示；share_plus 不可用时回退剪贴板
+          - widget 测试覆盖入口、表单校验、诊断开关与复制
+        files:
+          - apps/pos_app/lib/features/feedback/feedback_page.dart
+          - apps/pos_app/lib/features/feedback/data/feedback_export_service.dart
+          - apps/pos_app/lib/features/settings/settings_page.dart
+          - apps/pos_app/lib/app/router.dart
+          - apps/pos_app/test/features/feedback/
+        dependencies:
+          - feedback-diagnostics
+        verification:
+          - fvm flutter test apps/pos_app
+      - key: feedback-github-docs
+        title: "GitHub 反馈模板、分诊规则与文档"
+        type: task
+        priority: P2
+        description: |
+          新增 Issue Form 模板与反馈流程文档，定义外部反馈到 GitHub issue 的整理规范；提供 github-issue-triage 的 triage rubric；编写 ADR-0006。
+        acceptance_criteria:
+          - .github/ISSUE_TEMPLATE/user_feedback.yml 为有效 Issue Form，含类型/描述/复现步骤/诊断信息/联系方式
+          - docs/feedback.md 描述反馈渠道流程与隐私边界
+          - docs/feedback/triage-rubric.md 覆盖 verdict/priority 映射与 needs_info 判定
+          - docs/decisions/ADR-0006-feedback-channel.md 记录无服务端、本地导出、人工转 issue 的决策
+        files:
+          - .github/ISSUE_TEMPLATE/user_feedback.yml
+          - docs/feedback.md
+          - docs/feedback/triage-rubric.md
+          - docs/decisions/ADR-0006-feedback-channel.md
+        verification:
+          - python3 -c "import yaml, pathlib; yaml.safe_load(pathlib.Path('.github/ISSUE_TEMPLATE/user_feedback.yml').read_text())"
+      - key: feedback-build-metadata
+        title: "构建元数据注入（版本/提交/时间）"
+        type: task
+        priority: P2
+        description: |
+          在 Android/Apple/HarmonyOS/Windows 构建中统一注入 GC_APP_VERSION、GC_BUILD_COMMIT、GC_BUILD_TIMESTAMP，保证反馈包与关于页信息准确。
+        acceptance_criteria:
+          - edge.yml Android 构建传入三个 dart-define，提交来源为 HEAD_SHA
+          - build-apple.yml 与 build-harmony.yml 同样注入
+          - build-windows.yml 保持已有注入且无回归
+          - 各 workflow 均含 GC_BUILD_COMMIT 且 actionlint 通过
+        files:
+          - .github/workflows/edge.yml
+          - .github/workflows/build-apple.yml
+          - .github/workflows/build-harmony.yml
+          - .github/workflows/build-windows.yml
+        verification:
+          - go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/*.yml
+          - bash tools/ci/check-workflow-sha.sh
+  - key: feedback-polish
+    title: "Phase 6.1：反馈入口打磨"
+    description: |
+      补齐图片附件、反馈类型、交互文案与完整预览，修复设备型号采集阻塞，使反馈入口达到可交付体验。
+    labels:
+      - phase:6.1
+    metadata:
+      gc.plan.phase: "6.1"
+    beads:
+      - key: feedback-polish-entry
+        title: "反馈入口打磨：图片附件、类型与文案"
+        type: task
+        priority: P1
+        description: |
+          反馈页增加图片附件（相册/文件选择、最多 3 张、预览与删除、随分享/导出携带）；反馈类型补齐问题/建议/使用咨询/其他；主按钮改为「发送反馈」，「保存 Markdown」改为「导出反馈包」；增加完整反馈包预览；设备型号采集异步化，避免设置页首开阻塞。
+        acceptance_criteria:
+          - 支持从相册/文件选择添加最多 3 张图片，可预览与删除；不支持的平台有明确提示
+          - 系统分享与导出反馈包携带图片附件；保存时在 Markdown 旁写入附件副本
+          - 反馈类型包含问题、建议、使用咨询、其他四类
+          - 主按钮「发送反馈」，次要「复制」，「保存 Markdown」改为「导出反馈包」
+          - 完整反馈包预览包含最近日志与附件清单
+          - DeviceInfo 设备型号采集改为异步，设置页不再同步执行平台命令
+          - 单元/widget 测试覆盖新行为；docs/feedback.md 与 ADR-0006 同步更新
+        files:
+          - apps/pos_app/lib/features/feedback/domain/feedback_models.dart
+          - apps/pos_app/lib/features/feedback/data/feedback_export_service.dart
+          - apps/pos_app/lib/features/feedback/feedback_page.dart
+          - apps/pos_app/lib/app/device/device_info.dart
+          - apps/pos_app/test/features/feedback/
+          - docs/feedback.md
+          - docs/decisions/ADR-0006-feedback-channel.md
+        verification:
+          - fvm flutter analyze
+          - fvm flutter test apps/pos_app
+  - key: feedback-loop
+    title: "Phase 7：反馈闭环"
+    description: |
+      为反馈建立唯一编号与本地「我的反馈」记录，按编号查询 GitHub Issue 状态；提供单命令 Issue 建档工具与公开 Issue 隐私约束，形成可追溯、可验证的反馈闭环。
+    labels:
+      - phase:7
+    metadata:
+      gc.plan.phase: "7"
+    beads:
+      - key: feedback-loop-core
+        title: "反馈编号、本地历史与 GitHub 状态查询"
+        type: task
+        priority: P1
+        description: |
+          为每条反馈生成唯一编号（WPT-FB-YYYYMMDD-XXXXXX），反馈包输出机器可读 frontmatter 与可见编号；新增本地「我的反馈」历史存储（最多 100 条、按编号 upsert、损坏回退）；新增 GitHub Issue 状态查询源（按编号搜索公开仓库，映射未录入/已受理/处理中/已修复/已关闭，超时与错误可控）。
+        acceptance_criteria:
+          - generateFeedbackId 输出 WPT-FB-YYYYMMDD-XXXXXX 格式，测试可注入时间与随机源
+          - FeedbackPackage.toMarkdown 包含 feedback_id、feedback_kind、created_at、app_version、platform frontmatter 与可见反馈编号
+          - toIssueMarkdown 不包含联系方式
+          - FileFeedbackHistoryStore 完成 JSON roundtrip、按编号 upsert、最多 100 条、损坏文件回退空表
+          - GitHubFeedbackStatusSource 可解析 not found / open / closed completed / closed not_planned 与 status:* 标签，HttpClient 可注入、8 秒超时
+          - 单元测试覆盖以上行为；fvm flutter test apps/pos_app 通过
+        files:
+          - apps/pos_app/lib/features/feedback/domain/feedback_models.dart
+          - apps/pos_app/lib/features/feedback/domain/feedback_status.dart
+          - apps/pos_app/lib/features/feedback/data/feedback_history_store.dart
+          - apps/pos_app/lib/features/feedback/data/feedback_status_source.dart
+          - apps/pos_app/test/features/feedback/
+        verification:
+          - fvm flutter analyze
+          - fvm flutter test apps/pos_app
+      - key: feedback-loop-ui
+        title: "我的反馈页与反馈状态展示"
+        type: task
+        priority: P1
+        description: |
+          反馈页进入时生成并展示反馈编号，发送/复制/导出成功后写入本地历史；新增「我的反馈」页面（/settings/feedback/history），展示编号、类型、摘要、状态 chip、Issue 编号与更新时间，支持单条与全部刷新，离线时展示缓存状态与提示；设置入口同步文案。
+        acceptance_criteria:
+          - 反馈页展示本次反馈编号，成功导出路径后本地历史出现对应记录
+          - 我的反馈页按时间倒序展示记录，包含编号、类型、摘要、状态与 Issue 编号
+          - 支持单条刷新与全部刷新；未录入/已受理/处理中/已修复/已关闭状态均可展示
+          - 离线或查询失败时展示缓存状态和友好提示，不影响已有记录
+          - 空态、删除/无记录场景有明确说明；widget 测试覆盖主要状态
+        files:
+          - apps/pos_app/lib/features/feedback/feedback_page.dart
+          - apps/pos_app/lib/features/feedback/feedback_history_page.dart
+          - apps/pos_app/lib/features/settings/settings_page.dart
+          - apps/pos_app/lib/app/router.dart
+          - apps/pos_app/test/features/feedback/
+        dependencies:
+          - feedback-loop-core
+        verification:
+          - fvm flutter analyze
+          - fvm flutter test apps/pos_app
+      - key: feedback-loop-process
+        title: "Issue 建档工具、模板隐私与闭环文档"
+        type: task
+        priority: P1
+        description: |
+          提供 tools/feedback/file_issue.sh 从导出反馈包一键创建 GitHub Issue（标题含反馈编号、正文去除联系方式、自动标签）；Issue 模板增加反馈编号字段并禁止联系方式字段；扩展 CI 静态检查与脚本自测；更新 docs/feedback.md、triage-rubric.md 与 ADR-0007。
+        acceptance_criteria:
+          - file_issue.sh 支持 --dry-run 与 --repo，解析 frontmatter，标题为 [反馈] <编号> <摘要>，标签 source:user-feedback、needs-triage
+          - 脚本从正文移除联系方式行，dry-run 输出不含联系方式
+          - 模板包含 feedback-id 输入，不再包含 contact 输入
+          - tools/ci/check-feedback-template.sh 新增 feedback-id 存在与 contact 禁入断言并通过
+          - CI Ubuntu job 执行 tools/feedback/test_file_issue.sh 且通过
+          - docs/feedback.md 增加反馈闭环/我的反馈/状态含义；ADR-0007 记录决策
+        files:
+          - .github/ISSUE_TEMPLATE/user_feedback.yml
+          - tools/feedback/file_issue.sh
+          - tools/feedback/test_file_issue.sh
+          - tools/ci/check-feedback-template.sh
+          - .github/workflows/ci.yml
+          - docs/feedback.md
+          - docs/feedback/triage-rubric.md
+          - docs/decisions/ADR-0007-feedback-loop.md
+        verification:
+          - bash tools/ci/check-feedback-template.sh
+          - bash tools/feedback/test_file_issue.sh
+          - go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/*.yml
 ```
 
 ## Created Beads
@@ -557,6 +760,8 @@ convoys:
 | single-device | convoy | wpt-e8q | Phase 2：单机档完整应用 |
 | sync-topology | convoy | wpt-ew3 | Phase 3-4：同店多机与店主机 |
 | platform-release | convoy | wpt-lrc | Phase 5：Windows 与发布 |
+| feedback-channel | convoy | wpt-p6k4 | Phase 6：用户反馈渠道 |
+| feedback-polish | convoy | wpt-j1ls | Phase 6.1：反馈入口打磨 |
 | env-bootstrap | bead | wpt-wfe | 初始化 Flutter monorepo 与开发工具链 |
 | ci-baseline | bead | wpt-coo | 建立 GitHub Actions CI 基线与发布骨架 |
 | spike-slice | bead | wpt-6hn | 鸿蒙真机最小切片：扫码 + SQLite + 局域网 |
@@ -583,3 +788,12 @@ convoys:
 | windows-build | bead | wpt-cxb | Flutter Windows 构建与安装包 |
 | windows-hardware | bead | wpt-g36 | Windows POS 外设接入 |
 | release-pipeline | bead | wpt-25d | 发布流水线：edge/stable 与版本管理 |
+| feedback-diagnostics | bead | wpt-470l | 反馈诊断采集与反馈包模型 |
+| feedback-ui | bead | wpt-3fxe | 意见反馈页与分享导出 |
+| feedback-github-docs | bead | wpt-s3lk | GitHub 反馈模板、分诊规则与文档 |
+| feedback-build-metadata | bead | wpt-ccoq | 构建元数据注入（版本/提交/时间） |
+| feedback-polish-entry | bead | wpt-gt9h | 反馈入口打磨：图片附件、类型与文案 |
+| feedback-loop | convoy | wpt-yic7 | Phase 7：反馈闭环 |
+| feedback-loop-core | bead | wpt-of0q | 反馈编号、本地历史与 GitHub 状态查询 |
+| feedback-loop-ui | bead | wpt-5qde | 我的反馈页与反馈状态展示 |
+| feedback-loop-process | bead | wpt-qo9a | Issue 建档工具、模板隐私与闭环文档 |

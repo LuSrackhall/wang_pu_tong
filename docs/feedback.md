@@ -1,6 +1,6 @@
 # 用户反馈渠道
 
-本文档描述旺铺通的用户反馈渠道：应用内反馈入口、本地诊断包、导出方式，以及外部反馈整理进 GitHub Issues 的流程与隐私边界。设计决策见 [ADR-0006](./decisions/ADR-0006-feedback-channel.md)，工程侧分诊规则见 [triage-rubric.md](./feedback/triage-rubric.md)。
+本文档描述旺铺通的用户反馈渠道：应用内反馈入口、本地诊断包、导出方式，以及外部反馈整理进 GitHub Issues 的流程与隐私边界。设计决策见 [ADR-0006](./decisions/ADR-0006-feedback-channel.md) 与 [ADR-0007](./decisions/ADR-0007-feedback-loop.md)，工程侧分诊规则见 [triage-rubric.md](./feedback/triage-rubric.md)。
 
 ## 渠道概览
 
@@ -10,9 +10,36 @@
 | --- | --- | --- | --- |
 | 1. 收集 | 应用「设置 → 意见反馈」 | 用户（老板/店员） | 反馈文本 + 图片附件 + 诊断包（Markdown） |
 | 2. 转交 | 线下 / 即时通讯 / 邮件 | 用户 → 门店负责人、实施或支持 | 反馈包原文与图片附件 |
-| 3. 整理 | GitHub Issue 表单 | 内部支持/实施 | 按 `.github/ISSUE_TEMPLATE/user_feedback.yml` 创建的 Issue |
+| 3. 整理 | GitHub Issue 表单 / `tools/feedback/file_issue.sh` | 内部支持/实施 | 按 `.github/ISSUE_TEMPLATE/user_feedback.yml` 或一键脚本创建的 Issue |
 | 4. 分诊 | GitHub Issue | `github-issue-triage` | verdict、priority、needs_info 判定 |
 | 5. 处理 | 仓库开发流程 | 研发 | 修复或需求排期，随版本发布 |
+
+## 反馈闭环
+
+每条反馈在应用内生成唯一编号 `WPT-FB-YYYYMMDD-XXXXXX`，作为从本地反馈包到公开 GitHub Issue 的追溯锚点：
+
+1. 应用生成反馈编号，并写入本地「我的反馈」历史（`feedback/history.json`，最多保留 100 条，按编号 upsert）。
+2. 用户导出反馈包后，内部人员运行 `bash tools/feedback/file_issue.sh <反馈包文件>` 一键创建公开 Issue：标题为 `[反馈] <编号> <摘要>`，自动带上 `source:user-feedback` 与 `needs-triage` 标签，正文自动移除联系方式行。`--dry-run` 可先预览，`--repo` 可覆盖目标仓库。
+3. Issue 模板包含 `feedback-id` 字段且不再包含 `contact` 字段；反馈编号把公开 Issue 与本地反馈包对应起来。
+4. 分诊与修复进展通过 Issue 状态体现：受理/处理中通过 `status:accepted`/`status:in-progress` 标签体现；修复类反馈关闭时打 `status:fixed` 标签，并在 **Issue 正文**末尾追加一行 `修复版本：x.y.z`（与发布版本号一致）。应用「我的反馈」按反馈编号查询并展示状态与修复版本。
+
+## 我的反馈
+
+- 入口：「设置 → 意见反馈 → 我的反馈」（`/settings/feedback/history`），也可从反馈页进入。
+- 展示内容：按创建时间倒序列出反馈编号、类型、摘要、状态、Issue 编号、修复版本（如有）与更新时间。
+- 刷新：支持单条刷新与「刷新全部」；离线或查询失败时保留缓存状态并提示，不影响已有记录。
+- 数据来源：公开 GitHub Issues 是唯一事实来源，应用不保存服务端副本。
+
+## 状态含义
+
+| 状态 | 含义 | 判定依据 |
+| --- | --- | --- |
+| 未录入 | 尚未在 GitHub 找到该反馈编号对应的 Issue | 搜索无结果 |
+| 已受理 | Issue 已创建，尚未开始处理 | Issue `open`，且无状态标签 |
+| 处理中 | 正在处理 | Issue 带 `status:in-progress`（或 `status:in_progress`）标签 |
+| 已修复 | 修复已完成 | Issue 带 `status:fixed` 标签，或已关闭且原因为 completed；修复版本由 Issue 正文 `修复版本：x.y.z` 行提供，正文缺失时仅显示状态 |
+| 已关闭 | 不再处理 | Issue 带 `status:wontfix`（或 `status:wont-fix`）标签，或已关闭且原因为 not planned |
+| 未知 | 无法识别状态或查询失败 | 响应异常、网络错误或标签无法映射，展示上次缓存状态 |
 
 ## 用户侧流程
 
@@ -35,24 +62,26 @@
 ## 内部整理流程
 
 1. 收到用户反馈包后，先按「隐私边界」检查内容；发现敏感信息先脱敏再转交。
-2. 打开 GitHub「新建 Issue」，选择「用户反馈」表单。
-3. 按表单字段录入：类型、描述、复现步骤、诊断信息、联系方式（可选）。
+2. 优先运行 `bash tools/feedback/file_issue.sh <反馈包文件>` 一键创建 Issue；也可以打开 GitHub「新建 Issue」手动选择「用户反馈」表单。
+3. 按字段录入：反馈编号、类型、描述、复现步骤、诊断信息。**不要填写联系方式**——联系方式只保留在本地反馈包中，不得写入公开 Issue。
 4. 问题类反馈提交后由 `github-issue-triage` 按 [triage-rubric.md](./feedback/triage-rubric.md) 给出 verdict、priority 与 needs_info 判定；建议类打 `enhancement` 标签，由产品评估与排期，不进缺陷分诊流程。
 5. 分诊结果进入研发队列；needs_info 的 Issue 由跟进人向用户补充收集信息。
+6. 修复版本发布后：将 `修复版本：x.y.z` 追加到 Issue 正文末尾（与发布 tag 一致），打 `status:fixed` 标签，评论修复内容与关闭结论后关闭 Issue；应用「我的反馈」据此展示修复版本。
 
-通过「用户反馈」表单创建的 Issue 会自动带上 `source:user-feedback`（来源标记）与 `needs-triage`（待分诊队列）标签。若仓库尚未创建这两个标签，需先在仓库设置的 Labels 中创建，否则 GitHub 会忽略不存在的标签；可运行 `bash tools/ci/check-feedback-template.sh` 验证模板标签配置。
+通过「用户反馈」表单或 `file_issue.sh` 创建的 Issue 会自动带上 `source:user-feedback`（来源标记）与 `needs-triage`（待分诊队列）标签。若仓库尚未创建这两个标签，需先在仓库设置的 Labels 中创建，否则 GitHub 会忽略不存在的标签；可运行 `bash tools/ci/check-feedback-template.sh` 验证模板标签配置。
 
 ## Issue 字段说明
 
 | 字段 | 是否必填 | 说明 |
 | --- | --- | --- |
+| 反馈编号 | 建议必填 | `WPT-FB-YYYYMMDD-XXXXXX`，来自应用导出的反馈包；`file_issue.sh` 会自动填入 |
 | 反馈类型 | 是 | 问题 / 建议 / 使用咨询 / 其他 |
 | 描述 | 是 | 用户原话或整理后的事实描述 |
 | 复现步骤 | 否（问题类建议必填） | 重现问题的最小步骤 |
 | 诊断信息 | 否 | 应用导出的脱敏诊断包（完整反馈包预览包含最近日志） |
 | 图片附件 | 否 | 应用内添加的图片（最多 3 张）；转 Issue 时按需上传，导出反馈包会在 Markdown 旁生成副本 |
-| 联系方式 | 否 | 微信 / 邮箱 / 电话，仅用于回访 |
-| 隐私确认 | 是 | 确认不含顾客信息、账目明细、商品名称、密钥或完整店铺 ID |
+| 修复版本 | 否（修复关闭时必填） | 修复类反馈关闭时在 Issue 正文追加 `修复版本：x.y.z`，与发布版本一致；应用据此展示 |
+| 隐私确认 | 是 | 确认不含联系方式、顾客信息、账目明细、商品名称、密钥或完整店铺 ID |
 
 ## 诊断包内容
 
@@ -71,10 +100,12 @@
 - 诊断包在本地生成，**不自动上传**；是否提供由用户决定。
 - 日志按敏感字段清单脱敏后再进入诊断包；如发现未脱敏内容，按缺陷处理。
 - 用户可在提交前预览并关闭诊断信息；关闭后仍可提交，但定位效率可能降低。
-- Issue 中只保留定位所需的最小信息；联系方式仅用于回访，不外传。
+- Issue 中只保留定位所需的最小信息；联系方式只保留在本地反馈包中，不得写入公开 Issue，如需回访请通过原反馈渠道联系用户。
 
 ## 相关文档
 
 - [ADR-0006：用户反馈渠道](./decisions/ADR-0006-feedback-channel.md)
+- [ADR-0007：反馈闭环](./decisions/ADR-0007-feedback-loop.md)
 - [分诊规则（triage-rubric）](./feedback/triage-rubric.md)
 - [Issue 表单模板](../.github/ISSUE_TEMPLATE/user_feedback.yml)
+- [Issue 建档脚本](../tools/feedback/file_issue.sh)

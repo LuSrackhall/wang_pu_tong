@@ -73,6 +73,9 @@ jobs:
       - name: Check feedback issue template and triage rubric
         run: bash tools/ci/check-feedback-template.sh
 
+      - name: Test feedback issue filing script
+        run: bash tools/feedback/test_file_issue.sh
+
       - name: Analyze
         if: steps.detect.outputs.workspace == 'true'
         run: flutter analyze

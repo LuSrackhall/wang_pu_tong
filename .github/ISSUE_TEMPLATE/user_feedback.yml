@@ -10,9 +10,18 @@ body:
       value: |
         感谢反馈！请尽量用大白话描述遇到的问题或想要的功能。
 
-        如果方便，请从应用「设置 → 意见反馈」复制诊断信息并粘贴到下方；诊断包已在本地脱敏，不含账目明细与顾客信息。
+        如果方便，请从应用「设置 → 意见反馈」复制反馈编号与诊断信息并粘贴到下方；诊断包已在本地脱敏，不含账目明细与顾客信息。
 
-        请勿在 Issue 中填写顾客信息、金额、商品名称、密钥或完整店铺 ID。
+        请勿在 Issue 中填写联系方式、顾客信息、金额、商品名称、密钥或完整店铺 ID。
+
+  - type: input
+    id: feedback-id
+    attributes:
+      label: 反馈编号
+      description: 从应用「设置 → 意见反馈」导出的反馈包中复制；内部人员建议使用 tools/feedback/file_issue.sh 一键创建
+      placeholder: 例如：WPT-FB-20261213-ABC123
+    validations:
+      required: false
 
   - type: dropdown
     id: feedback-type
@@ -57,20 +66,11 @@ body:
     validations:
       required: false
 
-  - type: input
-    id: contact
-    attributes:
-      label: 联系方式
-      description: 可选，便于我们回访确认（微信 / 邮箱 / 电话）
-      placeholder: 例如：微信号或邮箱
-    validations:
-      required: false
-
   - type: checkboxes
     id: privacy-confirm
     attributes:
       label: 隐私确认
       description: 提交前请确认反馈内容符合隐私边界
       options:
-        - label: 我确认反馈内容不包含顾客信息、账目明细、商品名称、密钥或完整店铺 ID
+        - label: 我确认反馈内容不包含联系方式、顾客信息、账目明细、商品名称、密钥或完整店铺 ID
           required: true
