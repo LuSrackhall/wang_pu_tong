@@ -74,13 +74,11 @@ void main() {
       expect(http.lastBody, isNot(contains('老板微信')));
       final List<Object?> images = payload['images']! as List<Object?>;
       expect(images, hasLength(1));
-      final Map<String, Object?> image0 = images.single! as Map<String, Object?>;
+      final Map<String, Object?> image0 =
+          images.single! as Map<String, Object?>;
       expect(image0['name'], 'photo.png');
       expect(image0['mime_type'], 'image/png');
-      expect(
-        image0['data_base64'],
-        base64Encode(<int>[137, 80, 78, 71]),
-      );
+      expect(image0['data_base64'], base64Encode(<int>[137, 80, 78, 71]));
     });
 
     test('无图片时载荷 images 为空数组', () async {
@@ -113,7 +111,8 @@ void main() {
       );
 
       await expectLater(
-        () => client.submit(_package(attachmentPath: '/nonexistent/missing.png')),
+        () =>
+            client.submit(_package(attachmentPath: '/nonexistent/missing.png')),
         throwsA(
           isA<FeedbackRelayException>().having(
             (FeedbackRelayException e) => e.code,
@@ -163,7 +162,10 @@ void main() {
             _package(attachmentPath: jpeg.path, attachmentName: 'shot.JPEG'),
           );
       final List<Object?> images = payload['images']! as List<Object?>;
-      expect((images.single! as Map<String, Object?>)['mime_type'], 'image/jpeg');
+      expect(
+        (images.single! as Map<String, Object?>)['mime_type'],
+        'image/jpeg',
+      );
     });
 
     test('超时抛出可读的 FeedbackRelayException', () async {

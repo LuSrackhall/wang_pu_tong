@@ -37,10 +37,7 @@ void main() {
     testWidgets('描述为空时导出按钮禁用，输入后启用', (WidgetTester tester) async {
       await _pumpPage(tester);
 
-      expect(
-        find.byKey(const ValueKey<String>('feedback-copy')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey<String>('feedback-copy')), findsNothing);
       expect(_button(tester, 'feedback-share').onPressed, isNull);
       expect(_button(tester, 'feedback-save').onPressed, isNull);
 
@@ -229,10 +226,7 @@ void main() {
     testWidgets('页面不再提供复制按钮', (WidgetTester tester) async {
       await _pumpPage(tester);
 
-      expect(
-        find.byKey(const ValueKey<String>('feedback-copy')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey<String>('feedback-copy')), findsNothing);
       expect(find.text('复制文字（不含图片）'), findsNothing);
     });
 
@@ -429,7 +423,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
-      expect(service.sharedContent, contains('feedback_id: ${feedbackId.data}'));
+      expect(
+        service.sharedContent,
+        contains('feedback_id: ${feedbackId.data}'),
+      );
       expect(service.sharedContent, contains('反馈编号：${feedbackId.data}'));
     });
 
@@ -507,10 +504,7 @@ void main() {
         find.byKey(const ValueKey<String>('feedback-share')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey<String>('feedback-copy')),
-        findsNothing,
-      );
+      expect(find.byKey(const ValueKey<String>('feedback-copy')), findsNothing);
     });
 
     testWidgets('中继可用时展示在线提交与隐私说明', (WidgetTester tester) async {
