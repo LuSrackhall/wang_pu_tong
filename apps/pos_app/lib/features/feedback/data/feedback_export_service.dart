@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -14,16 +14,13 @@ final feedbackExportServiceProvider = Provider<FeedbackExportService>(
   (Ref ref) => const SystemFeedbackExportService(),
 );
 
-/// 系统分享结果；`unavailable` 时调用方回退到剪贴板。
+/// 系统分享结果；`unavailable` 时调用方提示改用导出。
 enum FeedbackShareResult { shared, unavailable }
 
-/// 反馈导出能力抽象：选择图片、复制、系统分享 ZIP 反馈包与导出 ZIP 反馈包。
+/// 反馈导出能力抽象：选择图片、系统分享 ZIP 反馈包与导出 ZIP 反馈包。
 abstract class FeedbackExportService {
   /// 当前平台是否支持保存反馈包到用户指定位置。
   bool get canSavePackage;
-
-  /// 仅复制文字；图片无法进入剪贴板。
-  Future<void> copyText(String text);
 
   /// 生成 ZIP 反馈包（feedback.md + attachments）并作为单一文件分享。
   Future<FeedbackShareResult> sharePackage(
@@ -59,11 +56,6 @@ class SystemFeedbackExportService implements FeedbackExportService {
   @override
   bool get canSavePackage =>
       Platform.isWindows || Platform.isMacOS || Platform.isLinux;
-
-  @override
-  Future<void> copyText(String text) {
-    return Clipboard.setData(ClipboardData(text: text));
-  }
 
   @override
   Future<FeedbackShareResult> sharePackage(

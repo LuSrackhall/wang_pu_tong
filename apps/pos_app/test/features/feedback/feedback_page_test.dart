@@ -37,7 +37,10 @@ void main() {
     testWidgets('描述为空时导出按钮禁用，输入后启用', (WidgetTester tester) async {
       await _pumpPage(tester);
 
-      expect(_button(tester, 'feedback-copy').onPressed, isNull);
+      expect(
+        find.byKey(const ValueKey<String>('feedback-copy')),
+        findsNothing,
+      );
       expect(_button(tester, 'feedback-share').onPressed, isNull);
       expect(_button(tester, 'feedback-save').onPressed, isNull);
 
@@ -47,7 +50,6 @@ void main() {
       );
       await tester.pump();
 
-      expect(_button(tester, 'feedback-copy').onPressed, isNotNull);
       expect(_button(tester, 'feedback-share').onPressed, isNotNull);
       expect(_button(tester, 'feedback-save').onPressed, isNotNull);
     });
@@ -224,27 +226,14 @@ void main() {
       expect(preview.data, contains('INFO 应用启动'));
     });
 
-    testWidgets('复制生成反馈包并提示成功', (WidgetTester tester) async {
-      final _FakeFeedbackExportService service = await _pumpPage(tester);
-      await tester.enterText(
-        find.byKey(const ValueKey<String>('feedback-description')),
-        '希望支持小票自定义',
-      );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('feedback-kind-suggestion')),
-      );
-      await tester.pump();
+    testWidgets('页面不再提供复制按钮', (WidgetTester tester) async {
+      await _pumpPage(tester);
 
-      expect(find.text('复制文字（不含图片）'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey<String>('feedback-copy')));
-      await tester.pumpAndSettle();
-
-      expect(service.copiedText, isNotNull);
-      expect(service.copiedText, contains('类型：建议'));
-      expect(service.copiedText, contains('描述：希望支持小票自定义'));
-      expect(service.copiedText, contains('## 诊断信息'));
-      expect(service.copiedText, contains('| 应用版本 | 0.1.0 |'));
-      expect(find.text('反馈文字已复制（不含图片）；完整图文请使用「发送反馈」或「导出反馈包」'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('feedback-copy')),
+        findsNothing,
+      );
+      expect(find.text('复制文字（不含图片）'), findsNothing);
     });
 
     testWidgets('关闭诊断开关后反馈包不含诊断信息', (WidgetTester tester) async {
@@ -260,11 +249,11 @@ void main() {
       await tester.tap(find.text('仍要关闭'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey<String>('feedback-copy')));
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
-      expect(service.copiedText, contains('未包含诊断信息。'));
-      expect(service.copiedText, isNot(contains('| 应用版本 |')));
+      expect(service.sharedContent, contains('未包含诊断信息。'));
+      expect(service.sharedContent, isNot(contains('| 应用版本 |')));
     });
 
     testWidgets('诊断采集中导出会等待完成后包含诊断', (WidgetTester tester) async {
@@ -281,17 +270,17 @@ void main() {
       );
       await tester.pump();
 
-      await tester.tap(find.byKey(const ValueKey<String>('feedback-copy')));
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pump();
 
-      expect(service.copiedText, isNull);
-      expect(_button(tester, 'feedback-copy').onPressed, isNull);
+      expect(service.sharedContent, isNull);
+      expect(_button(tester, 'feedback-share').onPressed, isNull);
 
       completer.complete(_diagnostics());
       await tester.pumpAndSettle();
 
-      expect(service.copiedText, contains('| 应用版本 | 0.1.0 |'));
-      expect(find.text('反馈文字已复制（不含图片）；完整图文请使用「发送反馈」或「导出反馈包」'), findsOneWidget);
+      expect(service.sharedContent, contains('| 应用版本 | 0.1.0 |'));
+      expect(find.text('已打开系统分享（ZIP 反馈包）'), findsOneWidget);
     });
 
     testWidgets('诊断采集失败时不导出并提示关闭诊断后重试', (WidgetTester tester) async {
@@ -306,10 +295,10 @@ void main() {
       );
       await tester.pump();
 
-      await tester.tap(find.byKey(const ValueKey<String>('feedback-copy')));
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
-      expect(service.copiedText, isNull);
+      expect(service.sharedContent, isNull);
       expect(find.textContaining('诊断信息采集失败'), findsOneWidget);
       expect(find.textContaining('可关闭「附带诊断信息」后导出'), findsOneWidget);
     });
@@ -337,14 +326,14 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      await tester.tap(find.byKey(const ValueKey<String>('feedback-copy')));
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
-      expect(service.copiedText, contains('未包含诊断信息。'));
-      expect(service.copiedText, isNot(contains('| 应用版本 |')));
+      expect(service.sharedContent, contains('未包含诊断信息。'));
+      expect(service.sharedContent, isNot(contains('| 应用版本 |')));
     });
 
-    testWidgets('系统分享不可用时回退到剪贴板', (WidgetTester tester) async {
+    testWidgets('系统分享不可用时提示改用导出反馈包', (WidgetTester tester) async {
       final _FakeFeedbackExportService service = await _pumpPage(
         tester,
         shareResult: FeedbackShareResult.unavailable,
@@ -359,8 +348,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(service.sharedContent, isNotNull);
-      expect(service.copiedText, service.sharedContent);
-      expect(find.text('系统分享不可用，已复制反馈文字（不含图片）到剪贴板'), findsOneWidget);
+      expect(find.text('系统分享不可用，请使用「导出反馈包」保存 ZIP 后发送'), findsOneWidget);
     });
 
     testWidgets('发送反馈时生成并分享包含图片的 ZIP 包', (WidgetTester tester) async {
@@ -426,7 +414,7 @@ void main() {
       );
     });
 
-    testWidgets('进入页面生成并展示反馈编号，导出使用同一编号', (WidgetTester tester) async {
+    testWidgets('进入页面生成并展示反馈编号，发送使用同一编号', (WidgetTester tester) async {
       final _FakeFeedbackExportService service = await _pumpPage(tester);
       final SelectableText feedbackId = tester.widget<SelectableText>(
         find.byKey(const ValueKey<String>('feedback-id')),
@@ -438,14 +426,14 @@ void main() {
         '反馈编号测试',
       );
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey<String>('feedback-copy')));
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
-      expect(service.copiedText, contains('feedback_id: ${feedbackId.data}'));
-      expect(service.copiedText, contains('反馈编号：${feedbackId.data}'));
+      expect(service.sharedContent, contains('feedback_id: ${feedbackId.data}'));
+      expect(service.sharedContent, contains('反馈编号：${feedbackId.data}'));
     });
 
-    testWidgets('复制成功后写入本地历史', (WidgetTester tester) async {
+    testWidgets('发送成功后写入本地历史', (WidgetTester tester) async {
       final _FakeFeedbackHistoryStore historyStore =
           _FakeFeedbackHistoryStore();
       final _FakeFeedbackExportService service = await _pumpPage(
@@ -461,10 +449,10 @@ void main() {
         '希望支持批量导入',
       );
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey<String>('feedback-copy')));
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
-      expect(service.copiedText, isNotNull);
+      expect(service.sharedContent, isNotNull);
       expect(historyStore.entries, hasLength(1));
       final FeedbackHistoryEntry entry = historyStore.entries.single;
       expect(entry.feedbackId, feedbackId.data);
@@ -521,7 +509,7 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey<String>('feedback-copy')),
-        findsOneWidget,
+        findsNothing,
       );
     });
 
@@ -763,7 +751,6 @@ FeedbackDiagnostics _diagnostics() {
 }
 
 class _FakeFeedbackExportService implements FeedbackExportService {
-  String? copiedText;
   String? sharedName;
   String? sharedContent;
   String? sharedShareText;
@@ -779,11 +766,6 @@ class _FakeFeedbackExportService implements FeedbackExportService {
 
   @override
   bool canSavePackage = true;
-
-  @override
-  Future<void> copyText(String text) async {
-    copiedText = text;
-  }
 
   @override
   Future<FeedbackShareResult> sharePackage(

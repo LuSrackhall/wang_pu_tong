@@ -106,16 +106,6 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     setState(() => _attachments.removeAt(index));
   }
 
-  Future<void> _copy() {
-    return _runExport((FeedbackPackage package) async {
-      await ref
-          .read(feedbackExportServiceProvider)
-          .copyText(package.toMarkdown());
-      _showMessage('反馈文字已复制（不含图片）；完整图文请使用「发送反馈」或「导出反馈包」');
-      return true;
-    });
-  }
-
   Future<void> _share() {
     return _runExport((FeedbackPackage package) async {
       final FeedbackExportService service = ref.read(
@@ -132,15 +122,14 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
         attachments: attachments,
       );
       if (result == FeedbackShareResult.unavailable) {
-        await service.copyText(package.toMarkdown());
-        _showMessage('系统分享不可用，已复制反馈文字（不含图片）到剪贴板');
-      } else {
-        _showMessage(
-          attachments.isEmpty
-              ? '已打开系统分享（ZIP 反馈包）'
-              : '已打开系统分享（ZIP 反馈包含 ${attachments.length} 张图片）',
-        );
+        _showMessage('系统分享不可用，请使用「导出反馈包」保存 ZIP 后发送');
+        return false;
       }
+      _showMessage(
+        attachments.isEmpty
+            ? '已打开系统分享（ZIP 反馈包）'
+            : '已打开系统分享（ZIP 反馈包含 ${attachments.length} 张图片）',
+      );
       return true;
     });
   }
@@ -204,7 +193,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     }
     final FeedbackRelayClient client = ref.read(feedbackRelayClientProvider);
     if (!client.isAvailable) {
-      _showMessage('反馈中继未配置，请使用「发送反馈」或「复制」提交');
+      _showMessage('反馈中继未配置，请使用「发送反馈」或「导出反馈包」提交');
       return;
     }
     setState(() => _busy = true);
@@ -563,12 +552,6 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                 icon: const Icon(Icons.send_outlined),
                 label: const Text('发送反馈'),
               ),
-              OutlinedButton.icon(
-                key: const ValueKey<String>('feedback-copy'),
-                onPressed: _canSubmit ? _copy : null,
-                icon: const Icon(Icons.copy_all_outlined),
-                label: const Text('复制文字（不含图片）'),
-              ),
               if (ref.watch(feedbackExportServiceProvider).canSavePackage)
                 OutlinedButton.icon(
                   key: const ValueKey<String>('feedback-save'),
@@ -582,7 +565,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                '当前平台请使用「发送反馈」或「复制」；导出反馈包仅桌面端支持。',
+                '当前平台请使用「发送反馈」；导出反馈包仅桌面端支持。',
                 key: const ValueKey<String>('feedback-save-unavailable'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
@@ -598,7 +581,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
               ),
             ),
           Text(
-            '发送、复制或导出成功后，可到「我的反馈」查看处理进度。',
+            '发送或导出成功后，可到「我的反馈」查看处理进度。',
             key: const ValueKey<String>('feedback-history-hint'),
             style: Theme.of(context).textTheme.bodySmall,
           ),
