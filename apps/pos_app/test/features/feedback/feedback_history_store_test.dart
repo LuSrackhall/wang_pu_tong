@@ -62,7 +62,7 @@ void main() {
       'feedback_id': 'WPT-FB-20261213-ABC123',
       'description': '收银页闪退',
       'created_at': '2026-12-13T05:00:00.000Z',
-      if (fixVersion != null) 'fix_version': fixVersion,
+      'fix_version': ?fixVersion,
     };
 
     expect(
