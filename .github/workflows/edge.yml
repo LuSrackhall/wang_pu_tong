@@ -57,6 +57,15 @@ jobs:
             fi
           fi
           echo "flutter_version=$version" >> "$GITHUB_OUTPUT"
+          app_version="0.1.0"
+          if [ -f apps/pos_app/pubspec.yaml ]; then
+            parsed_version="$(python3 -c 'import pathlib, re; text = pathlib.Path("apps/pos_app/pubspec.yaml").read_text(encoding="utf-8"); match = re.search(r"^version:\s*([0-9]+\.[0-9]+\.[0-9]+)", text, re.MULTILINE); print(match.group(1) if match else "")')"
+            if [ -n "$parsed_version" ]; then
+              app_version="$parsed_version"
+            fi
+          fi
+          echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
+          echo "build_timestamp=$(date -u +%s)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Flutter
         if: steps.detect.outputs.workspace == 'true'
@@ -102,8 +111,14 @@ jobs:
         if: steps.detect.outputs.workspace == 'true'
         run: |
           cd apps/pos_app
-          flutter build apk --release --split-per-abi
-          flutter build appbundle --release
+          flutter build apk --release --split-per-abi \
+            --dart-define=GC_APP_VERSION=${{ steps.detect.outputs.app_version }} \
+            --dart-define=GC_BUILD_COMMIT=${HEAD_SHA} \
+            --dart-define=GC_BUILD_TIMESTAMP=${{ steps.detect.outputs.build_timestamp }}
+          flutter build appbundle --release \
+            --dart-define=GC_APP_VERSION=${{ steps.detect.outputs.app_version }} \
+            --dart-define=GC_BUILD_COMMIT=${HEAD_SHA} \
+            --dart-define=GC_BUILD_TIMESTAMP=${{ steps.detect.outputs.build_timestamp }}
 
       - name: Stage Android artifacts
         env:
