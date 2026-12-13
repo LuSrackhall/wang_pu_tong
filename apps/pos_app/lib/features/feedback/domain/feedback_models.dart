@@ -178,7 +178,7 @@ class FeedbackDiagnostics {
     MapEntry<String, String>('生成时间', _formatTime(generatedAt)),
     MapEntry<String, String>('应用版本', appVersion),
     MapEntry<String, String>('构建提交', buildCommit ?? '未知'),
-    MapEntry<String, String>('构建时间', buildTimestamp ?? '未知'),
+    MapEntry<String, String>('构建时间', _formatBuildTimestamp(buildTimestamp)),
     MapEntry<String, String>('平台', platform),
     MapEntry<String, String>('系统版本', osVersion),
     MapEntry<String, String>('处理器数量', processorCount?.toString() ?? '未知'),
@@ -256,6 +256,21 @@ class FeedbackPackage {
 
 String _formatTime(DateTime? time, {String unknown = '未知'}) {
   return time == null ? unknown : time.toUtc().toIso8601String();
+}
+
+String _formatBuildTimestamp(String? raw) {
+  final String? value = raw?.trim();
+  if (value == null || value.isEmpty) {
+    return '未知';
+  }
+  final int? seconds = int.tryParse(value);
+  if (seconds == null) {
+    return value;
+  }
+  return DateTime.fromMillisecondsSinceEpoch(
+    seconds * 1000,
+    isUtc: true,
+  ).toIso8601String();
 }
 
 String _tableCell(String value) {

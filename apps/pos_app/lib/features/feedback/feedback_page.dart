@@ -31,11 +31,8 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
   bool get _canSubmit =>
       !_busy && _descriptionController.text.trim().isNotEmpty;
 
-  FeedbackPackage _buildPackage() {
+  FeedbackPackage _buildPackage(FeedbackDiagnostics? diagnostics) {
     final String contact = _contactController.text.trim();
-    final FeedbackDiagnostics? diagnostics = _includeDiagnostics
-        ? ref.read(feedbackDiagnosticsProvider).value
-        : null;
     return FeedbackPackage(
       draft: FeedbackDraft(
         kind: _kind,
@@ -89,7 +86,16 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     }
     setState(() => _busy = true);
     try {
-      await action(_buildPackage().toMarkdown());
+      FeedbackDiagnostics? diagnostics;
+      if (_includeDiagnostics) {
+        try {
+          diagnostics = await ref.read(feedbackDiagnosticsProvider.future);
+        } on Object {
+          _showMessage('诊断信息采集失败，未导出反馈内容。如仍需反馈，请关闭「附带诊断信息」后重试。');
+          return;
+        }
+      }
+      await action(_buildPackage(diagnostics).toMarkdown());
     } on Object catch (error) {
       _showMessage('操作失败：$error');
     } finally {
@@ -182,7 +188,31 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                   title: const Text('附带诊断信息'),
                   subtitle: const Text('包含应用版本、设备信息与同步状态，不含账目明细'),
                   value: _includeDiagnostics,
-                  onChanged: (bool value) {
+                  onChanged: (bool value) async {
+                    if (!value) {
+                      final bool? confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (BuildContext dialogContext) => AlertDialog(
+                          title: const Text('关闭诊断信息'),
+                          content: const Text('关闭后将不带诊断信息，可能影响问题定位。仍要关闭？'),
+                          actions: <Widget>[
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.of(dialogContext).pop(false),
+                              child: const Text('取消'),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.of(dialogContext).pop(true),
+                              child: const Text('仍要关闭'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirmed != true) {
+                        return;
+                      }
+                    }
                     setState(() => _includeDiagnostics = value);
                   },
                 ),
@@ -247,7 +277,7 @@ class _DiagnosticsPreview extends StatelessWidget {
           ),
         ),
         error: (Object error, StackTrace stackTrace) => const Text(
-          '诊断信息暂不可用，反馈仍可复制或分享。',
+          '诊断信息暂不可用，可关闭「附带诊断信息」后导出。',
           key: ValueKey<String>('feedback-diagnostics-error'),
         ),
         data: (FeedbackDiagnostics diagnostics) => Column(
@@ -271,6 +301,28 @@ class _DiagnosticsPreview extends StatelessWidget {
                 ].join('\n'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
+            ),
+            ExpansionTile(
+              key: const ValueKey<String>('feedback-diagnostics-logs'),
+              tilePadding: EdgeInsets.zero,
+              title: Text('最近日志（${diagnostics.recentLogs.length} 条）'),
+              childrenPadding: const EdgeInsets.only(bottom: 8),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              children: diagnostics.recentLogs.isEmpty
+                  ? <Widget>[const Text('（无日志）')]
+                  : <Widget>[
+                      for (final String log in diagnostics.recentLogs)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            log,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                    ],
             ),
           ],
         ),

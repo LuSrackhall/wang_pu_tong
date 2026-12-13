@@ -41,7 +41,7 @@ void main() {
     expect(markdown, contains('- 联系方式：13800000000'));
     expect(markdown, contains('| 应用版本 | 0.1.0+1 |'));
     expect(markdown, contains('| 构建提交 | abc1234 |'));
-    expect(markdown, contains('| 构建时间 | 1765598400 |'));
+    expect(markdown, contains('| 构建时间 | 2025-12-13T04:00:00.000Z |'));
     expect(markdown, contains('| 设备型号 | Pixel 7 |'));
     expect(markdown, contains('| 店铺 ID（哈希） | aaaaaaaaaaaa |'));
     expect(markdown, contains('| 设备 ID（哈希） | bbbbbbbbbbbb |'));
@@ -65,6 +65,24 @@ void main() {
     expect(markdown, isNot(contains('| 字段 | 值 |')));
   });
 
+  test('构建时间非法或缺失时保留原文或标注未知', () {
+    final FeedbackDiagnostics invalid = _diagnosticsWithBuildTimestamp(
+      'build-1234',
+    );
+    final String invalidMarkdown = FeedbackPackage(
+      draft: const FeedbackDraft(kind: FeedbackKind.issue, description: '构建时间'),
+      diagnostics: invalid,
+    ).toMarkdown();
+    expect(invalidMarkdown, contains('| 构建时间 | build-1234 |'));
+
+    final FeedbackDiagnostics missing = _diagnosticsWithBuildTimestamp(null);
+    final String missingMarkdown = FeedbackPackage(
+      draft: const FeedbackDraft(kind: FeedbackKind.issue, description: '构建时间'),
+      diagnostics: missing,
+    ).toMarkdown();
+    expect(missingMarkdown, contains('| 构建时间 | 未知 |'));
+  });
+
   test('FeedbackDiagnostics.toJson 使用白名单字段与哈希 ID', () {
     final Map<String, Object?> json = _diagnostics().toJson();
     final String encoded = jsonEncode(json);
@@ -80,12 +98,15 @@ void main() {
   });
 }
 
-FeedbackDiagnostics _diagnostics() {
+FeedbackDiagnostics _diagnostics() =>
+    _diagnosticsWithBuildTimestamp('1765598400');
+
+FeedbackDiagnostics _diagnosticsWithBuildTimestamp(String? buildTimestamp) {
   return FeedbackDiagnostics(
     generatedAt: DateTime.utc(2026, 12, 13, 4),
     appVersion: '0.1.0+1',
     buildCommit: 'abc1234',
-    buildTimestamp: '1765598400',
+    buildTimestamp: buildTimestamp,
     platform: 'android',
     osVersion: 'Android 14',
     processorCount: 8,
