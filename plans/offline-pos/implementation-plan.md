@@ -7,7 +7,7 @@ artifact_root: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans
 requirements_file: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans/offline-pos/requirements.md
 status: approved
 created_at: 2026-12-12T07:05:00Z
-updated_at: 2026-12-12T07:30:00Z
+updated_at: 2026-12-13T09:20:00Z
 ---
 
 # Implementation Plan: 旺铺通（离线优先收银系统）第一版
@@ -238,6 +238,37 @@ abstract interface class SyncTransport {
 
 具体实现按上述接口拆分，便于纯 Dart 模拟器替换传输层与存储层。
 
+### 9. 反馈渠道（Phase 6）
+
+- 新增 `apps/pos_app/lib/features/feedback/`：
+  - `domain/feedback_models.dart`：`FeedbackKind`（问题/建议/使用咨询/其他）、`FeedbackAttachment`、`FeedbackDraft`、`FeedbackDiagnostics`（白名单字段，`toJson`）、`FeedbackPackage.toMarkdown()`。
+  - `data/feedback_diagnostics_collector.dart`：从 Riverpod providers 采集诊断信息并生成反馈包；任一子系统不可用时降级为「未知」，不阻塞反馈页打开。
+  - `data/feedback_export_service.dart`：`FeedbackExportService` 接口 + 生产实现（`Clipboard.setData`、`SharePlus.instance.share`、`file_selector`/`path_provider` 保存 Markdown；图片选择与附件分享）。
+  - `feedback_page.dart`：类型选择、描述（必填）、联系方式（可选）、图片附件（最多 3 张，预览/删除）、诊断信息开关与预览、发送/复制/导出反馈包按钮。
+- Phase 6.1 打磨：主操作改为「发送反馈」，次要「复制」，「保存 Markdown」改为「导出反馈包」；完整反馈包预览包含日志与附件清单；设备型号采集改为异步，避免设置页首开阻塞。
+- 诊断字段：应用版本、`GC_BUILD_COMMIT`/`GC_BUILD_TIMESTAMP`（`String.fromEnvironment`）、平台与系统版本、处理器数、设备型号（平台可获取时）、store_id/device_id 的 SHA-256 前 12 位、`StoreTopology`/`StoreRole`、配对设备数、最近成功同步时间、失败/缺口计数、事件总数、最后事件时间、`AppLogger` 最近 100 条（堆栈截断 4KB）。
+- 隐私：诊断 DTO 只含白名单字段，不读取销售、商品、顾客数据；store_id/device_id 哈希截断；单元测试断言输出中不出现金额、商品名、密钥与完整 ID。
+- 设置入口：`settings_page.dart` 增加「意见反馈」卡片（key `settings-feedback`），`router.dart` 增加 `/settings/feedback` 路由。
+- 工程侧：`.github/ISSUE_TEMPLATE/user_feedback.yml`（Issue Form，标签 `source:user-feedback`、`needs-triage`）、`docs/feedback.md`（流程与隐私说明）、`docs/feedback/triage-rubric.md`（供 `github-issue-triage --var triage_rubric_path=...`）、`docs/decisions/ADR-0006-feedback-channel.md`（无服务端、本地导出、人工转 issue 的决策记录）。
+- 构建元数据：`edge.yml` 的 Android 构建、`build-apple.yml`、`build-harmony.yml` 补 `--dart-define=GC_APP_VERSION/GC_BUILD_COMMIT/GC_BUILD_TIMESTAMP`；`build-windows.yml` 已有，校验不回归。
+- 测试：单元测试覆盖诊断采集、脱敏与 Markdown 渲染；widget 测试覆盖反馈页表单、诊断开关、设置入口与复制回退。
+
+### 10. 反馈闭环（Phase 7）
+
+- `domain/feedback_models.dart`：
+  - 新增 `generateFeedbackId({DateTime? now, Random? random})`，格式 `WPT-FB-YYYYMMDD-XXXXXX`（Crockford Base32 六位随机码，默认 `Random.secure`；测试可注入种子）。
+  - `FeedbackPackage` 增加 `feedbackId`、`createdAt`；`toMarkdown()` 输出 YAML frontmatter（`feedback_id`/`feedback_kind`/`created_at`/`app_version`/`platform`）并在「反馈内容」章节显示反馈编号；新增 `toIssueMarkdown()` 供公开 Issue 使用，自动去除联系方式。
+- `domain/feedback_status.dart`：`FeedbackIssueState`（`notFound`/`accepted`/`inProgress`/`fixed`/`closed`/`unknown`）与 `FeedbackIssueStatus`（issueNumber、htmlUrl、title、labels、updatedAt）。
+- `data/feedback_history_store.dart`：`FeedbackHistoryEntry`（编号、类型、描述、联系方式、创建时间、Issue 编号/URL、状态快照、最后检查时间）+ `FeedbackHistoryStore` 接口 + `FileFeedbackHistoryStore`（应用支持目录 `feedback/history.json`，最多 100 条，按编号 upsert，文件损坏回退空表）。
+- `data/feedback_status_source.dart`：`FeedbackStatusSource` 接口 + `GitHubFeedbackStatusSource`；调用 `GET https://api.github.com/search/issues?q=<编号>+repo:LuSrackhall/wang_pu_tong&per_page=5`，`HttpClient` 可注入、8 秒超时；优先按 `status:accepted`/`status:in-progress`/`status:fixed`/`status:wontfix` 标签映射，无标签时按 Issue state 映射（open=已受理，closed completed=已处理，closed not_planned=已关闭）。
+- `feedback_page.dart`：进入页面生成一次反馈编号并在表单顶部展示；发送、复制或导出任一路径成功后 upsert 本地历史；提示用户可在「我的反馈」查询进度。
+- `feedback_history_page.dart` + 路由 `/settings/feedback/history`：倒序列出记录（编号、类型、摘要、状态 chip、Issue 编号、更新时间）；支持单条刷新与全部刷新；空态说明；离线/API 失败展示缓存状态与错误提示。
+- `settings_page.dart`：意见反馈入口副标题补充「可在应用内查看处理进度」。
+- 工程侧：`.github/ISSUE_TEMPLATE/user_feedback.yml` 增加 `feedback-id` 输入、删除 `contact` 输入并在说明中声明联系方式不得写入公开 Issue；`tools/feedback/file_issue.sh` 支持 `--dry-run`、`--repo` 覆盖，解析 frontmatter、去除联系方式、标题 `[反馈] <编号> <摘要>`；`tools/feedback/test_file_issue.sh` 用固定夹具断言标题、标签与脱敏结果。
+- 文档：`docs/feedback.md` 增加「反馈闭环」「我的反馈」「状态含义」章节；`docs/decisions/ADR-0007-feedback-loop.md` 记录本地历史 + 公开 GitHub Issue 状态源、无服务端与隐私边界。
+- CI：`tools/ci/check-feedback-template.sh` 增加 feedback-id 字段存在与 contact 字段禁入断言；CI Ubuntu job 增加 `bash tools/feedback/test_file_issue.sh`。
+- 测试：反馈编号格式/唯一性、Markdown frontmatter 与公开版脱敏、历史存储 roundtrip/损坏回退/上限、GitHub 状态解析（not found/open/closed/labels）、页面记录与状态刷新、脚本 dry-run。
+
 ## Testing
 
 - **开发方式：风险驱动的分层测试（不强制全项目 TDD）**。核心域模型（事件 schema、HLC、投影、金额/库存）采用 spec-first + 测试先行；UI/交互用 widget/验收/探索式测试；平台/硬件用 spike + 设备冒烟；分布式同步以确定性模拟为主。PR 不通过 CI 不合并。
@@ -260,6 +291,8 @@ abstract interface class SyncTransport {
 - **Phase 3（同店多机）**：设备配对、局域网同步、状态 UI、冲突处理；双机/三机验收。
 - **Phase 4（店主机档）**：主机角色配置、终端发现、店主机全量账本、换机恢复、数据不依赖员工手机。
 - **Phase 5（Windows）**：Flutter Windows 适配、USB 扫码枪/ESC-POS 打印/钱箱、安装包与自动更新。
+- **Phase 6（反馈渠道）**：应用内意见反馈、自动诊断包、复制/分享、GitHub Issue 模板与分诊规则；无服务端、不采集账目明细。
+- **Phase 7（反馈闭环）**：反馈编号、本地「我的反馈」、GitHub Issue 状态查询、单命令 Issue 建档与公开 Issue 隐私约束；反馈可追溯、可验证。
 - **后续（iOS/macOS）**：Xcode 环境、签名、本地网络权限、蓝牙打印机 MFi 评估；不纳入第一版。
 
 发布节奏：`edge` 随 main 自动出；`beta` 每周；`stable` 按质量门禁审批，分阶段放量；hotfix 从最近 stable tag 修，修复合入 main。
