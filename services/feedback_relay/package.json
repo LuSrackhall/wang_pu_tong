@@ -1,0 +1,15 @@
+{
+  "name": "wang_pu_tong-feedback-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Worker 反馈中继：把旺铺通 App 反馈转为 GitHub Issue。",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^3.90.0"
+  }
+}
