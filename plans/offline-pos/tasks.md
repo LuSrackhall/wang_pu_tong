@@ -8,7 +8,7 @@ requirements_file: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans/offline-pos/requi
 implementation_plan_file: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans/offline-pos/implementation-plan.md
 status: created
 created_at: '2026-12-12T07:35:00Z'
-updated_at: '2026-12-13T09:20:00Z'
+updated_at: '2026-12-13T13:55:00Z'
 created_beads_at: '2026-12-13T05:52:35Z'
 ---
 
@@ -749,6 +749,82 @@ convoys:
           - bash tools/ci/check-feedback-template.sh
           - bash tools/feedback/test_file_issue.sh
           - go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/*.yml
+  - key: feedback-relay
+    title: "Phase 8：反馈中继与在线提交"
+    description: |
+      新增 Cloudflare Worker 反馈中继与 App「在线提交」，让老板无需 GitHub 账号即可把反馈自动送入 GitHub Issue 队列；中继不可用时保留手动分享路径。
+    labels:
+      - phase:8
+    metadata:
+      gc.plan.phase: "8"
+    beads:
+      - key: feedback-relay-worker
+        title: "Cloudflare Worker 反馈中继服务"
+        type: task
+        priority: P1
+        description: |
+          新增 services/feedback_relay Worker：POST /v1/feedback 校验反馈编号/类型/描述/正文大小，使用服务端 GitHub PAT 创建 Issue（标签 source:user-feedback、needs-triage），GET /health；不记录正文与联系方式。提供 Node 单元测试、wrangler 配置与 tools/feedback/deploy_relay.sh 部署脚本（支持 --dry-run 与 secret 写入）。
+        acceptance_criteria:
+          - Worker 接收合法反馈并返回 issue_number/issue_url；非法编号/空描述/超大正文返回 4xx
+          - 标题为 [反馈] <编号> <摘要>，标签为 source:user-feedback、needs-triage，正文使用公开版 Markdown 且不含联系方式
+          - GET /health 可用；不打印请求正文或 token
+          - node --test services/feedback_relay/test/*.test.js 通过
+          - deploy_relay.sh 支持 --dry-run，部署时写入 GITHUB_TOKEN 与 APP_TOKEN Secret
+        files:
+          - services/feedback_relay/wrangler.toml
+          - services/feedback_relay/src/index.js
+          - services/feedback_relay/test/worker.test.js
+          - services/feedback_relay/package.json
+          - tools/feedback/deploy_relay.sh
+        verification:
+          - node --test services/feedback_relay/test/*.test.js
+      - key: feedback-relay-app
+        title: "App 在线提交与失败回退"
+        type: task
+        priority: P1
+        description: |
+          新增 FeedbackRelayClient（HTTP，端点/令牌来自 GC_FEEDBACK_RELAY_URL/GC_FEEDBACK_RELAY_TOKEN，10 秒超时）；反馈页在中继可用时显示「在线提交」，成功后写入 Issue 编号/URL 与 accepted 状态，失败或未配置时保留发送反馈/复制/导出并提示原因；构建工作流注入可选配置。
+        acceptance_criteria:
+          - 未配置端点时在线提交按钮隐藏，原有手动路径不受影响
+          - 配置端点后在线提交发送公开版 Markdown 并解析 issue_number/issue_url
+          - 提交成功写本地历史（状态 accepted/Issue 编号），失败保留本地记录并提示手动分享
+          - 超时、HTTP 错误、非法响应均有测试覆盖
+          - edge/windows/apple/harmony 构建支持可选 GC_FEEDBACK_RELAY_URL/TOKEN 注入
+        files:
+          - apps/pos_app/lib/features/feedback/data/feedback_relay_client.dart
+          - apps/pos_app/lib/features/feedback/application/feedback_relay_providers.dart
+          - apps/pos_app/lib/features/feedback/feedback_page.dart
+          - apps/pos_app/lib/features/feedback/feedback_history_page.dart
+          - apps/pos_app/test/features/feedback/
+          - .github/workflows/edge.yml
+          - .github/workflows/build-windows.yml
+          - .github/workflows/build-apple.yml
+          - .github/workflows/build-harmony.yml
+        dependencies:
+          - feedback-relay-worker
+        verification:
+          - fvm flutter analyze
+          - fvm flutter test apps/pos_app
+      - key: feedback-relay-ops-docs
+        title: "中继部署流水线、文档与 ADR"
+        type: task
+        priority: P1
+        description: |
+          新增 deploy-feedback-relay.yml（GitHub Actions，从仓库 Secrets 读取 Cloudflare API Token/Account ID/GitHub PAT/App Token），编写 docs/feedback-relay.md 与 ADR-0008，覆盖 Cloudflare 注册、部署、Secret 配置、成本边界与回滚；补充 CI 校验。
+        acceptance_criteria:
+          - deploy-feedback-relay.yml 支持 workflow_dispatch 与 services/feedback_relay 变更触发，不在日志打印 token
+          - docs/feedback-relay.md 覆盖 Cloudflare 免费计划注册、Workers 创建、GitHub 四个 Secrets、Worker Secrets、部署与回滚
+          - ADR-0008 记录中继架构、免费计划成本边界、token 边界与隐私取舍
+          - actionlint 通过，文档链接与命令可执行
+        files:
+          - .github/workflows/deploy-feedback-relay.yml
+          - docs/feedback-relay.md
+          - docs/decisions/ADR-0008-feedback-relay.md
+          - docs/feedback.md
+        dependencies:
+          - feedback-relay-worker
+        verification:
+          - go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/*.yml
 ```
 
 ## Created Beads
@@ -797,3 +873,7 @@ convoys:
 | feedback-loop-core | bead | wpt-of0q | 反馈编号、本地历史与 GitHub 状态查询 |
 | feedback-loop-ui | bead | wpt-5qde | 我的反馈页与反馈状态展示 |
 | feedback-loop-process | bead | wpt-qo9a | Issue 建档工具、模板隐私与闭环文档 |
+| feedback-relay | convoy | wpt-n14x | Phase 8：反馈中继与在线提交 |
+| feedback-relay-worker | bead | wpt-87mb | Cloudflare Worker 反馈中继服务 |
+| feedback-relay-app | bead | wpt-29un | App 在线提交与失败回退 |
+| feedback-relay-ops-docs | bead | wpt-n2r4 | 中继部署流水线、文档与 ADR |
