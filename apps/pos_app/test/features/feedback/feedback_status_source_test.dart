@@ -54,6 +54,57 @@ void main() {
       expect(status.updatedAt, DateTime.utc(2026, 12, 13, 6));
     });
 
+    test('非空 items 均不含反馈编号时返回未录入', () {
+      final FeedbackIssueStatus status =
+          GitHubFeedbackStatusSource.parseSearchResponse(<String, Object?>{
+            'items': <Object?>[
+              _issue(
+                number: 99,
+                state: 'open',
+                title: '[反馈] WPT-FB-20261212-ZZZ999 另一条无关反馈',
+                body: '反馈编号：WPT-FB-20261212-ZZZ999',
+              ),
+              _issue(
+                number: 100,
+                state: 'closed',
+                stateReason: 'completed',
+                title: '[反馈] WPT-FB-20261213-OTHER1 又一条无关反馈',
+                body: '反馈编号：WPT-FB-20261213-OTHER1',
+              ),
+            ],
+          }, feedbackId: 'WPT-FB-20261213-ABC123');
+
+      expect(status.state, FeedbackIssueState.notFound);
+      expect(status.hasIssue, isFalse);
+      expect(status.issueNumber, isNull);
+      expect(status.htmlUrl, isNull);
+      expect(status.title, isNull);
+    });
+
+    test('编号仅出现在 body 时仍精确选中', () {
+      final FeedbackIssueStatus status =
+          GitHubFeedbackStatusSource.parseSearchResponse(<String, Object?>{
+            'items': <Object?>[
+              _issue(
+                number: 99,
+                state: 'open',
+                title: '[反馈] WPT-FB-20261213-OTHER1 无关反馈',
+                body: '反馈编号：WPT-FB-20261213-OTHER1',
+              ),
+              _issue(
+                number: 42,
+                state: 'closed',
+                stateReason: 'completed',
+                title: '[反馈] 收银页闪退',
+                body: '反馈编号：WPT-FB-20261213-ABC123',
+              ),
+            ],
+          }, feedbackId: 'WPT-FB-20261213-ABC123');
+
+      expect(status.state, FeedbackIssueState.fixed);
+      expect(status.issueNumber, 42);
+    });
+
     test('closed completed 映射已修复', () {
       final FeedbackIssueStatus status =
           GitHubFeedbackStatusSource.parseSearchResponse(<String, Object?>{
@@ -142,7 +193,7 @@ void main() {
       expect(client.lastUri!.path, '/search/issues');
       expect(
         client.lastUri!.queryParameters['q'],
-        'WPT-FB-20261213-ABC123 repo:LuSrackhall/wang_pu_tong',
+        '"WPT-FB-20261213-ABC123" repo:LuSrackhall/wang_pu_tong',
       );
       expect(client.lastUri!.queryParameters['per_page'], '5');
     });
@@ -201,6 +252,7 @@ Map<String, Object?> _issue({
   String state = 'open',
   String? stateReason,
   String title = '[反馈] WPT-FB-20261213-ABC123 收银页闪退',
+  String body = '反馈编号：WPT-FB-20261213-ABC123',
   List<String> labels = const <String>[],
   String updatedAt = '2026-12-13T05:00:00Z',
 }) {
@@ -209,7 +261,7 @@ Map<String, Object?> _issue({
     'state': state,
     'state_reason': stateReason,
     'title': title,
-    'body': '反馈编号：WPT-FB-20261213-ABC123',
+    'body': body,
     'html_url': 'https://github.com/LuSrackhall/wang_pu_tong/issues/$number',
     'labels': <Map<String, Object?>>[
       for (final String label in labels) <String, Object?>{'name': label},

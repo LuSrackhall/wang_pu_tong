@@ -50,7 +50,7 @@ class GitHubFeedbackStatusSource implements FeedbackStatusSource {
     final String root = apiRoot.replaceFirst(RegExp(r'/+$'), '');
     final Uri uri = Uri.parse('$root/search/issues').replace(
       queryParameters: <String, String>{
-        'q': '$feedbackId repo:$repository',
+        'q': '"$feedbackId" repo:$repository',
         'per_page': '5',
       },
     );
@@ -106,7 +106,7 @@ class GitHubFeedbackStatusSource implements FeedbackStatusSource {
     if (items.isEmpty) {
       return FeedbackIssueStatus.notFound();
     }
-    Map<String, Object?> selected = items.first;
+    Map<String, Object?>? selected;
     for (final Map<String, Object?> item in items) {
       final String title = _stringOrNull(item['title']) ?? '';
       final String body = _stringOrNull(item['body']) ?? '';
@@ -114,6 +114,9 @@ class GitHubFeedbackStatusSource implements FeedbackStatusSource {
         selected = item;
         break;
       }
+    }
+    if (selected == null) {
+      return FeedbackIssueStatus.notFound();
     }
 
     final List<String> labels = <String>[];
