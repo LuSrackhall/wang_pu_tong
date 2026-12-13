@@ -50,6 +50,12 @@ jobs:
       - name: Install wrangler
         run: npm install --global wrangler@3
 
+      - name: Show Cloudflare account (diagnostic)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: wrangler whoami || true
+
       # 凭据通过 env 注入，GitHub 会自动在日志中对 Secret 值做掩码；
       # deploy_relay.sh 自身也不打印 token。
       - name: Deploy worker and write secrets

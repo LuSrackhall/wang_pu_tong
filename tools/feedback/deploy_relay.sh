@@ -85,21 +85,22 @@ echo "反馈中继部署：service=${SERVICE_DIR} wrangler=${WRANGLER} dry_run=$
 
 cd "$SERVICE_DIR"
 
-if [ "$WRITE_SECRETS" -eq 1 ]; then
-  # 先校验两个 Secret 都存在，避免只写入其中一个后失败留下半配置状态。
-  if [ "$DRY_RUN" -eq 0 ]; then
-    for name in GITHUB_TOKEN APP_TOKEN; do
-      if [ -z "${!name:-}" ]; then
-        echo "缺少环境变量 ${name}，未写入任何 Secret" >&2
-        exit 1
-      fi
-    done
-  fi
-  put_secret GITHUB_TOKEN
-  put_secret APP_TOKEN
+if [ "$WRITE_SECRETS" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
+  # 先校验两个 Secret 都存在，避免部署后才发现缺值。
+  for name in GITHUB_TOKEN APP_TOKEN; do
+    if [ -z "${!name:-}" ]; then
+      echo "缺少环境变量 ${name}，未执行部署" >&2
+      exit 1
+    fi
+  done
 fi
 
 run $WRANGLER deploy --cwd "$SERVICE_DIR"
+
+if [ "$WRITE_SECRETS" -eq 1 ]; then
+  put_secret GITHUB_TOKEN
+  put_secret APP_TOKEN
+fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "[dry-run] 完成：未执行任何实际部署或 Secret 写入。"
