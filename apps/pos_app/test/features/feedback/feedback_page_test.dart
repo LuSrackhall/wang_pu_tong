@@ -536,7 +536,8 @@ void main() {
         find.byKey(const ValueKey<String>('feedback-online-privacy')),
         findsOneWidget,
       );
-      expect(find.textContaining('不含联系方式与图片'), findsOneWidget);
+      expect(find.textContaining('不含联系方式'), findsOneWidget);
+      expect(find.textContaining('图片会上传为公开 GitHub 附件'), findsOneWidget);
     });
 
     testWidgets('在线提交成功后写入 accepted 状态与 Issue 编号', (WidgetTester tester) async {
@@ -595,7 +596,8 @@ void main() {
       expect(historyStore.entries, hasLength(1));
       expect(historyStore.entries.single.status, FeedbackIssueState.unknown);
       expect(find.textContaining('在线提交超时'), findsOneWidget);
-      expect(find.textContaining('手动提交'), findsOneWidget);
+      expect(find.textContaining('手动提交'), findsNothing);
+      expect(find.textContaining('「发送反馈」或「导出反馈包」提交'), findsOneWidget);
       expect(_button(tester, 'feedback-submit-online').onPressed, isNotNull);
       expect(
         find.byKey(const ValueKey<String>('feedback-share')),

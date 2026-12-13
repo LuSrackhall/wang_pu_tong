@@ -229,10 +229,10 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
         _showMessage('已在线提交，Issue #${result.issueNumber}，可在「我的反馈」查看进度');
       } on FeedbackRelayException catch (error) {
         await _recordHistory(package);
-        _showMessage('${error.message}。已保留本地记录，可使用「发送反馈」或「复制」手动提交');
+        _showMessage('${error.message}。已保留本地记录，可使用「发送反馈」或「导出反馈包」提交');
       } on Object catch (error) {
         await _recordHistory(package);
-        _showMessage('在线提交失败：$error。已保留本地记录，可使用「发送反馈」或「复制」手动提交');
+        _showMessage('在线提交失败：$error。已保留本地记录，可使用「发送反馈」或「导出反馈包」提交');
       }
     } finally {
       if (mounted) {
@@ -592,7 +592,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                '在线提交仅发送公开版内容，不含联系方式与图片；需要回访或附图请使用「发送反馈」。',
+                '在线提交仅发送公开版内容，不含联系方式；图片会上传为公开 GitHub 附件，请先脱敏。',
                 key: const ValueKey<String>('feedback-online-privacy'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),

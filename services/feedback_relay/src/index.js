@@ -3,14 +3,21 @@
 // 接收 App 提交的反馈，校验后使用服务端 GitHub PAT 创建 Issue。
 // 隐私约束：不记录请求正文与联系方式；日志只保留无敏感信息的计数与状态。
 
-const MAX_BODY_BYTES = 60 * 1024;
+// 正文上限含 base64 图片（4/3 膨胀），因此远大于纯文本时代。
+const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const MAX_DESCRIPTION_CHARS = 4000;
 const MAX_CONTACT_CHARS = 200;
+const MAX_IMAGES = 3;
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES = 8 * 1024 * 1024;
 const FEEDBACK_ID_RE = /^WPT-FB-\d{8}-[A-Z0-9]{6}$/;
 const DEFAULT_LABELS = ['source:user-feedback', 'needs-triage'];
 const ALLOWED_KINDS = new Set(['issue', 'suggestion', 'consultation', 'other']);
 
 const GITHUB_API = 'https://api.github.com';
+const GITHUB_UPLOADS = 'https://uploads.github.com';
+const FEEDBACK_ASSETS_TAG = 'feedback-assets';
+const USER_AGENT = 'wang_pu_tong-feedback-relay';
 
 export default {
   async fetch(request, env) {
@@ -51,7 +58,16 @@ async function handleFeedback(request, env) {
     return json({ error: parsed.error, field: parsed.field }, 400);
   }
 
-  const created = await createIssue(env, parsed.value);
+  let images = [];
+  if (parsed.value.images.length > 0) {
+    const uploaded = await uploadImages(env, parsed.value);
+    if (uploaded.error) {
+      return json({ error: uploaded.error }, uploaded.status);
+    }
+    images = uploaded.images;
+  }
+
+  const created = await createIssue(env, parsed.value, images);
   if (created.error) {
     return json({ error: created.error }, created.status);
   }
@@ -131,6 +147,11 @@ function validatePayload(payload) {
 
   const diagnostics = normalizeDiagnostics(payload.diagnostics);
 
+  const images = normalizeImages(payload.images);
+  if (images.error) {
+    return { error: images.error, field: 'images' };
+  }
+
   return {
     value: {
       feedbackId,
@@ -138,7 +159,7 @@ function validatePayload(payload) {
       description,
       contact,
       diagnostics,
-      attachments: normalizeAttachments(payload.attachments),
+      images: images.images,
     },
   };
 }
@@ -150,14 +171,147 @@ function normalizeDiagnostics(raw) {
   return null;
 }
 
-function normalizeAttachments(raw) {
-  if (!Array.isArray(raw)) {
-    return [];
+// 校验并解码图片：最多 3 张、单张与总量限额、必须是合法 base64。
+function normalizeImages(raw) {
+  if (raw === undefined || raw === null) {
+    return { images: [] };
   }
-  return raw
-    .filter((item) => item && typeof item === 'object' && typeof item.name === 'string')
-    .slice(0, 3)
-    .map((item) => ({ name: item.name.trim(), mime_type: typeof item.mime_type === 'string' ? item.mime_type : null }));
+  if (!Array.isArray(raw)) {
+    return { error: 'invalid_images' };
+  }
+  if (raw.length > MAX_IMAGES) {
+    return { error: 'too_many_images' };
+  }
+  const images = [];
+  let totalBytes = 0;
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { error: 'invalid_images' };
+    }
+    const name = typeof item.name === 'string' ? item.name.trim() : '';
+    const data = typeof item.data_base64 === 'string' ? item.data_base64.trim() : '';
+    if (!name || !data) {
+      return { error: 'invalid_images' };
+    }
+    const bytes = decodeBase64(data);
+    if (!bytes) {
+      return { error: 'invalid_images' };
+    }
+    if (bytes.length > MAX_IMAGE_BYTES) {
+      return { error: 'image_too_large' };
+    }
+    totalBytes += bytes.length;
+    if (totalBytes > MAX_TOTAL_IMAGE_BYTES) {
+      return { error: 'images_too_large' };
+    }
+    images.push({
+      name: safeAssetName(name),
+      mimeType: typeof item.mime_type === 'string' && item.mime_type.trim()
+        ? item.mime_type.trim()
+        : 'application/octet-stream',
+      bytes,
+    });
+  }
+  return { images };
+}
+
+function decodeBase64(value) {
+  try {
+    const binary = atob(value);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+// 资产名只保留安全字符，避免路径/特殊字符破坏 uploads 端点。
+function safeAssetName(rawName) {
+  const base = rawName.split(/[/\\]/).pop() || 'image';
+  const cleaned = base.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80);
+  return cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : 'image';
+}
+
+async function uploadImages(env, value) {
+  const release = await ensureFeedbackAssetsRelease(env);
+  if (release.error) {
+    return { error: release.error, status: release.status };
+  }
+
+  const uploaded = [];
+  for (const image of value.images) {
+    const assetName = `${value.feedbackId}-${uploaded.length + 1}-${image.name}`;
+    const response = await fetch(
+      `${GITHUB_UPLOADS}/repos/${env.GITHUB_REPO}/releases/${release.id}/assets?name=${encodeURIComponent(assetName)}`,
+      {
+        method: 'POST',
+        headers: githubHeaders(env.GITHUB_TOKEN, {
+          'Content-Type': image.mimeType,
+          'Content-Length': String(image.bytes.length),
+        }),
+        body: image.bytes,
+      },
+    );
+    if (!response.ok) {
+      // 不记录响应正文；返回明确错误让 App 引导用户改用发送/导出。
+      return { error: 'image_upload_failed', status: 502 };
+    }
+    const data = await response.json();
+    if (!data || typeof data.browser_download_url !== 'string') {
+      return { error: 'image_upload_failed', status: 502 };
+    }
+    uploaded.push({ name: image.name, url: data.browser_download_url });
+  }
+  return { images: uploaded };
+}
+
+// 创建或复用 feedback-assets Release（公开资产存储）。
+async function ensureFeedbackAssetsRelease(env) {
+  const existing = await fetch(
+    `${GITHUB_API}/repos/${env.GITHUB_REPO}/releases/tags/${FEEDBACK_ASSETS_TAG}`,
+    { headers: githubHeaders(env.GITHUB_TOKEN) },
+  );
+  if (existing.ok) {
+    const data = await existing.json();
+    if (data && Number.isInteger(data.id)) {
+      return { id: data.id };
+    }
+    return { error: 'image_upload_failed', status: 502 };
+  }
+  if (existing.status !== 404) {
+    return { error: 'image_upload_failed', status: 502 };
+  }
+
+  const created = await fetch(`${GITHUB_API}/repos/${env.GITHUB_REPO}/releases`, {
+    method: 'POST',
+    headers: githubHeaders(env.GITHUB_TOKEN, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({
+      tag_name: FEEDBACK_ASSETS_TAG,
+      name: '反馈图片附件',
+      body: '旺铺通用户反馈图片的公开存储区，由反馈中继自动维护。',
+      prerelease: true,
+    }),
+  });
+  if (!created.ok) {
+    return { error: 'image_upload_failed', status: 502 };
+  }
+  const data = await created.json();
+  if (!data || !Number.isInteger(data.id)) {
+    return { error: 'image_upload_failed', status: 502 };
+  }
+  return { id: data.id };
+}
+
+function githubHeaders(token, extra = {}) {
+  return {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/vnd.github+json',
+    'User-Agent': USER_AGENT,
+    ...extra,
+  };
 }
 
 function summarize(description) {
@@ -169,7 +323,7 @@ export function buildIssueTitle(value) {
   return `[反馈] ${value.feedbackId} ${summarize(value.description)}`.trim();
 }
 
-export function buildIssueBody(value) {
+export function buildIssueBody(value, images = []) {
   // 公开版 Markdown：不含联系方式；诊断信息只写白名单字段。
   const lines = [
     '## 反馈内容',
@@ -183,10 +337,15 @@ export function buildIssueBody(value) {
     '',
   ];
 
-  if (value.attachments.length > 0) {
+  if (images.length > 0) {
     lines.push('## 图片附件', '');
-    value.attachments.forEach((attachment, index) => {
-      lines.push(`- 图片 ${index + 1}：${escapeCell(attachment.name)}`);
+    images.forEach((image, index) => {
+      lines.push(`![图片${index + 1}](${image.url})`);
+    });
+    lines.push('');
+    lines.push('### 附件清单', '');
+    images.forEach((image, index) => {
+      lines.push(`- 图片 ${index + 1}：${escapeCell(image.name)}`);
     });
     lines.push('');
   }
@@ -252,7 +411,7 @@ function escapeCell(value) {
   return String(value).replaceAll('|', '\\|').replaceAll('\n', ' ');
 }
 
-async function createIssue(env, value) {
+async function createIssue(env, value, images = []) {
   const token = env && env.GITHUB_TOKEN;
   const repo = env && env.GITHUB_REPO;
   if (!token || !repo) {
@@ -261,15 +420,10 @@ async function createIssue(env, value) {
 
   const response = await fetch(`${GITHUB_API}/repos/${repo}/issues`, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/vnd.github+json',
-      'Content-Type': 'application/json',
-      'User-Agent': 'wang_pu_tong-feedback-relay',
-    },
+    headers: githubHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       title: buildIssueTitle(value),
-      body: buildIssueBody(value),
+      body: buildIssueBody(value, images),
       labels: DEFAULT_LABELS,
     }),
   });

@@ -48,13 +48,14 @@ abstract class FeedbackRelayClient {
 
 /// 通过反馈中继 Worker 在线提交，由其使用服务端 GitHub 凭据创建 Issue。
 ///
-/// 载荷只包含公开字段：反馈编号、类型、描述与脱敏诊断信息；
-/// 联系方式与图片附件不会发送，需回访或附图请使用手动分享渠道。
+/// 载荷只包含公开字段：反馈编号、类型、描述、脱敏诊断信息与图片附件；
+/// 联系方式不会发送。图片由中继上传为公开 GitHub Release 附件并嵌入 Issue，
+/// 需要回访的用户继续使用手动分享渠道。
 class HttpFeedbackRelayClient implements FeedbackRelayClient {
   HttpFeedbackRelayClient({
     required String endpoint,
     this.token = '',
-    this.requestTimeout = const Duration(seconds: 10),
+    this.requestTimeout = const Duration(seconds: 30),
     HttpClient? httpClient,
   }) : endpoint = endpoint.trim(),
        _httpClient = httpClient ?? HttpClient();
@@ -90,6 +91,7 @@ class HttpFeedbackRelayClient implements FeedbackRelayClient {
   }
 
   Future<FeedbackRelayResult> _submit(FeedbackPackage package) async {
+    final Map<String, Object?> payload = await buildPayload(package);
     final HttpClientRequest request;
     final HttpClientResponse response;
     try {
@@ -99,7 +101,7 @@ class HttpFeedbackRelayClient implements FeedbackRelayClient {
       if (token.isNotEmpty) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
-      request.write(jsonEncode(buildPayload(package)));
+      request.write(jsonEncode(payload));
       response = await request.close();
     } on IOException catch (error) {
       throw FeedbackRelayException('无法连接反馈中继：$error', code: 'network_error');
@@ -117,8 +119,14 @@ class HttpFeedbackRelayClient implements FeedbackRelayClient {
     return Uri.parse('$root/v1/feedback');
   }
 
-  /// 在线提交载荷：公开字段，不含联系方式与图片附件。
-  static Map<String, Object?> buildPayload(FeedbackPackage package) {
+  /// 在线提交载荷：公开字段与图片附件，不含联系方式。
+  ///
+  /// 图片以 base64 交给中继，由其上传为公开 GitHub Release 附件。
+  /// 读取失败或超出限额时抛出 [FeedbackRelayException]，由调用方引导用户
+  /// 改用「发送反馈」或「导出反馈包」。
+  static Future<Map<String, Object?>> buildPayload(
+    FeedbackPackage package,
+  ) async {
     final FeedbackDiagnostics? diagnostics = package.diagnostics;
     return <String, Object?>{
       'feedback_id': package.feedbackId,
@@ -130,7 +138,100 @@ class HttpFeedbackRelayClient implements FeedbackRelayClient {
       'diagnostics': diagnostics == null
           ? null
           : _budgetedDiagnosticsJson(diagnostics),
+      'images': await _encodeImages(package.draft.attachments),
     };
+  }
+
+  /// 单次在线提交最多图片数，与反馈草稿上限一致。
+  static const int maxImages = 3;
+
+  /// 单张图片字节上限；与中继一致，超出则明确报错。
+  static const int maxImageBytes = 4 * 1024 * 1024;
+
+  /// 图片总字节上限；与中继一致，超出则明确报错。
+  static const int maxTotalImageBytes = 8 * 1024 * 1024;
+
+  static Future<List<Map<String, Object?>>> _encodeImages(
+    List<FeedbackAttachment> attachments,
+  ) async {
+    if (attachments.isEmpty) {
+      return const <Map<String, Object?>>[];
+    }
+    if (attachments.length > maxImages) {
+      throw const FeedbackRelayException(
+        '在线提交最多携带 $maxImages 张图片，请减少图片后重试',
+        code: 'too_many_images',
+      );
+    }
+    final List<Map<String, Object?>> images = <Map<String, Object?>>[];
+    int totalBytes = 0;
+    for (final FeedbackAttachment attachment in attachments) {
+      final File file = File(attachment.path);
+      final int length;
+      try {
+        length = await file.length();
+      } on FileSystemException catch (error) {
+        throw FeedbackRelayException(
+          '无法读取图片「${attachment.name}」：$error',
+          code: 'image_read_failed',
+        );
+      }
+      if (length > maxImageBytes) {
+        throw FeedbackRelayException(
+          '图片「${attachment.name}」超过 ${maxImageBytes ~/ (1024 * 1024)} MB，无法在线提交',
+          code: 'image_too_large',
+        );
+      }
+      totalBytes += length;
+      if (totalBytes > maxTotalImageBytes) {
+        throw const FeedbackRelayException(
+          '图片总大小超过 ${maxTotalImageBytes ~/ (1024 * 1024)} MB，无法在线提交',
+          code: 'images_too_large',
+        );
+      }
+      final List<int> bytes;
+      try {
+        bytes = await file.readAsBytes();
+      } on FileSystemException catch (error) {
+        throw FeedbackRelayException(
+          '无法读取图片「${attachment.name}」：$error',
+          code: 'image_read_failed',
+        );
+      }
+      images.add(<String, Object?>{
+        'name': attachment.name,
+        'mime_type': _imageMimeType(attachment),
+        'data_base64': base64Encode(bytes),
+      });
+    }
+    return images;
+  }
+
+  static String _imageMimeType(FeedbackAttachment attachment) {
+    final String? declared = attachment.mimeType?.trim();
+    if (declared != null && declared.isNotEmpty) {
+      return declared;
+    }
+    final String name = attachment.name.toLowerCase();
+    if (name.endsWith('.png')) {
+      return 'image/png';
+    }
+    if (name.endsWith('.jpg') || name.endsWith('.jpeg')) {
+      return 'image/jpeg';
+    }
+    if (name.endsWith('.gif')) {
+      return 'image/gif';
+    }
+    if (name.endsWith('.webp')) {
+      return 'image/webp';
+    }
+    if (name.endsWith('.bmp')) {
+      return 'image/bmp';
+    }
+    if (name.endsWith('.heic')) {
+      return 'image/heic';
+    }
+    return 'application/octet-stream';
   }
 
   /// 诊断日志字符预算；从最新一条向前累加，超出预算的旧日志丢弃。
@@ -186,6 +287,11 @@ class HttpFeedbackRelayClient implements FeedbackRelayClient {
       'invalid_json' || 'invalid_body' => '反馈内容格式不正确',
       'relay_not_configured' => '反馈中继服务尚未配置',
       'github_create_failed' => '反馈中继创建 Issue 失败',
+      'image_upload_failed' => '图片上传失败，请改用「发送反馈」或「导出反馈包」提交',
+      'too_many_images' => '图片数量超过上限，无法在线提交',
+      'invalid_images' => '图片数据无效，无法在线提交',
+      'image_too_large' => '单张图片过大，无法在线提交',
+      'images_too_large' => '图片总大小过大，无法在线提交',
       _ => '在线提交失败：HTTP $statusCode',
     };
     return FeedbackRelayException(message, code: code);
