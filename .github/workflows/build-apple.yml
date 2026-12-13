@@ -81,7 +81,9 @@ jobs:
           flutter build ios --release --no-codesign \
             --dart-define=GC_APP_VERSION=${{ steps.detect.outputs.app_version }} \
             --dart-define=GC_BUILD_COMMIT=${HEAD_SHA} \
-            --dart-define=GC_BUILD_TIMESTAMP=${{ steps.detect.outputs.build_timestamp }}
+            --dart-define=GC_BUILD_TIMESTAMP=${{ steps.detect.outputs.build_timestamp }} \
+            --dart-define=GC_FEEDBACK_RELAY_URL=${{ vars.GC_FEEDBACK_RELAY_URL }} \
+            --dart-define=GC_FEEDBACK_RELAY_TOKEN=${{ secrets.GC_FEEDBACK_RELAY_TOKEN }}
 
       - name: Build macOS
         if: steps.detect.outputs.workspace == 'true'
@@ -90,7 +92,9 @@ jobs:
           flutter build macos --release \
             --dart-define=GC_APP_VERSION=${{ steps.detect.outputs.app_version }} \
             --dart-define=GC_BUILD_COMMIT=${HEAD_SHA} \
-            --dart-define=GC_BUILD_TIMESTAMP=${{ steps.detect.outputs.build_timestamp }}
+            --dart-define=GC_BUILD_TIMESTAMP=${{ steps.detect.outputs.build_timestamp }} \
+            --dart-define=GC_FEEDBACK_RELAY_URL=${{ vars.GC_FEEDBACK_RELAY_URL }} \
+            --dart-define=GC_FEEDBACK_RELAY_TOKEN=${{ secrets.GC_FEEDBACK_RELAY_TOKEN }}
 
       - name: Upload Apple builds
         if: steps.detect.outputs.workspace == 'true'
