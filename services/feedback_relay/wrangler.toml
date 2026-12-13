@@ -1,0 +1,9 @@
+name = "wang_pu_tong-feedback-relay"
+main = "src/index.js"
+compatibility_date = "2026-12-13"
+workers_dev = true
+
+# GITHUB_REPO 为非敏感配置（owner/repo），可直接写在 vars；
+# GITHUB_TOKEN 为服务端 GitHub PAT，必须用 `wrangler secret put GITHUB_TOKEN` 注入。
+[vars]
+GITHUB_REPO = "LuSrackhall/wang_pu_tong"

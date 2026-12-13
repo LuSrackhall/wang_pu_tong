@@ -73,6 +73,24 @@ jobs:
       - name: Check feedback issue template and triage rubric
         run: bash tools/ci/check-feedback-template.sh
 
+      - name: Check feedback relay workflow, worker config and docs
+        run: bash tools/ci/check-feedback-relay.sh
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Test feedback relay worker
+        run: |
+          if [ -f services/feedback_relay/package.json ]; then
+            cd services/feedback_relay
+            npm install --no-audit --no-fund
+            npm test
+          else
+            echo "services/feedback_relay not present yet; skipped"
+          fi
+
       - name: Test feedback issue filing script
         run: bash tools/feedback/test_file_issue.sh
 

@@ -7,10 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'application/feedback_history_controller.dart';
+import 'application/feedback_relay_providers.dart';
 import 'data/feedback_diagnostics_collector.dart';
 import 'data/feedback_export_service.dart';
 import 'data/feedback_history_store.dart';
+import 'data/feedback_relay_client.dart';
 import 'domain/feedback_models.dart';
+import 'domain/feedback_status.dart';
 
 /// 意见反馈页：类型选择、描述与联系方式、图片附件、诊断信息与完整反馈包预览。
 class FeedbackPage extends ConsumerStatefulWidget {
@@ -31,6 +34,9 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
   FeedbackKind _kind = FeedbackKind.issue;
   bool _includeDiagnostics = true;
   bool _busy = false;
+
+  /// 在线提交成功后禁用再次提交，避免同一编号重复创建 Issue。
+  bool _submittedOnline = false;
 
   @override
   void initState() {
@@ -183,11 +189,84 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     }
   }
 
-  Future<void> _recordHistory(FeedbackPackage package) async {
+  Future<void> _submitOnline() async {
+    if (!_canSubmit || _submittedOnline) {
+      return;
+    }
+    final FeedbackRelayClient client = ref.read(feedbackRelayClientProvider);
+    if (!client.isAvailable) {
+      _showMessage('反馈中继未配置，请使用「发送反馈」或「复制」提交');
+      return;
+    }
+    setState(() => _busy = true);
     try {
+      FeedbackDiagnostics? diagnostics;
+      if (_includeDiagnostics) {
+        try {
+          diagnostics = await ref.read(feedbackDiagnosticsProvider.future);
+        } on Object {
+          _showMessage('诊断信息采集失败，未在线提交。如仍需反馈，请关闭「附带诊断信息」后重试。');
+          return;
+        }
+      }
+      final FeedbackPackage package = _buildPackage(diagnostics);
+      try {
+        final FeedbackRelayResult result = await client.submit(package);
+        await _recordOnlineSuccess(package, result);
+        if (!mounted) {
+          return;
+        }
+        setState(() => _submittedOnline = true);
+        _showMessage('已在线提交，Issue #${result.issueNumber}，可在「我的反馈」查看进度');
+      } on FeedbackRelayException catch (error) {
+        await _recordHistory(package);
+        _showMessage('${error.message}。已保留本地记录，可使用「发送反馈」或「复制」手动提交');
+      } on Object catch (error) {
+        await _recordHistory(package);
+        _showMessage('在线提交失败：$error。已保留本地记录，可使用「发送反馈」或「复制」手动提交');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _recordOnlineSuccess(
+    FeedbackPackage package,
+    FeedbackRelayResult result,
+  ) async {
+    try {
+      final DateTime checkedAt = DateTime.now().toUtc();
       await ref
           .read(feedbackHistoryStoreProvider)
-          .upsert(FeedbackHistoryEntry.fromPackage(package));
+          .upsert(
+            FeedbackHistoryEntry.fromPackage(package).copyWith(
+              issueNumber: result.issueNumber,
+              issueUrl: result.issueUrl,
+              status: FeedbackIssueState.accepted,
+              lastCheckedAt: checkedAt,
+            ),
+          );
+    } on Object catch (error) {
+      _showMessage('已在线提交，但写入本地历史失败：$error');
+    }
+  }
+
+  Future<void> _recordHistory(FeedbackPackage package) async {
+    try {
+      final FeedbackHistoryStore store = ref.read(feedbackHistoryStoreProvider);
+      final FeedbackHistoryEntry fresh = FeedbackHistoryEntry.fromPackage(
+        package,
+      );
+      // 已在线提交过的记录保留 Issue 与状态，避免手动路径覆盖为未知状态。
+      for (final FeedbackHistoryEntry entry in await store.load()) {
+        if (entry.feedbackId == package.feedbackId &&
+            entry.issueNumber != null) {
+          return;
+        }
+      }
+      await store.upsert(fresh);
     } on Object catch (error) {
       _showMessage('反馈已生成，但写入本地历史失败：$error');
     }
@@ -439,6 +518,15 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
             spacing: 12,
             runSpacing: 8,
             children: <Widget>[
+              if (ref.watch(feedbackRelayAvailableProvider))
+                FilledButton.icon(
+                  key: const ValueKey<String>('feedback-submit-online'),
+                  onPressed: _canSubmit && !_submittedOnline
+                      ? _submitOnline
+                      : null,
+                  icon: const Icon(Icons.cloud_upload_outlined),
+                  label: const Text('在线提交'),
+                ),
               FilledButton.icon(
                 key: const ValueKey<String>('feedback-share'),
                 onPressed: _canSubmit ? _share : null,
@@ -470,6 +558,15 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
               ),
             ),
           const SizedBox(height: 8),
+          if (ref.watch(feedbackRelayAvailableProvider))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                '在线提交仅发送公开版内容，不含联系方式与图片；需要回访或附图请使用「发送反馈」。',
+                key: const ValueKey<String>('feedback-online-privacy'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           Text(
             '发送、复制或导出成功后，可到「我的反馈」查看处理进度。',
             key: const ValueKey<String>('feedback-history-hint'),

@@ -1,10 +1,10 @@
 # 用户反馈渠道
 
-本文档描述旺铺通的用户反馈渠道：应用内反馈入口、本地诊断包、导出方式，以及外部反馈整理进 GitHub Issues 的流程与隐私边界。设计决策见 [ADR-0006](./decisions/ADR-0006-feedback-channel.md) 与 [ADR-0007](./decisions/ADR-0007-feedback-loop.md)，工程侧分诊规则见 [triage-rubric.md](./feedback/triage-rubric.md)。
+本文档描述旺铺通的用户反馈渠道：应用内反馈入口、本地诊断包、导出方式，以及外部反馈整理进 GitHub Issues 的流程与隐私边界。设计决策见 [ADR-0006](./decisions/ADR-0006-feedback-channel.md)、[ADR-0007](./decisions/ADR-0007-feedback-loop.md) 与 [ADR-0008](./decisions/ADR-0008-feedback-relay.md)，工程侧分诊规则见 [triage-rubric.md](./feedback/triage-rubric.md)。可选的在线提交中继见 [feedback-relay.md](./feedback-relay.md)。
 
 ## 渠道概览
 
-旺铺通不建设反馈服务端，所有反馈内容在设备本地生成，由用户主动复制、分享或保存后交给内部人员；内部人员整理后按统一模板创建 GitHub Issue。GitHub Issues 是工程侧唯一可执行队列。
+旺铺通默认不依赖反馈服务端，所有反馈内容在设备本地生成，由用户主动复制、分享或保存后交给内部人员；内部人员整理后按统一模板创建 GitHub Issue。GitHub Issues 是工程侧唯一可执行队列。若部署了可选的[反馈中继](./feedback-relay.md)，应用会额外提供「在线提交」，让老板无需 GitHub 账号即可一键提交反馈；未配置中继时保持纯本地手动渠道。
 
 | 阶段 | 发生位置 | 负责角色 | 产物 |
 | --- | --- | --- | --- |
@@ -101,11 +101,14 @@
 - 日志按敏感字段清单脱敏后再进入诊断包；如发现未脱敏内容，按缺陷处理。
 - 用户可在提交前预览并关闭诊断信息；关闭后仍可提交，但定位效率可能降低。
 - Issue 中只保留定位所需的最小信息；联系方式只保留在本地反馈包中，不得写入公开 Issue，如需回访请通过原反馈渠道联系用户。
+- **在线提交（可选中继）**：若部署了[反馈中继](./feedback-relay.md)，「在线提交」不携带联系方式与图片附件；GitHub PAT 只存中继服务端 Secret，App 内不含任何 GitHub 凭据。需要回访或图片的用户继续使用「发送反馈」手动渠道。
 
 ## 相关文档
 
 - [ADR-0006：用户反馈渠道](./decisions/ADR-0006-feedback-channel.md)
 - [ADR-0007：反馈闭环](./decisions/ADR-0007-feedback-loop.md)
+- [ADR-0008：反馈中继](./decisions/ADR-0008-feedback-relay.md)
+- [反馈中继部署与运维](./feedback-relay.md)
 - [分诊规则（triage-rubric）](./feedback/triage-rubric.md)
 - [Issue 表单模板](../.github/ISSUE_TEMPLATE/user_feedback.yml)
 - [Issue 建档脚本](../tools/feedback/file_issue.sh)
