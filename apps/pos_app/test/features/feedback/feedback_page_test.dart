@@ -14,9 +14,11 @@ import 'package:pos_app/features/checkout/data/checkout_repository.dart';
 import 'package:pos_app/features/checkout/data/checkout_repository_provider.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/feedback/application/feedback_history_controller.dart';
+import 'package:pos_app/features/feedback/application/feedback_relay_providers.dart';
 import 'package:pos_app/features/feedback/data/feedback_diagnostics_collector.dart';
 import 'package:pos_app/features/feedback/data/feedback_export_service.dart';
 import 'package:pos_app/features/feedback/data/feedback_history_store.dart';
+import 'package:pos_app/features/feedback/data/feedback_relay_client.dart';
 import 'package:pos_app/features/feedback/domain/feedback_models.dart';
 import 'package:pos_app/features/feedback/domain/feedback_status.dart';
 import 'package:pos_app/features/feedback/feedback_page.dart';
@@ -468,8 +470,7 @@ void main() {
       expect(historyStore.entries.single.description, '分享反馈');
     });
 
-    testWidgets('取消导出时不写入本地历史', (WidgetTester tester) async {
-      final _FakeFeedbackHistoryStore historyStore =
+    testWidgets('取消导出时不写入本地历史', (WidgetTester tester) async {      final _FakeFeedbackHistoryStore historyStore =
           _FakeFeedbackHistoryStore();
       await _pumpPage(tester, historyStore: historyStore, cancelSave: true);
       await tester.enterText(
@@ -481,6 +482,102 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(historyStore.entries, isEmpty);
+    });
+
+    testWidgets('未配置中继时隐藏在线提交按钮', (WidgetTester tester) async {
+      await _pumpPage(tester);
+
+      expect(
+        find.byKey(const ValueKey<String>('feedback-submit-online')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('feedback-online-privacy')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('feedback-share')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey<String>('feedback-copy')), findsOneWidget);
+    });
+
+    testWidgets('中继可用时展示在线提交与隐私说明', (WidgetTester tester) async {
+      await _pumpPage(tester, relayClient: _FakeFeedbackRelayClient());
+
+      expect(
+        find.byKey(const ValueKey<String>('feedback-submit-online')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('feedback-online-privacy')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('不含联系方式与图片'), findsOneWidget);
+    });
+
+    testWidgets('在线提交成功后写入 accepted 状态与 Issue 编号', (WidgetTester tester) async {
+      final _FakeFeedbackHistoryStore historyStore =
+          _FakeFeedbackHistoryStore();
+      final _FakeFeedbackRelayClient relay = _FakeFeedbackRelayClient();
+      await _pumpPage(tester, relayClient: relay, historyStore: historyStore);
+      final SelectableText feedbackId = tester.widget<SelectableText>(
+        find.byKey(const ValueKey<String>('feedback-id')),
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '在线提交反馈',
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-submit-online')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(relay.submitted, hasLength(1));
+      expect(relay.submitted.single.feedbackId, feedbackId.data);
+      expect(historyStore.entries, hasLength(1));
+      final FeedbackHistoryEntry entry = historyStore.entries.single;
+      expect(entry.status, FeedbackIssueState.accepted);
+      expect(entry.issueNumber, 42);
+      expect(
+        entry.issueUrl,
+        'https://github.com/LuSrackhall/wang_pu_tong/issues/42',
+      );
+      expect(find.textContaining('Issue #42'), findsOneWidget);
+      expect(_button(tester, 'feedback-submit-online').onPressed, isNull);
+    });
+
+    testWidgets('在线提交失败保留本地记录并提示手动分享', (WidgetTester tester) async {
+      final _FakeFeedbackHistoryStore historyStore =
+          _FakeFeedbackHistoryStore();
+      final _FakeFeedbackRelayClient relay = _FakeFeedbackRelayClient()
+        ..error = const FeedbackRelayException(
+          '在线提交超时，请检查网络后重试',
+          code: 'timeout',
+        );
+      await _pumpPage(tester, relayClient: relay, historyStore: historyStore);
+
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '超时反馈',
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-submit-online')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(historyStore.entries, hasLength(1));
+      expect(historyStore.entries.single.status, FeedbackIssueState.unknown);
+      expect(find.textContaining('在线提交超时'), findsOneWidget);
+      expect(find.textContaining('手动提交'), findsOneWidget);
+      expect(_button(tester, 'feedback-submit-online').onPressed, isNotNull);
+      expect(
+        find.byKey(const ValueKey<String>('feedback-share')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('设置页意见反馈入口可进入反馈页', (WidgetTester tester) async {
@@ -571,6 +668,7 @@ Future<_FakeFeedbackExportService> _pumpPage(
   bool canSavePackage = true,
   bool cancelSave = false,
   _FakeFeedbackHistoryStore? historyStore,
+  FeedbackRelayClient? relayClient,
 }) async {
   tester.view.physicalSize = const Size(800, 2400);
   tester.view.devicePixelRatio = 1.0;
@@ -592,6 +690,9 @@ Future<_FakeFeedbackExportService> _pumpPage(
         ),
         feedbackExportServiceProvider.overrideWithValue(service),
         feedbackHistoryStoreProvider.overrideWithValue(history),
+        feedbackRelayClientProvider.overrideWithValue(
+          relayClient ?? const _UnavailableFeedbackRelayClient(),
+        ),
       ],
       child: const MaterialApp(home: FeedbackPage()),
     ),
@@ -693,6 +794,40 @@ class _FakeFeedbackExportService implements FeedbackExportService {
       throw error;
     }
     return imagesToPick.take(maxCount).toList(growable: false);
+  }
+}
+
+class _UnavailableFeedbackRelayClient implements FeedbackRelayClient {
+  const _UnavailableFeedbackRelayClient();
+
+  @override
+  bool get isAvailable => false;
+
+  @override
+  Future<FeedbackRelayResult> submit(FeedbackPackage package) async {
+    throw const FeedbackRelayException('未配置反馈中继地址');
+  }
+}
+
+class _FakeFeedbackRelayClient implements FeedbackRelayClient {
+  final List<FeedbackPackage> submitted = <FeedbackPackage>[];
+  FeedbackRelayException? error;
+  FeedbackRelayResult result = const FeedbackRelayResult(
+    issueNumber: 42,
+    issueUrl: 'https://github.com/LuSrackhall/wang_pu_tong/issues/42',
+  );
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Future<FeedbackRelayResult> submit(FeedbackPackage package) async {
+    submitted.add(package);
+    final FeedbackRelayException? failure = error;
+    if (failure != null) {
+      throw failure;
+    }
+    return result;
   }
 }
 
