@@ -1,0 +1,75 @@
+name: 用户反馈
+description: 提交使用旺铺通过程中遇到的问题或改进建议
+title: "[反馈] "
+labels:
+  - feedback
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量用大白话描述遇到的问题或想要的功能。
+
+        如果方便，请从应用「设置 → 意见反馈」复制诊断信息并粘贴到下方；诊断包已在本地脱敏，不含账目明细与顾客信息。
+
+        请勿在 Issue 中填写顾客信息、金额、商品名称、密钥或完整店铺 ID。
+
+  - type: dropdown
+    id: feedback-type
+    attributes:
+      label: 反馈类型
+      description: 请选择最符合的一项
+      options:
+        - 问题（功能异常）
+        - 建议（功能改进）
+        - 使用咨询
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 描述
+      description: 请描述你遇到的情况或希望改进的地方
+      placeholder: 例如：结账时点击「打印」没有任何反应……
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce-steps
+    attributes:
+      label: 复现步骤
+      description: 如果是问题，请说明如何重现；建议类反馈可留空
+      placeholder: |
+        1. 打开……
+        2. 点击……
+        3. 看到……
+    validations:
+      required: false
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断信息
+      description: 从应用「设置 → 意见反馈」复制诊断包后粘贴到这里（已脱敏，可预览）
+      render: markdown
+    validations:
+      required: false
+
+  - type: input
+    id: contact
+    attributes:
+      label: 联系方式
+      description: 可选，便于我们回访确认（微信 / 邮箱 / 电话）
+      placeholder: 例如：微信号或邮箱
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy-confirm
+    attributes:
+      label: 隐私确认
+      description: 提交前请确认反馈内容符合隐私边界
+      options:
+        - label: 我确认反馈内容不包含顾客信息、账目明细、商品名称、密钥或完整店铺 ID
+          required: true
