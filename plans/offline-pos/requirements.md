@@ -6,7 +6,7 @@ rig_root: /Volumes/SSD980/dsh-safe/wang_pu_tong
 artifact_root: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans
 status: approved
 created_at: 2026-12-12T06:00:00Z
-updated_at: 2026-12-13T09:20:00Z
+updated_at: 2026-12-13T13:55:00Z
 ---
 
 # Requirements: 旺铺通（离线优先收银系统）第一版
@@ -105,6 +105,15 @@ updated_at: 2026-12-13T09:20:00Z
 - 内部建档提供单命令工具 `tools/feedback/file_issue.sh`：读取导出的反馈包生成 GitHub Issue，标题与正文均包含反馈编号，正文自动去除联系方式，标签 `source:user-feedback`、`needs-triage`。
 - Issue 表单必须包含反馈编号字段；公开 Issue 中不得出现用户联系方式，联系方式仅保留在本地反馈包与内部记录中。
 - 分诊与修复流程必须回写状态：受理、处理中、修复版本与关闭结论在 Issue 上可追溯；修复类反馈关闭时注明修复版本，供应用状态查询与用户升级验证。
+
+### 12. 反馈中继与在线提交（Phase 8）
+
+- 新增可选反馈中继服务（Cloudflare Worker 免费计划优先）：App 配置中继地址后提供「在线提交」，老板无需注册、登录或拥有 GitHub 账号。
+- 中继服务接收反馈包（反馈编号、类型、描述、脱敏诊断 Markdown、应用版本、平台），校验后使用服务端保存的 GitHub 凭据在公开仓库创建 Issue，标签 `source:user-feedback`、`needs-triage`，返回 Issue 编号与链接。
+- 凭据边界：GitHub PAT 只存 Worker Secret；App 不包含 GitHub 凭据；App 仅携带低权限调用令牌。服务端不记录反馈正文与联系方式。
+- 隐私边界：在线提交不携带联系方式与图片附件；需要回访或图片的用户继续使用「发送反馈」手动渠道；公开 Issue 中不出现联系方式。
+- 离线与失败降级：中继未配置、不可达或返回错误时，保留本地反馈与编号，提示用户使用复制/发送反馈，不阻塞反馈记录。
+- 部署与运维：Worker 提供本地单元测试与 GitHub Actions 部署（Cloudflare API Token、Account ID、GitHub PAT、App 令牌均存 GitHub Secrets）；提供部署文档与回滚说明。
 
 ## Out Of Scope
 

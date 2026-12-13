@@ -3,6 +3,10 @@ main = "src/index.js"
 compatibility_date = "2026-12-13"
 workers_dev = true
 
+routes = [
+  { pattern = "feedback.xuanhall.com", custom_domain = true }
+]
+
 # GITHUB_REPO 为非敏感配置（owner/repo），可直接写在 vars；
 # GITHUB_TOKEN 为服务端 GitHub PAT，必须用 `wrangler secret put GITHUB_TOKEN` 注入。
 [vars]

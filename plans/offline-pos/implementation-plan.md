@@ -7,7 +7,7 @@ artifact_root: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans
 requirements_file: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans/offline-pos/requirements.md
 status: approved
 created_at: 2026-12-12T07:05:00Z
-updated_at: 2026-12-13T09:20:00Z
+updated_at: 2026-12-13T13:55:00Z
 ---
 
 # Implementation Plan: 旺铺通（离线优先收银系统）第一版
@@ -269,6 +269,24 @@ abstract interface class SyncTransport {
 - CI：`tools/ci/check-feedback-template.sh` 增加 feedback-id 字段存在与 contact 字段禁入断言；CI Ubuntu job 增加 `bash tools/feedback/test_file_issue.sh`。
 - 测试：反馈编号格式/唯一性、Markdown frontmatter 与公开版脱敏、历史存储 roundtrip/损坏回退/上限、GitHub 状态解析（not found/open/closed/labels）、页面记录与状态刷新、脚本 dry-run。
 
+### 11. 反馈中继与在线提交（Phase 8）
+
+- `services/feedback_relay/`：
+  - `wrangler.toml`：Worker 名称 `wangputong-feedback-relay`、`main = "src/index.js"`、`compatibility_date = "2026-12-13"`、`GITHUB_REPO = "LuSrackhall/wang_pu_tong"`；仅使用 Workers 免费计划（无 R2/D1/Queues/Durable Objects）。
+  - `src/index.js`：`POST /v1/feedback` 接收 JSON（`feedback_id`/`kind`/`created_at`/`description`/`body`/`app_version`/`platform`）；校验反馈编号 `WPT-FB-YYYYMMDD-XXXXXX`、类型白名单、描述非空、正文 ≤ 60KB；校验通过后调用 GitHub `POST /repos/<repo>/issues`（服务端 Secret `GITHUB_TOKEN`），标题 `[反馈] <编号> <摘要>`、标签 `source:user-feedback`/`needs-triage`，正文使用 App 生成的公开版 Markdown；返回 `{ok, issue_number, issue_url}`。`GET /health` 返回 `{ok:true}`。不记录请求正文与联系方式；无 CORS 需求（原生 App）。
+  - `test/worker.test.js`：Node `node:test` 覆盖请求校验、标题摘要、GitHub 请求体、错误映射与健康检查（注入 mock fetch）。
+  - `package.json`：仅 devDependency `wrangler`；`npm test` 运行 node --test。
+- `tools/feedback/deploy_relay.sh`：校验 `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID`/`GITHUB_TOKEN`/`FEEDBACK_APP_TOKEN`，在 `services/feedback_relay` 执行 `npx wrangler deploy`，再用 `wrangler secret put` 写入 `GITHUB_TOKEN` 与 `APP_TOKEN`；支持 `--dry-run` 检查。
+- `.github/workflows/deploy-feedback-relay.yml`：`workflow_dispatch` + `push`（仅 `services/feedback_relay/**`/部署脚本变更）触发；从 GitHub Secrets 读取 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`FEEDBACK_GITHUB_TOKEN`、`FEEDBACK_APP_TOKEN`，执行 wrangler deploy 与 secrets 写入；不打印 token。
+- App 端：
+  - `features/feedback/data/feedback_relay_client.dart`：`FeedbackRelayClient` 接口 + `HttpFeedbackRelayClient`；端点/调用令牌来自 `String.fromEnvironment('GC_FEEDBACK_RELAY_URL')` 与 `GC_FEEDBACK_RELAY_TOKEN`；`submit(FeedbackPackage)` 发送公开版 Markdown 与元数据，超时 10 秒，解析 `issue_number`/`issue_url`；未配置视为不可用。
+  - `features/feedback/application/feedback_relay_providers.dart`：`feedbackRelayClientProvider`、`feedbackRelayAvailableProvider`；测试可注入 fake。
+  - `feedback_page.dart`：中继可用时显示主操作「在线提交」，提交成功后把 Issue 编号/URL 与状态 `accepted` 写入本地历史并提示；失败/未配置时保留「发送反馈」「复制」「导出反馈包」手动路径并提示原因；页面说明在线提交不含联系方式和图片。
+  - `feedback_history_page.dart`：对已有 Issue 的记录展示 Issue 编号与最后状态；无需额外网络依赖。
+- 构建注入：`edge.yml` Android、`build-windows.yml`、`build-apple.yml`、`build-harmony.yml` 增加可选 `GC_FEEDBACK_RELAY_URL`（GitHub 仓库 variable）与 `GC_FEEDBACK_RELAY_TOKEN`（GitHub 仓库 secret），未配置时为空，App 自动隐藏在线提交。
+- 文档：`docs/feedback-relay.md`（架构、Cloudflare 注册/Worker 部署、GitHub Secrets/Worker Secrets、成本边界、回滚）、`docs/decisions/ADR-0008-feedback-relay.md`（中继是可选组件、免费计划、token 边界与隐私取舍）。
+- 测试：`node --test services/feedback_relay/test/*.test.js`；`fvm flutter test apps/pos_app` 覆盖 relay client 成功/失败/超时与反馈页在线提交路径。
+
 ## Testing
 
 - **开发方式：风险驱动的分层测试（不强制全项目 TDD）**。核心域模型（事件 schema、HLC、投影、金额/库存）采用 spec-first + 测试先行；UI/交互用 widget/验收/探索式测试；平台/硬件用 spike + 设备冒烟；分布式同步以确定性模拟为主。PR 不通过 CI 不合并。
@@ -293,6 +311,7 @@ abstract interface class SyncTransport {
 - **Phase 5（Windows）**：Flutter Windows 适配、USB 扫码枪/ESC-POS 打印/钱箱、安装包与自动更新。
 - **Phase 6（反馈渠道）**：应用内意见反馈、自动诊断包、复制/分享、GitHub Issue 模板与分诊规则；无服务端、不采集账目明细。
 - **Phase 7（反馈闭环）**：反馈编号、本地「我的反馈」、GitHub Issue 状态查询、单命令 Issue 建档与公开 Issue 隐私约束；反馈可追溯、可验证。
+- **Phase 8（反馈中继）**：Cloudflare Worker 在线提交、服务端 GitHub Issue 建档、App 端失败回退与部署流水线；老板无需账号即可提交。
 - **后续（iOS/macOS）**：Xcode 环境、签名、本地网络权限、蓝牙打印机 MFi 评估；不纳入第一版。
 
 发布节奏：`edge` 随 main 自动出；`beta` 每周；`stable` 按质量门禁审批，分阶段放量；hotfix 从最近 stable tag 修，修复合入 main。
