@@ -31,6 +31,8 @@
 4. 提交后由 `github-issue-triage` 按 [triage-rubric.md](./feedback/triage-rubric.md) 给出 verdict、priority 与 needs_info 判定。
 5. 分诊结果进入研发队列；needs_info 的 Issue 由跟进人向用户补充收集信息。
 
+通过「用户反馈」表单创建的 Issue 会自动带上 `source:user-feedback`（来源标记）与 `needs-triage`（待分诊队列）标签。若仓库尚未创建这两个标签，需先在仓库设置的 Labels 中创建，否则 GitHub 会忽略不存在的标签；可运行 `bash tools/ci/check-feedback-template.sh` 验证模板标签配置。
+
 ## Issue 字段说明
 
 | 字段 | 是否必填 | 说明 |

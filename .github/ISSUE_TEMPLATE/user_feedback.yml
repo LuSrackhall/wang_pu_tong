@@ -2,7 +2,8 @@ name: 用户反馈
 description: 提交使用旺铺通过程中遇到的问题或改进建议
 title: "[反馈] "
 labels:
-  - feedback
+  - source:user-feedback
+  - needs-triage
 body:
   - type: markdown
     attributes:

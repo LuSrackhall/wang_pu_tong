@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# 静态断言用户反馈 Issue 模板的结构与标签符合实施计划。
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+template="$root/.github/ISSUE_TEMPLATE/user_feedback.yml"
+
+failed=0
+
+fail() {
+  echo "FAIL: $*" >&2
+  failed=1
+}
+
+if [ ! -f "$template" ]; then
+  echo "FAIL: $template not found" >&2
+  exit 1
+fi
+
+for field in name description; do
+  if ! awk -v key="$field" '
+    $0 ~ "^"key":([[:space:]]|$)" {
+      sub("^"key":[[:space:]]*", "")
+      if (length($0) > 0) found = 1
+    }
+    END { exit(found ? 0 : 1) }
+  ' "$template"; then
+    fail "missing non-empty top-level $field"
+  fi
+done
+
+if ! grep -Eq '^body:[[:space:]]*$' "$template"; then
+  fail "missing top-level body"
+fi
+
+labels="$(awk '
+  /^labels:[[:space:]]*$/ { in_labels = 1; next }
+  in_labels && /^[^[:space:]#-]/ { exit }
+  in_labels && /^[[:space:]]+-[[:space:]]*/ {
+    sub(/^[[:space:]]+-[[:space:]]*/, "")
+    gsub(/[[:space:]"'"'"']/, "")
+    print
+  }
+' "$template")"
+
+if ! grep -qx 'source:user-feedback' <<<"$labels"; then
+  fail "labels missing source:user-feedback"
+fi
+
+if ! grep -qx 'needs-triage' <<<"$labels"; then
+  fail "labels missing needs-triage"
+fi
+
+if grep -qx 'feedback' <<<"$labels"; then
+  fail "labels must not contain bare feedback"
+fi
+
+type_count="$(grep -c '^[[:space:]]*-[[:space:]]*type:[[:space:]]*[^[:space:]]' "$template" || true)"
+if [ "$type_count" -lt 1 ]; then
+  fail "body has no '- type:' entries"
+fi
+
+ids="$(grep -E '^[[:space:]]+id:[[:space:]]*[^[:space:]]' "$template" | sed -E 's/^[[:space:]]+id:[[:space:]]*//; s/[[:space:]]+$//')"
+duplicates="$(printf '%s\n' "$ids" | sort | uniq -d)"
+if [ -n "$duplicates" ]; then
+  fail "duplicate body ids: $duplicates"
+fi
+
+if [ "$failed" -ne 0 ]; then
+  exit 1
+fi
+
+echo "OK: feedback issue template checks passed"
