@@ -106,7 +106,7 @@ class _HistoryBody extends ConsumerWidget {
               ),
               const SizedBox(height: 8),
               const Text(
-                '在「意见反馈」页发送、复制或导出反馈后，可在这里查看处理进度。',
+                '在「意见反馈」页发送或导出反馈后，可在这里查看处理进度。',
                 textAlign: TextAlign.center,
               ),
             ],
