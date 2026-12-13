@@ -66,6 +66,14 @@ if [ -n "$duplicates" ]; then
   fail "duplicate body ids: $duplicates"
 fi
 
+if ! grep -qx 'feedback-id' <<<"$ids"; then
+  fail "template missing feedback-id input"
+fi
+
+if grep -qx 'contact' <<<"$ids"; then
+  fail "template must not contain contact input"
+fi
+
 rubric="$root/docs/feedback/triage-rubric.md"
 if [ ! -f "$rubric" ]; then
   fail "missing docs/feedback/triage-rubric.md"

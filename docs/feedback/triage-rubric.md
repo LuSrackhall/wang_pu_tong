@@ -1,14 +1,16 @@
 # 反馈分诊规则（github-issue-triage）
 
-本规则用于 `github-issue-triage` 对通过「用户反馈」Issue 表单进入的**问题类（缺陷）反馈**做一致性分诊。每次分诊输出 verdict、priority 与 recommended_next_action，并据此回复或转交处理。渠道流程与隐私边界见 [docs/feedback.md](../feedback.md)，决策背景见 [ADR-0006](../decisions/ADR-0006-feedback-channel.md)。
+本规则用于 `github-issue-triage` 对通过「用户反馈」Issue 表单进入的**问题类（缺陷）反馈**做一致性分诊。每次分诊输出 verdict、priority 与 recommended_next_action，并据此回复或转交处理。渠道流程与隐私边界见 [docs/feedback.md](../feedback.md)，决策背景见 [ADR-0006](../decisions/ADR-0006-feedback-channel.md) 与 [ADR-0007](../decisions/ADR-0007-feedback-loop.md)。
 
 > 说明：Gas City `github-issue-triage` 的 verdict/action 词表是固定机器契约（`reproduced` / `not_reproduced` / `needs_info` / `not_a_bug` / `duplicate` / `security_sensitive`；动作 `fix` / `test_hardening` / `close` / `ask_reporter` / `defer` / `security_process`），本规则不得扩展或改名。新功能建议不走本分诊流程：打 `enhancement` 标签，由产品评估与排期。
 
 ## 输入
 
-- Issue 正文中的反馈类型、描述、复现步骤、诊断信息、联系方式；
+- Issue 正文中的反馈编号（`WPT-FB-YYYYMMDD-XXXXXX`，如有）、反馈类型、描述、复现步骤、诊断信息；
 - 现有 open/closed Issue 列表（查重用）；
 - 现有标签（渠道、平台等）。
+
+> 隐私提示：公开 Issue 不应包含联系方式（微信 / 邮箱 / 电话）。`tools/feedback/file_issue.sh` 会自动移除反馈包中的联系方式行；分诊时如发现 Issue 仍含联系方式等个人信息，应提醒删除并视情况按 `security_sensitive` 处理。
 
 ## 分诊步骤
 
