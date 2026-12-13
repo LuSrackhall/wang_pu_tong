@@ -10,15 +10,17 @@ body:
       value: |
         感谢反馈！请尽量用大白话描述遇到的问题或想要的功能。
 
-        如果方便，请从应用「设置 → 意见反馈」复制反馈编号与诊断信息并粘贴到下方；诊断包已在本地脱敏，不含账目明细与顾客信息。
+        如果方便，请从应用「设置 → 意见反馈」发送或导出反馈包，并把反馈编号与诊断信息粘贴到下方；诊断包已在本地脱敏，不含账目明细与顾客信息。应用已移除「复制文字」按钮，完整图文请通过「发送反馈」或「导出反馈包」（ZIP）提供。
 
         请勿在 Issue 中填写联系方式、顾客信息、金额、商品名称、密钥或完整店铺 ID。
+
+        图片附件属于**公开内容**：经在线提交的图片会作为公开 GitHub Release 附件存储并在本 Issue 中展示，上传前请先脱敏，确认不含顾客信息、账目明细、商品名称、完整店铺 ID 或密钥。
 
   - type: input
     id: feedback-id
     attributes:
       label: 反馈编号
-      description: 从应用「设置 → 意见反馈」导出的反馈包中复制；内部人员建议使用 tools/feedback/file_issue.sh 一键创建
+      description: 从应用「设置 → 意见反馈」导出/发送的反馈包中获取；内部人员建议使用 tools/feedback/file_issue.sh 一键创建
       placeholder: 例如：WPT-FB-20261213-ABC123
     validations:
       required: false
@@ -61,7 +63,7 @@ body:
     id: diagnostics
     attributes:
       label: 诊断信息
-      description: 从应用「设置 → 意见反馈」复制诊断包后粘贴到这里（已脱敏，可预览）
+      description: 从应用「设置 → 意见反馈」的完整反馈包预览中复制诊断信息后粘贴到这里（已脱敏，可预览）
       render: markdown
     validations:
       required: false

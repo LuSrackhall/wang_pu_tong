@@ -5,6 +5,8 @@
 - **决策人**: mayor（Phase 8「反馈中继与在线提交」计划，requirements 已批准）
 - **相关**: `docs/feedback-relay.md`、`services/feedback_relay/`、`tools/feedback/deploy_relay.sh`、`.github/workflows/deploy-feedback-relay.yml`、`docs/decisions/ADR-0006-feedback-channel.md`、`docs/decisions/ADR-0007-feedback-loop.md`
 
+> 后续变更：Phase 9 起在线提交通过公开 GitHub Release 附件携带图片，见 [ADR-0009](./ADR-0009-feedback-images.md)；本 ADR 的「不携带图片附件」描述保留为 Phase 8 历史记录。
+
 ## 背景
 
 Phase 6/7 建立了无服务端的反馈渠道：用户在应用内生成反馈包，主动导出后由内部人员整理成公开 GitHub Issue，应用再按反馈编号查询状态。这套流程对内部人员友好，但对门店老板门槛偏高——要求他们导出文件、转交，且无法一键提交。

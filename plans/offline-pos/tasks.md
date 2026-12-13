@@ -8,7 +8,7 @@ requirements_file: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans/offline-pos/requi
 implementation_plan_file: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans/offline-pos/implementation-plan.md
 status: created
 created_at: '2026-12-12T07:35:00Z'
-updated_at: '2026-12-13T13:55:00Z'
+updated_at: '2026-12-14T02:00:00Z'
 created_beads_at: '2026-12-13T05:52:35Z'
 ---
 
@@ -825,6 +825,77 @@ convoys:
           - feedback-relay-worker
         verification:
           - go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/*.yml
+  - key: feedback-images
+    title: "Phase 9：反馈图片完整传递"
+    description: |
+      修复反馈图片丢失：ZIP 反馈包、预览缩略图、分享/导出完整图文、在线提交通过 GitHub Release 附件携带图片，并移除复制按钮。
+    labels:
+      - phase:9
+    metadata:
+      gc.plan.phase: "9"
+    beads:
+      - key: feedback-images-bundle
+        title: "反馈 ZIP 包、预览缩略图与分享导出"
+        type: task
+        priority: P1
+        description: |
+          新增 ZIP 反馈包（feedback.md + attachments），发送反馈分享单一 ZIP 文件而不是只发图片；导出反馈包保存 ZIP；完整预览显示实际缩略图；移除复制按钮，完整图文统一走发送反馈/导出反馈包。
+        acceptance_criteria:
+          - 发送反馈生成并分享一个 ZIP（含 feedback.md 与全部图片），分享内容不再只有图片
+          - 导出反馈包保存 ZIP，内含 Markdown 与图片；桌面端保存成功后提示路径
+          - 完整反馈包预览显示图片缩略图与名称，不只显示名称字符串
+          - 移除复制按钮，完整图文统一走发送反馈/导出反馈包
+          - widget/单元测试覆盖 ZIP 内容、分享调用、预览缩略图与复制按钮不存在
+        files:
+          - apps/pos_app/pubspec.yaml
+          - apps/pos_app/lib/features/feedback/data/feedback_export_service.dart
+          - apps/pos_app/lib/features/feedback/feedback_page.dart
+          - apps/pos_app/test/features/feedback/
+        verification:
+          - fvm flutter analyze
+          - fvm flutter test apps/pos_app
+      - key: feedback-images-relay
+        title: "在线提交图片与 GitHub Release 附件"
+        type: task
+        priority: P1
+        description: |
+          App 在线提交时读取图片并随请求发送 base64；Worker 创建/复用 feedback-assets Release，通过 uploads.github.com 上传图片资产，Issue 正文嵌入图片链接；上传失败返回明确错误并引导手动发送/导出。
+        acceptance_criteria:
+          - FeedbackRelayClient.buildPayload 包含 images（name/mime_type/data_base64），最多 3 张且有大小限制
+          - Worker 创建/复用 GitHub Release feedback-assets 并上传图片，Issue body 含图片 Markdown 链接与附件清单
+          - 图片上传失败返回 image_upload_failed，不创建缺图 Issue
+          - Node 单元测试覆盖无图/有图/Release 复用/上传失败；Dart 测试覆盖 images payload
+          - docs/feedback-relay.md 与 ADR-0009 更新（PAT 需 Contents: Read and write，图片公开存储）
+        files:
+          - apps/pos_app/lib/features/feedback/data/feedback_relay_client.dart
+          - apps/pos_app/test/features/feedback/feedback_relay_client_test.dart
+          - services/feedback_relay/src/index.js
+          - services/feedback_relay/test/worker.test.js
+          - docs/feedback-relay.md
+          - docs/decisions/ADR-0009-feedback-images.md
+        dependencies:
+          - feedback-images-bundle
+        verification:
+          - node --test services/feedback_relay/test/*.test.js
+          - fvm flutter test apps/pos_app
+      - key: feedback-images-docs
+        title: "反馈图片链路文档与验证"
+        type: task
+        priority: P1
+        description: |
+          更新 docs/feedback.md 与反馈模板说明：图片会在发送/导出 ZIP 中完整提供、在线提交通过公开 GitHub Release 附件存储；复制功能已移除，完整图文统一走发送反馈/导出反馈包；补充预览/发送/导出/在线提交路径的验收清单与隐私提醒。
+        acceptance_criteria:
+          - docs/feedback.md 覆盖预览/发送/导出/在线提交路径的图片行为，并说明复制按钮已移除
+          - Issue 模板与分诊规则说明图片附件链接属于公开内容，用户需先脱敏
+          - 验收清单可在 Windows/Android 各执行一次，无「只发图片」或「缺图 Issue」
+        files:
+          - docs/feedback.md
+          - docs/feedback/triage-rubric.md
+          - .github/ISSUE_TEMPLATE/user_feedback.yml
+        dependencies:
+          - feedback-images-relay
+        verification:
+          - bash tools/ci/check-feedback-template.sh
 ```
 
 ## Created Beads
@@ -877,3 +948,7 @@ convoys:
 | feedback-relay-worker | bead | wpt-87mb | Cloudflare Worker 反馈中继服务 |
 | feedback-relay-app | bead | wpt-29un | App 在线提交与失败回退 |
 | feedback-relay-ops-docs | bead | wpt-n2r4 | 中继部署流水线、文档与 ADR |
+| feedback-images | convoy | wpt-ffg6 | Phase 9：反馈图片完整传递 |
+| feedback-images-bundle | bead | wpt-n5sl | 反馈 ZIP 包、预览缩略图与分享导出 |
+| feedback-images-relay | bead | wpt-u26o | 在线提交图片与 GitHub Release 附件 |
+| feedback-images-docs | bead | wpt-xhc8 | 反馈图片链路文档与验证 |

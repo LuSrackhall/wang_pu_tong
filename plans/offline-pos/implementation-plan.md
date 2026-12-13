@@ -7,7 +7,7 @@ artifact_root: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans
 requirements_file: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans/offline-pos/requirements.md
 status: approved
 created_at: 2026-12-12T07:05:00Z
-updated_at: 2026-12-13T13:55:00Z
+updated_at: 2026-12-14T02:00:00Z
 ---
 
 # Implementation Plan: 旺铺通（离线优先收银系统）第一版
@@ -243,15 +243,15 @@ abstract interface class SyncTransport {
 - 新增 `apps/pos_app/lib/features/feedback/`：
   - `domain/feedback_models.dart`：`FeedbackKind`（问题/建议/使用咨询/其他）、`FeedbackAttachment`、`FeedbackDraft`、`FeedbackDiagnostics`（白名单字段，`toJson`）、`FeedbackPackage.toMarkdown()`。
   - `data/feedback_diagnostics_collector.dart`：从 Riverpod providers 采集诊断信息并生成反馈包；任一子系统不可用时降级为「未知」，不阻塞反馈页打开。
-  - `data/feedback_export_service.dart`：`FeedbackExportService` 接口 + 生产实现（`Clipboard.setData`、`SharePlus.instance.share`、`file_selector`/`path_provider` 保存 Markdown；图片选择与附件分享）。
-  - `feedback_page.dart`：类型选择、描述（必填）、联系方式（可选）、图片附件（最多 3 张，预览/删除）、诊断信息开关与预览、发送/复制/导出反馈包按钮。
-- Phase 6.1 打磨：主操作改为「发送反馈」，次要「复制」，「保存 Markdown」改为「导出反馈包」；完整反馈包预览包含日志与附件清单；设备型号采集改为异步，避免设置页首开阻塞。
+  - `data/feedback_export_service.dart`：`FeedbackExportService` 接口 + 生产实现（`SharePlus.instance.share`、`file_selector`/`path_provider` 保存 ZIP；图片选择与附件分享）。
+  - `feedback_page.dart`：类型选择、描述（必填）、联系方式（可选）、图片附件（最多 3 张，预览/删除）、诊断信息开关与预览、发送/导出反馈包按钮。
+- Phase 6.1 打磨：主操作改为「发送反馈」，「保存 Markdown」改为「导出反馈包」；完整反馈包预览包含日志与附件清单；设备型号采集改为异步，避免设置页首开阻塞。
 - 诊断字段：应用版本、`GC_BUILD_COMMIT`/`GC_BUILD_TIMESTAMP`（`String.fromEnvironment`）、平台与系统版本、处理器数、设备型号（平台可获取时）、store_id/device_id 的 SHA-256 前 12 位、`StoreTopology`/`StoreRole`、配对设备数、最近成功同步时间、失败/缺口计数、事件总数、最后事件时间、`AppLogger` 最近 100 条（堆栈截断 4KB）。
 - 隐私：诊断 DTO 只含白名单字段，不读取销售、商品、顾客数据；store_id/device_id 哈希截断；单元测试断言输出中不出现金额、商品名、密钥与完整 ID。
 - 设置入口：`settings_page.dart` 增加「意见反馈」卡片（key `settings-feedback`），`router.dart` 增加 `/settings/feedback` 路由。
 - 工程侧：`.github/ISSUE_TEMPLATE/user_feedback.yml`（Issue Form，标签 `source:user-feedback`、`needs-triage`）、`docs/feedback.md`（流程与隐私说明）、`docs/feedback/triage-rubric.md`（供 `github-issue-triage --var triage_rubric_path=...`）、`docs/decisions/ADR-0006-feedback-channel.md`（无服务端、本地导出、人工转 issue 的决策记录）。
 - 构建元数据：`edge.yml` 的 Android 构建、`build-apple.yml`、`build-harmony.yml` 补 `--dart-define=GC_APP_VERSION/GC_BUILD_COMMIT/GC_BUILD_TIMESTAMP`；`build-windows.yml` 已有，校验不回归。
-- 测试：单元测试覆盖诊断采集、脱敏与 Markdown 渲染；widget 测试覆盖反馈页表单、诊断开关、设置入口与复制回退。
+- 测试：单元测试覆盖诊断采集、脱敏与 Markdown 渲染；widget 测试覆盖反馈页表单、诊断开关与设置入口。
 
 ### 10. 反馈闭环（Phase 7）
 
@@ -261,7 +261,7 @@ abstract interface class SyncTransport {
 - `domain/feedback_status.dart`：`FeedbackIssueState`（`notFound`/`accepted`/`inProgress`/`fixed`/`closed`/`unknown`）与 `FeedbackIssueStatus`（issueNumber、htmlUrl、title、labels、updatedAt）。
 - `data/feedback_history_store.dart`：`FeedbackHistoryEntry`（编号、类型、描述、联系方式、创建时间、Issue 编号/URL、状态快照、最后检查时间）+ `FeedbackHistoryStore` 接口 + `FileFeedbackHistoryStore`（应用支持目录 `feedback/history.json`，最多 100 条，按编号 upsert，文件损坏回退空表）。
 - `data/feedback_status_source.dart`：`FeedbackStatusSource` 接口 + `GitHubFeedbackStatusSource`；调用 `GET https://api.github.com/search/issues?q=<编号>+repo:LuSrackhall/wang_pu_tong&per_page=5`，`HttpClient` 可注入、8 秒超时；优先按 `status:accepted`/`status:in-progress`/`status:fixed`/`status:wontfix` 标签映射，无标签时按 Issue state 映射（open=已受理，closed completed=已处理，closed not_planned=已关闭）。
-- `feedback_page.dart`：进入页面生成一次反馈编号并在表单顶部展示；发送、复制或导出任一路径成功后 upsert 本地历史；提示用户可在「我的反馈」查询进度。
+- `feedback_page.dart`：进入页面生成一次反馈编号并在表单顶部展示；发送或导出任一路径成功后 upsert 本地历史；提示用户可在「我的反馈」查询进度。
 - `feedback_history_page.dart` + 路由 `/settings/feedback/history`：倒序列出记录（编号、类型、摘要、状态 chip、Issue 编号、更新时间）；支持单条刷新与全部刷新；空态说明；离线/API 失败展示缓存状态与错误提示。
 - `settings_page.dart`：意见反馈入口副标题补充「可在应用内查看处理进度」。
 - 工程侧：`.github/ISSUE_TEMPLATE/user_feedback.yml` 增加 `feedback-id` 输入、删除 `contact` 输入并在说明中声明联系方式不得写入公开 Issue；`tools/feedback/file_issue.sh` 支持 `--dry-run`、`--repo` 覆盖，解析 frontmatter、去除联系方式、标题 `[反馈] <编号> <摘要>`；`tools/feedback/test_file_issue.sh` 用固定夹具断言标题、标签与脱敏结果。
@@ -279,13 +279,26 @@ abstract interface class SyncTransport {
 - `tools/feedback/deploy_relay.sh`：校验 `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID`/`GITHUB_TOKEN`/`FEEDBACK_APP_TOKEN`，在 `services/feedback_relay` 执行 `npx wrangler deploy`，再用 `wrangler secret put` 写入 `GITHUB_TOKEN` 与 `APP_TOKEN`；支持 `--dry-run` 检查。
 - `.github/workflows/deploy-feedback-relay.yml`：`workflow_dispatch` + `push`（仅 `services/feedback_relay/**`/部署脚本变更）触发；从 GitHub Secrets 读取 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`FEEDBACK_GITHUB_TOKEN`、`FEEDBACK_APP_TOKEN`，执行 wrangler deploy 与 secrets 写入；不打印 token。
 - App 端：
-  - `features/feedback/data/feedback_relay_client.dart`：`FeedbackRelayClient` 接口 + `HttpFeedbackRelayClient`；端点/调用令牌来自 `String.fromEnvironment('GC_FEEDBACK_RELAY_URL')` 与 `GC_FEEDBACK_RELAY_TOKEN`；`submit(FeedbackPackage)` 发送公开版 Markdown 与元数据，超时 10 秒，解析 `issue_number`/`issue_url`；未配置视为不可用。
+  - `features/feedback/data/feedback_relay_client.dart`：`FeedbackRelayClient` 接口 + `HttpFeedbackRelayClient`；端点/调用令牌来自 `String.fromEnvironment('GC_FEEDBACK_RELAY_URL')` 与 `GC_FEEDBACK_RELAY_TOKEN`；`submit(FeedbackPackage)` 发送公开版 Markdown 与元数据，超时 30 秒（含图片上传），解析 `issue_number`/`issue_url`；未配置视为不可用。
   - `features/feedback/application/feedback_relay_providers.dart`：`feedbackRelayClientProvider`、`feedbackRelayAvailableProvider`；测试可注入 fake。
-  - `feedback_page.dart`：中继可用时显示主操作「在线提交」，提交成功后把 Issue 编号/URL 与状态 `accepted` 写入本地历史并提示；失败/未配置时保留「发送反馈」「复制」「导出反馈包」手动路径并提示原因；页面说明在线提交不含联系方式和图片。
+  - `feedback_page.dart`：中继可用时显示主操作「在线提交」，提交成功后把 Issue 编号/URL 与状态 `accepted` 写入本地历史并提示；失败/未配置时保留「发送反馈」「导出反馈包」手动路径并提示原因；页面说明在线提交不含联系方式。
   - `feedback_history_page.dart`：对已有 Issue 的记录展示 Issue 编号与最后状态；无需额外网络依赖。
 - 构建注入：`edge.yml` Android、`build-windows.yml`、`build-apple.yml`、`build-harmony.yml` 增加可选 `GC_FEEDBACK_RELAY_URL`（GitHub 仓库 variable）与 `GC_FEEDBACK_RELAY_TOKEN`（GitHub 仓库 secret），未配置时为空，App 自动隐藏在线提交。
 - 文档：`docs/feedback-relay.md`（架构、Cloudflare 注册/Worker 部署、GitHub Secrets/Worker Secrets、成本边界、回滚）、`docs/decisions/ADR-0008-feedback-relay.md`（中继是可选组件、免费计划、token 边界与隐私取舍）。
 - 测试：`node --test services/feedback_relay/test/*.test.js`；`fvm flutter test apps/pos_app` 覆盖 relay client 成功/失败/超时与反馈页在线提交路径。
+
+### 12. 反馈图片完整传递（Phase 9）
+
+- App 反馈包：
+  - `data/feedback_export_service.dart`：新增 ZIP 反馈包构建（`feedback.md` + `attachments/<序号>-<名称>`，使用 `archive` 纯 Dart 包）；`sharePackage` 生成临时 ZIP 并作为单一文件分享，`text` 同时附带短说明；`savePackage` 保存 ZIP（桌面端 `getSaveLocation`）。
+  - `feedback_page.dart`：完整反馈包预览区显示 `_attachments` 的实际缩略图（`Image.file` + 文件名），Markdown 预览仍含附件清单；移除复制按钮，完整图文统一走发送反馈/导出反馈包；发送/导出提示改为 ZIP 包包含 N 张图片。
+  - `pubspec.yaml`：增加 `archive` 依赖（纯 Dart，覆盖四端）。
+- 在线图片：
+  - `data/feedback_relay_client.dart`：`buildPayload` 读取图片文件并加入 `images: [{name, mime_type, data_base64}]`（最多 3 张，单张/总大小限制与错误提示）。
+  - `services/feedback_relay/src/index.js`：接收 `images`；创建/复用 GitHub Release tag `feedback-assets`，通过 `uploads.github.com` 上传资产；Issue 正文写入 `![图片N](资产URL)` 与附件清单；上传失败返回 `image_upload_failed`，不返回成功。
+  - `services/feedback_relay/test/worker.test.js`：覆盖无图、带图上传顺序、Release 复用/创建、上传失败、Issue 正文链接。
+  - `docs/feedback-relay.md` / `docs/decisions/ADR-0009-feedback-images.md`：记录 Release 附件公开存储、PAT 需 `Contents: Read and write`、隐私与清理策略。
+- 文档与测试：`fvm flutter test apps/pos_app` 覆盖 ZIP 分享/保存、预览缩略图与 relay images payload；`node --test services/feedback_relay/test/*.test.js`；`actionlint`。
 
 ## Testing
 
@@ -309,9 +322,10 @@ abstract interface class SyncTransport {
 - **Phase 3（同店多机）**：设备配对、局域网同步、状态 UI、冲突处理；双机/三机验收。
 - **Phase 4（店主机档）**：主机角色配置、终端发现、店主机全量账本、换机恢复、数据不依赖员工手机。
 - **Phase 5（Windows）**：Flutter Windows 适配、USB 扫码枪/ESC-POS 打印/钱箱、安装包与自动更新。
-- **Phase 6（反馈渠道）**：应用内意见反馈、自动诊断包、复制/分享、GitHub Issue 模板与分诊规则；无服务端、不采集账目明细。
+- **Phase 6（反馈渠道）**：应用内意见反馈、自动诊断包、分享/导出、GitHub Issue 模板与分诊规则；无服务端、不采集账目明细。
 - **Phase 7（反馈闭环）**：反馈编号、本地「我的反馈」、GitHub Issue 状态查询、单命令 Issue 建档与公开 Issue 隐私约束；反馈可追溯、可验证。
 - **Phase 8（反馈中继）**：Cloudflare Worker 在线提交、服务端 GitHub Issue 建档、App 端失败回退与部署流水线；老板无需账号即可提交。
+- **Phase 9（反馈图片）**：ZIP 反馈包、预览缩略图、分享/导出图片完整传递，在线提交通过 GitHub Release 附件携带图片。
 - **后续（iOS/macOS）**：Xcode 环境、签名、本地网络权限、蓝牙打印机 MFi 评估；不纳入第一版。
 
 发布节奏：`edge` 随 main 自动出；`beta` 每周；`stable` 按质量门禁审批，分阶段放量；hotfix 从最近 stable tag 修，修复合入 main。

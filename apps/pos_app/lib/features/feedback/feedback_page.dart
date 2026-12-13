@@ -106,32 +106,34 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     setState(() => _attachments.removeAt(index));
   }
 
-  Future<void> _copy() {
-    return _runExport((FeedbackPackage package) async {
-      await ref
-          .read(feedbackExportServiceProvider)
-          .copyText(package.toMarkdown());
-      _showMessage('反馈内容已复制');
-      return true;
-    });
-  }
-
   Future<void> _share() {
     return _runExport((FeedbackPackage package) async {
       final FeedbackExportService service = ref.read(
         feedbackExportServiceProvider,
       );
-      final FeedbackShareResult result = await service.shareText(
+      final List<FeedbackAttachment> attachments = package.draft.attachments;
+      final FeedbackShareResult result = await service.sharePackage(
+        feedbackZipFileName(DateTime.now()),
         package.toMarkdown(),
         subject: '旺铺通意见反馈',
-        attachments: package.draft.attachments,
+        shareText: attachments.isEmpty
+            ? '旺铺通意见反馈包（详见 ZIP 内 feedback.md）'
+            : '旺铺通意见反馈包（含 ${attachments.length} 张图片，详见 ZIP 内 feedback.md）',
+        attachments: attachments,
       );
       if (result == FeedbackShareResult.unavailable) {
-        await service.copyText(package.toMarkdown());
-        _showMessage('系统分享不可用，已复制到剪贴板');
-      } else {
-        _showMessage('已打开系统分享');
+        _showMessage(
+          service.canSavePackage
+              ? '系统分享不可用，请使用「导出反馈包」保存 ZIP 后发送'
+              : '系统分享不可用，请检查系统分享服务后重试',
+        );
+        return false;
       }
+      _showMessage(
+        attachments.isEmpty
+            ? '已打开系统分享（ZIP 反馈包）'
+            : '已打开系统分享（ZIP 反馈包含 ${attachments.length} 张图片）',
+      );
       return true;
     });
   }
@@ -142,7 +144,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
       final String? path = await ref
           .read(feedbackExportServiceProvider)
           .savePackage(
-            feedbackMarkdownFileName(DateTime.now()),
+            feedbackZipFileName(DateTime.now()),
             package.toMarkdown(),
             attachments: attachments,
           );
@@ -151,8 +153,8 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
       }
       _showMessage(
         attachments.isEmpty
-            ? '反馈包已保存到 $path'
-            : '反馈包与 ${attachments.length} 张图片已保存到 $path',
+            ? '反馈包 ZIP 已保存到 $path'
+            : '反馈包 ZIP 已保存到 $path（含 ${attachments.length} 张图片）',
       );
       return true;
     });
@@ -195,7 +197,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     }
     final FeedbackRelayClient client = ref.read(feedbackRelayClientProvider);
     if (!client.isAvailable) {
-      _showMessage('反馈中继未配置，请使用「发送反馈」或「复制」提交');
+      _showMessage('反馈中继未配置，请使用「发送反馈」或「导出反馈包」提交');
       return;
     }
     setState(() => _busy = true);
@@ -220,10 +222,10 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
         _showMessage('已在线提交，Issue #${result.issueNumber}，可在「我的反馈」查看进度');
       } on FeedbackRelayException catch (error) {
         await _recordHistory(package);
-        _showMessage('${error.message}。已保留本地记录，可使用「发送反馈」或「复制」手动提交');
+        _showMessage('${error.message}。已保留本地记录，可使用「发送反馈」或「导出反馈包」提交');
       } on Object catch (error) {
         await _recordHistory(package);
-        _showMessage('在线提交失败：$error。已保留本地记录，可使用「发送反馈」或「复制」手动提交');
+        _showMessage('在线提交失败：$error。已保留本地记录，可使用「发送反馈」或「导出反馈包」提交');
       }
     } finally {
       if (mounted) {
@@ -396,7 +398,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                     ],
                   ),
                   const SizedBox(height: 4),
-                  const Text('支持从相册或文件选择，随分享与导出反馈包一并提供。'),
+                  const Text('支持从相册或文件选择，随发送与导出的 ZIP 反馈包一并提供。'),
                   if (_attachments.isNotEmpty) ...<Widget>[
                     const SizedBox(height: 12),
                     Wrap(
@@ -481,10 +483,31 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
             child: ExpansionTile(
               key: const ValueKey<String>('feedback-package-preview'),
               title: const Text('完整反馈包预览'),
-              subtitle: const Text('包含反馈内容、诊断信息、最近日志与图片附件清单'),
+              subtitle: const Text('包含反馈内容、诊断信息、最近日志与图片缩略图'),
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               expandedCrossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
+                if (_attachments.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        for (
+                          var index = 0;
+                          index < _attachments.length;
+                          index++
+                        )
+                          _PackageThumbnail(
+                            key: ValueKey<String>(
+                              'feedback-preview-thumbnail-$index',
+                            ),
+                            attachment: _attachments[index],
+                          ),
+                      ],
+                    ),
+                  ),
                 if (_includeDiagnostics && asyncDiagnostics.isLoading)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 8),
@@ -533,12 +556,6 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                 icon: const Icon(Icons.send_outlined),
                 label: const Text('发送反馈'),
               ),
-              OutlinedButton.icon(
-                key: const ValueKey<String>('feedback-copy'),
-                onPressed: _canSubmit ? _copy : null,
-                icon: const Icon(Icons.copy_all_outlined),
-                label: const Text('复制'),
-              ),
               if (ref.watch(feedbackExportServiceProvider).canSavePackage)
                 OutlinedButton.icon(
                   key: const ValueKey<String>('feedback-save'),
@@ -552,7 +569,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                '当前平台请使用「发送反馈」或「复制」；导出反馈包仅桌面端支持。',
+                '当前平台请使用「发送反馈」；导出反馈包仅桌面端支持。',
                 key: const ValueKey<String>('feedback-save-unavailable'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
@@ -562,13 +579,13 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                '在线提交仅发送公开版内容，不含联系方式与图片；需要回访或附图请使用「发送反馈」。',
+                '在线提交仅发送公开版内容，不含联系方式；图片会上传为公开 GitHub 附件，请先脱敏。',
                 key: const ValueKey<String>('feedback-online-privacy'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
           Text(
-            '发送、复制或导出成功后，可到「我的反馈」查看处理进度。',
+            '发送或导出成功后，可到「我的反馈」查看处理进度。',
             key: const ValueKey<String>('feedback-history-hint'),
             style: Theme.of(context).textTheme.bodySmall,
           ),
@@ -628,6 +645,54 @@ class _AttachmentPreview extends StatelessWidget {
             icon: const Icon(Icons.delete_outline, size: 18),
             visualDensity: VisualDensity.compact,
             onPressed: onRemove,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PackageThumbnail extends StatelessWidget {
+  const _PackageThumbnail({super.key, required this.attachment});
+
+  final FeedbackAttachment attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 88,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Image.file(
+              File(attachment.path),
+              width: 88,
+              height: 88,
+              fit: BoxFit.cover,
+              errorBuilder:
+                  (
+                    BuildContext context,
+                    Object error,
+                    StackTrace? stackTrace,
+                  ) => Container(
+                    width: 88,
+                    height: 88,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    child: const Icon(Icons.image_outlined, size: 32),
+                  ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            attachment.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
       ),

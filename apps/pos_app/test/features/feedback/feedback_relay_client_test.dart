@@ -44,8 +44,13 @@ void main() {
         httpClient: http,
       );
 
+      final Directory tempDir = await Directory.systemTemp.createTemp('relay');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final File image = File('${tempDir.path}/photo.png');
+      await image.writeAsBytes(<int>[137, 80, 78, 71]);
+
       final FeedbackRelayResult result = await client.submit(
-        _package(contact: '老板微信', attachmentName: 'photo.png'),
+        _package(contact: '老板微信', attachmentPath: image.path),
       );
 
       expect(result.issueNumber, 42);
@@ -64,11 +69,103 @@ void main() {
       expect(payload['app_version'], '0.1.0');
       expect(payload['platform'], 'android');
       expect(payload['diagnostics'], isA<Map<String, Object?>>());
-      // 隐私边界：在线提交不携带联系方式与图片附件。
+      // 隐私边界：在线提交不携带联系方式，但会携带图片。
       expect(payload.containsKey('contact'), isFalse);
-      expect(payload.containsKey('attachments'), isFalse);
       expect(http.lastBody, isNot(contains('老板微信')));
-      expect(http.lastBody, isNot(contains('photo.png')));
+      final List<Object?> images = payload['images']! as List<Object?>;
+      expect(images, hasLength(1));
+      final Map<String, Object?> image0 =
+          images.single! as Map<String, Object?>;
+      expect(image0['name'], 'photo.png');
+      expect(image0['mime_type'], 'image/png');
+      expect(image0['data_base64'], base64Encode(<int>[137, 80, 78, 71]));
+    });
+
+    test('无图片时载荷 images 为空数组', () async {
+      final _FakeHttpClient http = _FakeHttpClient(
+        (Uri uri, String? body) async => _FakeHttpClientResponse(
+          jsonEncode(<String, Object?>{
+            'issue_number': 1,
+            'issue_url': 'https://x/1',
+          }),
+          statusCode: 201,
+        ),
+      );
+      final HttpFeedbackRelayClient client = HttpFeedbackRelayClient(
+        endpoint: 'https://relay.example.dev',
+        httpClient: http,
+      );
+
+      await client.submit(_package());
+      final Map<String, Object?> payload =
+          jsonDecode(http.lastBody!) as Map<String, Object?>;
+      expect(payload['images'], isEmpty);
+    });
+
+    test('图片文件缺失时抛出 image_read_failed', () async {
+      final HttpFeedbackRelayClient client = HttpFeedbackRelayClient(
+        endpoint: 'https://relay.example.dev',
+        httpClient: _FakeHttpClient(
+          (Uri uri, String? body) async => _FakeHttpClientResponse('{}'),
+        ),
+      );
+
+      await expectLater(
+        () =>
+            client.submit(_package(attachmentPath: '/nonexistent/missing.png')),
+        throwsA(
+          isA<FeedbackRelayException>().having(
+            (FeedbackRelayException e) => e.code,
+            'code',
+            'image_read_failed',
+          ),
+        ),
+      );
+    });
+
+    test('单张图片超过上限时抛出 image_too_large 且不发起请求', () async {
+      final _FakeHttpClient http = _FakeHttpClient(
+        (Uri uri, String? body) async => _FakeHttpClientResponse('{}'),
+      );
+      final HttpFeedbackRelayClient client = HttpFeedbackRelayClient(
+        endpoint: 'https://relay.example.dev',
+        httpClient: http,
+      );
+      final Directory tempDir = await Directory.systemTemp.createTemp('relay');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final File big = File('${tempDir.path}/big.png');
+      await big.writeAsBytes(
+        List<int>.filled(HttpFeedbackRelayClient.maxImageBytes + 1, 0),
+      );
+
+      await expectLater(
+        () => client.submit(_package(attachmentPath: big.path)),
+        throwsA(
+          isA<FeedbackRelayException>().having(
+            (FeedbackRelayException e) => e.code,
+            'code',
+            'image_too_large',
+          ),
+        ),
+      );
+      expect(http.lastUri, isNull);
+    });
+
+    test('buildPayload 按扩展名推断 mime 类型', () async {
+      final Directory tempDir = await Directory.systemTemp.createTemp('relay');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final File jpeg = File('${tempDir.path}/shot.JPEG');
+      await jpeg.writeAsBytes(<int>[1, 2, 3]);
+
+      final Map<String, Object?> payload =
+          await HttpFeedbackRelayClient.buildPayload(
+            _package(attachmentPath: jpeg.path, attachmentName: 'shot.JPEG'),
+          );
+      final List<Object?> images = payload['images']! as List<Object?>;
+      expect(
+        (images.single! as Map<String, Object?>)['mime_type'],
+        'image/jpeg',
+      );
     });
 
     test('超时抛出可读的 FeedbackRelayException', () async {
@@ -207,7 +304,7 @@ void main() {
       );
     });
 
-    test('默认超时为 10 秒且端点去除尾部斜杠', () {
+    test('默认超时为 30 秒（含图片上传）且端点去除尾部斜杠', () {
       final HttpFeedbackRelayClient client = HttpFeedbackRelayClient(
         endpoint: 'https://relay.example.dev/',
         httpClient: _FakeHttpClient(
@@ -215,7 +312,7 @@ void main() {
         ),
       );
 
-      expect(client.requestTimeout, const Duration(seconds: 10));
+      expect(client.requestTimeout, const Duration(seconds: 30));
       expect(client.isAvailable, isTrue);
     });
 
@@ -224,14 +321,15 @@ void main() {
       expect(FeedbackRelayConfig.token, '');
     });
 
-    test('大量诊断日志时载荷受预算约束且保留最新条目', () {
+    test('大量诊断日志时载荷受预算约束且保留最新条目', () async {
       final List<String> logs = <String>[
         for (int i = 0; i < 100; i++)
           '[${i.toString().padLeft(3, '0')}] ${'x' * 4080}',
       ];
-      final Map<String, Object?> payload = HttpFeedbackRelayClient.buildPayload(
-        _package(recentLogs: logs),
-      );
+      final Map<String, Object?> payload =
+          await HttpFeedbackRelayClient.buildPayload(
+            _package(recentLogs: logs),
+          );
 
       expect(jsonEncode(payload).length, lessThan(60 * 1024));
       final Map<String, Object?> diagnostics =
@@ -250,14 +348,15 @@ void main() {
       );
     });
 
-    test('少量诊断日志原样保留', () {
+    test('少量诊断日志原样保留', () async {
       final List<String> logs = <String>[
         '[2026-12-13T03:59:00.000Z] INFO 应用启动',
         '[2026-12-13T03:59:30.000Z] WARN 网络抖动',
       ];
-      final Map<String, Object?> payload = HttpFeedbackRelayClient.buildPayload(
-        _package(recentLogs: logs),
-      );
+      final Map<String, Object?> payload =
+          await HttpFeedbackRelayClient.buildPayload(
+            _package(recentLogs: logs),
+          );
       final Map<String, Object?> diagnostics =
           payload['diagnostics']! as Map<String, Object?>;
       expect(diagnostics['recent_logs'], logs);
@@ -267,6 +366,7 @@ void main() {
 
 FeedbackPackage _package({
   String? contact,
+  String? attachmentPath,
   String? attachmentName,
   List<String>? recentLogs,
 }) {
@@ -276,10 +376,10 @@ FeedbackPackage _package({
       description: '收银时偶发闪退',
       contact: contact,
       attachments: <FeedbackAttachment>[
-        if (attachmentName != null)
+        if (attachmentPath != null)
           FeedbackAttachment(
-            path: '/tmp/$attachmentName',
-            name: attachmentName,
+            path: attachmentPath,
+            name: attachmentName ?? attachmentPath.split('/').last,
           ),
       ],
     ),

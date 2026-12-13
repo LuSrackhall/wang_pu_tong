@@ -6,7 +6,7 @@ rig_root: /Volumes/SSD980/dsh-safe/wang_pu_tong
 artifact_root: /Volumes/SSD980/dsh-safe/wang_pu_tong/plans
 status: approved
 created_at: 2026-12-12T06:00:00Z
-updated_at: 2026-12-13T13:55:00Z
+updated_at: 2026-12-14T02:00:00Z
 ---
 
 # Requirements: 旺铺通（离线优先收银系统）第一版
@@ -94,7 +94,7 @@ updated_at: 2026-12-13T13:55:00Z
 - 反馈类型包括问题、建议、使用咨询与其他；支持为反馈附加图片（相册/文件选择，最多 3 张，可预览删除），分享与导出时随反馈包一并提供。
 - 反馈页自动生成诊断包：应用版本与构建提交、平台/系统版本、处理器数、设备型号（平台可获取时）、店铺身份短哈希、拓扑档位与设备角色、同步状态摘要（配对设备数、最近成功同步、失败与缺口计数）、最近应用日志（脱敏）。
 - 诊断包不包含顾客信息、账目明细、商品名称、密钥与完整 store_id；提交前可预览、可关闭。
-- 支持一键复制反馈文本与系统分享；平台不支持分享时回退复制或保存文件。
+- 支持系统分享与导出反馈包；平台不支持分享时提示用户改用导出反馈包保存 ZIP。
 - GitHub Issues 为工程侧唯一可执行队列；提供 Issue 表单与分诊规则，外部反馈由内部整理后进入 `github-issue-triage`。
 
 ### 11. 反馈闭环（Phase 7）
@@ -111,9 +111,16 @@ updated_at: 2026-12-13T13:55:00Z
 - 新增可选反馈中继服务（Cloudflare Worker 免费计划优先）：App 配置中继地址后提供「在线提交」，老板无需注册、登录或拥有 GitHub 账号。
 - 中继服务接收反馈包（反馈编号、类型、描述、脱敏诊断 Markdown、应用版本、平台），校验后使用服务端保存的 GitHub 凭据在公开仓库创建 Issue，标签 `source:user-feedback`、`needs-triage`，返回 Issue 编号与链接。
 - 凭据边界：GitHub PAT 只存 Worker Secret；App 不包含 GitHub 凭据；App 仅携带低权限调用令牌。服务端不记录反馈正文与联系方式。
-- 隐私边界：在线提交不携带联系方式与图片附件；需要回访或图片的用户继续使用「发送反馈」手动渠道；公开 Issue 中不出现联系方式。
-- 离线与失败降级：中继未配置、不可达或返回错误时，保留本地反馈与编号，提示用户使用复制/发送反馈，不阻塞反馈记录。
+- 隐私边界：在线提交不携带联系方式；图片在 Phase 9 起作为公开 Release 附件提交（用户可选手动发送/导出替代）；公开 Issue 中不出现联系方式。
+- 离线与失败降级：中继未配置、不可达或返回错误时，保留本地反馈与编号，提示用户使用发送反馈或导出反馈包，不阻塞反馈记录。
 - 部署与运维：Worker 提供本地单元测试与 GitHub Actions 部署（Cloudflare API Token、Account ID、GitHub PAT、App 令牌均存 GitHub Secrets）；提供部署文档与回滚说明。
+
+### 13. 反馈图片完整传递（Phase 9）
+
+- 图片附件必须完整传递，不得只传名称：完整反馈包预览显示实际缩略图；发送反馈与导出反馈包统一生成 ZIP 包（`feedback.md` + `attachments/` 图片），分享时至少包含这份完整包，不再出现「只有图片没有正文」。
+- 在线提交必须携带图片：App 将图片以 base64 交给中继，Worker 上传为 GitHub Release 附件（反馈附件专用 tag），并在 Issue 正文嵌入图片链接；图片上传失败必须提示用户改用发送反馈/导出，不得静默丢失。
+- 移除复制按钮：完整反馈包预览显示实际缩略图；完整图文通过发送反馈或导出反馈包（ZIP）提供。
+- `FEEDBACK_GITHUB_TOKEN` 需要 `Issues: Read and write` + `Contents: Read and write`（Release assets）；文档明确权限与隐私边界（图片会作为公开 Release 附件存储）。
 
 ## Out Of Scope
 
