@@ -12,11 +12,11 @@
 
 > 隐私提示：公开 Issue 不应包含联系方式（微信 / 邮箱 / 电话）。`tools/feedback/file_issue.sh` 会自动移除反馈包中的联系方式行；分诊时如发现 Issue 仍含联系方式等个人信息，应提醒删除并视情况按 `security_sensitive` 处理。
 >
-> 图片附件：经在线提交的图片存放于公开 GitHub Release（`feedback-assets` tag），Issue 正文以 Markdown 图片链接引用。分诊时若发现图片含顾客信息、账目明细、商品名称或完整店铺 ID 等敏感内容，按 `security_sensitive` 处理并提醒删除；图片属于公开内容，用户提交前应自行脱敏。
+> 图片附件：经在线提交的图片存放于公开 GitHub Release（`feedback-assets` tag），Issue 正文以 Markdown 图片链接引用；手动渠道（发送反馈 / 导出反馈包）的图片只随 ZIP 反馈包流转，不进入公开网络。分诊时若发现图片含顾客信息、账目明细、商品名称、完整店铺 ID 或密钥等敏感内容，按 `security_sensitive` 处理并提醒删除；图片属于公开内容，用户提交前应自行脱敏。完整图片链路（预览 / 发送 / 导出 / 在线提交）的验收清单见 [docs/feedback.md](../feedback.md#图片链路验收清单)。
 
 ## 分诊步骤
 
-1. **完整性检查**：确认「反馈类型 + 描述」存在；问题类检查复现步骤与诊断信息是否足以定位。不满足时先判 `needs_info`。
+1. **完整性检查**：确认「反馈类型 + 描述」存在；问题类检查复现步骤与诊断信息是否足以定位。不满足时先判 `needs_info`。若 Issue 正文引用了图片链接但链接失效、或用户反馈「图片没带上/只看到文件名」，按图片传递缺陷处理（`reproduced` → `fix`），并提示改用「发送反馈」或「导出反馈包」重新提供完整图文。
 2. **查重**：搜索相同现象或相同诉求的既有 Issue；确认为重复时判 `duplicate`，关联原 Issue 后关闭。
 3. **判定 verdict**：按下方映射表选择唯一 verdict。
 4. **确定 priority**：`reproduced` 与 `not_reproduced` 按业务影响定级；其余 verdict 默认 `p3`（`security_sensitive` 除外，可能为 `p0`/`p1`）。
