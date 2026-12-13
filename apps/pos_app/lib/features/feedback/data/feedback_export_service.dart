@@ -18,6 +18,9 @@ enum FeedbackShareResult { shared, unavailable }
 
 /// 反馈导出能力抽象：选择图片、复制、系统分享与导出反馈包。
 abstract class FeedbackExportService {
+  /// 当前平台是否支持保存反馈包到用户指定位置。
+  bool get canSavePackage;
+
   Future<void> copyText(String text);
 
   Future<FeedbackShareResult> shareText(
@@ -47,6 +50,10 @@ class SystemFeedbackExportService implements FeedbackExportService {
     label: '图片',
     extensions: <String>['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic'],
   );
+
+  @override
+  bool get canSavePackage =>
+      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
   @override
   Future<void> copyText(String text) {
@@ -107,7 +114,10 @@ class SystemFeedbackExportService implements FeedbackExportService {
 
     if (attachments.isNotEmpty) {
       final Directory directory = File(location.path).parent;
-      final Set<String> usedNames = <String>{};
+      final Set<String> usedNames = <String>{
+        for (final FileSystemEntity entity in directory.listSync())
+          if (entity is File) entity.uri.pathSegments.last,
+      };
       for (final FeedbackAttachment attachment in attachments) {
         final File source = File(attachment.path);
         if (!await source.exists()) {

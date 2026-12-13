@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -9,7 +10,7 @@ import '../app_info.dart';
 typedef DeviceModelCommandRunner =
     Future<ProcessResult> Function(String executable, List<String> arguments);
 
-/// 尽力读取设备型号；平台不支持或读取失败时返回 null。
+/// 尽力读取设备型号；平台不支持、读取失败或超时时返回 null。
 Future<String?> readDeviceModel({
   String? platform,
   DeviceModelCommandRunner? commandRunner,
@@ -22,10 +23,10 @@ Future<String?> readDeviceModel({
   try {
     return switch (os) {
       'android' => _parseDeviceModel(
-        await runner('getprop', <String>['ro.product.model']),
+        await _runWithTimeout(runner, 'getprop', <String>['ro.product.model']),
       ),
       'windows' => _parseDeviceModel(
-        await runner('powershell', <String>[
+        await _runWithTimeout(runner, 'powershell', <String>[
           '-NoProfile',
           '-NonInteractive',
           '-Command',
@@ -39,8 +40,17 @@ Future<String?> readDeviceModel({
   }
 }
 
-String? _parseDeviceModel(ProcessResult result) {
-  if (result.exitCode != 0) {
+/// 平台命令有界等待，避免命令挂起时阻塞反馈诊断采集。
+Future<ProcessResult> _runWithTimeout(
+  DeviceModelCommandRunner runner,
+  String executable,
+  List<String> arguments,
+) {
+  return runner(executable, arguments).timeout(const Duration(seconds: 2));
+}
+
+String? _parseDeviceModel(ProcessResult? result) {
+  if (result == null || result.exitCode != 0) {
     return null;
   }
   final String value = '${result.stdout}'.trim();

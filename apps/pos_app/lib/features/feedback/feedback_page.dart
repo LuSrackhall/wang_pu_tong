@@ -231,6 +231,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                       hintText: '邮箱、微信或其他方便联系的方式',
                       border: OutlineInputBorder(),
                     ),
+                    onChanged: (_) => setState(() {}),
                   ),
                 ],
               ),
@@ -395,14 +396,24 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                 icon: const Icon(Icons.copy_all_outlined),
                 label: const Text('复制'),
               ),
-              OutlinedButton.icon(
-                key: const ValueKey<String>('feedback-save'),
-                onPressed: _canSubmit ? _exportPackage : null,
-                icon: const Icon(Icons.ios_share_outlined),
-                label: const Text('导出反馈包'),
-              ),
+              if (ref.watch(feedbackExportServiceProvider).canSavePackage)
+                OutlinedButton.icon(
+                  key: const ValueKey<String>('feedback-save'),
+                  onPressed: _canSubmit ? _exportPackage : null,
+                  icon: const Icon(Icons.ios_share_outlined),
+                  label: const Text('导出反馈包'),
+                ),
             ],
           ),
+          if (!ref.watch(feedbackExportServiceProvider).canSavePackage)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '当前平台请使用「发送反馈」或「复制」；导出反馈包仅桌面端支持。',
+                key: const ValueKey<String>('feedback-save-unavailable'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
         ],
       ),
     );

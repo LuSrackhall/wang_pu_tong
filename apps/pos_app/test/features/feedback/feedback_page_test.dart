@@ -392,6 +392,16 @@ void main() {
       expect(find.textContaining('反馈包与 1 张图片已保存到'), findsOneWidget);
     });
 
+    testWidgets('不支持保存的平台隐藏导出按钮并提示使用发送反馈', (WidgetTester tester) async {
+      await _pumpPage(tester, canSavePackage: false);
+
+      expect(find.byKey(const ValueKey<String>('feedback-save')), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('feedback-save-unavailable')),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('设置页意见反馈入口可进入反馈页', (WidgetTester tester) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -476,6 +486,7 @@ Future<_FakeFeedbackExportService> _pumpPage(
   bool settle = true,
   List<FeedbackAttachment> imagesToPick = const <FeedbackAttachment>[],
   Object? pickError,
+  bool canSavePackage = true,
 }) async {
   tester.view.physicalSize = const Size(800, 2400);
   tester.view.devicePixelRatio = 1.0;
@@ -484,7 +495,8 @@ Future<_FakeFeedbackExportService> _pumpPage(
   final _FakeFeedbackExportService service = _FakeFeedbackExportService()
     ..shareResult = shareResult
     ..imagesToPick = imagesToPick
-    ..pickError = pickError;
+    ..pickError = pickError
+    ..canSavePackage = canSavePackage;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -547,6 +559,9 @@ class _FakeFeedbackExportService implements FeedbackExportService {
   List<FeedbackAttachment> imagesToPick = const <FeedbackAttachment>[];
   Object? pickError;
   int pickCalls = 0;
+
+  @override
+  bool canSavePackage = true;
 
   @override
   Future<void> copyText(String text) async {
