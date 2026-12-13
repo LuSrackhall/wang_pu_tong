@@ -4,9 +4,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import 'application/feedback_history_controller.dart';
 import 'data/feedback_diagnostics_collector.dart';
 import 'data/feedback_export_service.dart';
+import 'data/feedback_history_store.dart';
 import 'domain/feedback_models.dart';
 
 /// 意见反馈页：类型选择、描述与联系方式、图片附件、诊断信息与完整反馈包预览。
@@ -21,9 +24,20 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
   final TextEditingController _descriptionController = TextEditingController();
   final TextEditingController _contactController = TextEditingController();
   final List<FeedbackAttachment> _attachments = <FeedbackAttachment>[];
+
+  /// 本次反馈的编号在进入页面时生成一次，预览与导出共用同一编号。
+  late final String _feedbackId;
+  late final DateTime _createdAt;
   FeedbackKind _kind = FeedbackKind.issue;
   bool _includeDiagnostics = true;
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _feedbackId = generateFeedbackId();
+    _createdAt = DateTime.now();
+  }
 
   @override
   void dispose() {
@@ -46,6 +60,8 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
         attachments: List<FeedbackAttachment>.unmodifiable(_attachments),
       ),
       diagnostics: diagnostics,
+      feedbackId: _feedbackId,
+      createdAt: _createdAt,
     );
   }
 
@@ -85,53 +101,60 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
   }
 
   Future<void> _copy() {
-    return _runExport((String markdown) async {
-      await ref.read(feedbackExportServiceProvider).copyText(markdown);
+    return _runExport((FeedbackPackage package) async {
+      await ref
+          .read(feedbackExportServiceProvider)
+          .copyText(package.toMarkdown());
       _showMessage('反馈内容已复制');
+      return true;
     });
   }
 
   Future<void> _share() {
-    return _runExport((String markdown) async {
+    return _runExport((FeedbackPackage package) async {
       final FeedbackExportService service = ref.read(
         feedbackExportServiceProvider,
       );
       final FeedbackShareResult result = await service.shareText(
-        markdown,
+        package.toMarkdown(),
         subject: '旺铺通意见反馈',
-        attachments: List<FeedbackAttachment>.unmodifiable(_attachments),
+        attachments: package.draft.attachments,
       );
       if (result == FeedbackShareResult.unavailable) {
-        await service.copyText(markdown);
+        await service.copyText(package.toMarkdown());
         _showMessage('系统分享不可用，已复制到剪贴板');
       } else {
         _showMessage('已打开系统分享');
       }
+      return true;
     });
   }
 
   Future<void> _exportPackage() {
-    return _runExport((String markdown) async {
-      final List<FeedbackAttachment> attachments =
-          List<FeedbackAttachment>.unmodifiable(_attachments);
+    return _runExport((FeedbackPackage package) async {
+      final List<FeedbackAttachment> attachments = package.draft.attachments;
       final String? path = await ref
           .read(feedbackExportServiceProvider)
           .savePackage(
             feedbackMarkdownFileName(DateTime.now()),
-            markdown,
+            package.toMarkdown(),
             attachments: attachments,
           );
-      if (path != null) {
-        _showMessage(
-          attachments.isEmpty
-              ? '反馈包已保存到 $path'
-              : '反馈包与 ${attachments.length} 张图片已保存到 $path',
-        );
+      if (path == null) {
+        return false;
       }
+      _showMessage(
+        attachments.isEmpty
+            ? '反馈包已保存到 $path'
+            : '反馈包与 ${attachments.length} 张图片已保存到 $path',
+      );
+      return true;
     });
   }
 
-  Future<void> _runExport(Future<void> Function(String markdown) action) async {
+  Future<void> _runExport(
+    Future<bool> Function(FeedbackPackage package) action,
+  ) async {
     if (!_canSubmit) {
       return;
     }
@@ -146,13 +169,27 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
           return;
         }
       }
-      await action(_buildPackage(diagnostics).toMarkdown());
+      final FeedbackPackage package = _buildPackage(diagnostics);
+      final bool succeeded = await action(package);
+      if (succeeded) {
+        await _recordHistory(package);
+      }
     } on Object catch (error) {
       _showMessage('操作失败：$error');
     } finally {
       if (mounted) {
         setState(() => _busy = false);
       }
+    }
+  }
+
+  Future<void> _recordHistory(FeedbackPackage package) async {
+    try {
+      await ref
+          .read(feedbackHistoryStoreProvider)
+          .upsert(FeedbackHistoryEntry.fromPackage(package));
+    } on Object catch (error) {
+      _showMessage('反馈已生成，但写入本地历史失败：$error');
     }
   }
 
@@ -181,6 +218,24 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
+          Card(
+            child: ListTile(
+              key: const ValueKey<String>('feedback-id-card'),
+              leading: const Icon(Icons.tag_outlined),
+              title: const Text('本次反馈编号'),
+              subtitle: SelectableText(
+                _feedbackId,
+                key: const ValueKey<String>('feedback-id'),
+                style: const TextStyle(fontFamily: 'monospace'),
+              ),
+              trailing: TextButton(
+                key: const ValueKey<String>('feedback-history-open'),
+                onPressed: () => context.push('/settings/feedback/history'),
+                child: const Text('我的反馈'),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -414,6 +469,12 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
+          const SizedBox(height: 8),
+          Text(
+            '发送、复制或导出成功后，可到「我的反馈」查看处理进度。',
+            key: const ValueKey<String>('feedback-history-hint'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ],
       ),
     );

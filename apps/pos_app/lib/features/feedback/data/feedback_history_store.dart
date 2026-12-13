@@ -18,6 +18,7 @@ class FeedbackHistoryEntry {
     this.issueUrl,
     this.status = FeedbackIssueState.unknown,
     this.lastCheckedAt,
+    this.issueUpdatedAt,
   });
 
   factory FeedbackHistoryEntry.fromPackage(FeedbackPackage package) {
@@ -40,6 +41,9 @@ class FeedbackHistoryEntry {
   final FeedbackIssueState status;
   final DateTime? lastCheckedAt;
 
+  /// 对应 Issue 在 GitHub 上的最后更新时间；未录入或未知时为 null。
+  final DateTime? issueUpdatedAt;
+
   /// 列表展示用的单行摘要，最长 80 个字符。
   String get summary {
     final String normalized = description
@@ -56,6 +60,7 @@ class FeedbackHistoryEntry {
     String? issueUrl,
     FeedbackIssueState? status,
     DateTime? lastCheckedAt,
+    DateTime? issueUpdatedAt,
   }) {
     return FeedbackHistoryEntry(
       feedbackId: feedbackId,
@@ -67,6 +72,7 @@ class FeedbackHistoryEntry {
       issueUrl: issueUrl ?? this.issueUrl,
       status: status ?? this.status,
       lastCheckedAt: lastCheckedAt ?? this.lastCheckedAt,
+      issueUpdatedAt: issueUpdatedAt ?? this.issueUpdatedAt,
     );
   }
 
@@ -85,6 +91,7 @@ class FeedbackHistoryEntry {
       issueUrl: status.htmlUrl,
       status: status.state,
       lastCheckedAt: checkedAt,
+      issueUpdatedAt: status.updatedAt,
     );
   }
 
@@ -98,6 +105,7 @@ class FeedbackHistoryEntry {
     'issue_url': issueUrl,
     'status': status.wireName,
     'last_checked_at': lastCheckedAt?.toUtc().toIso8601String(),
+    'issue_updated_at': issueUpdatedAt?.toUtc().toIso8601String(),
   };
 
   /// 解析单条记录；关键字段缺失或非法时返回 null。
@@ -118,6 +126,7 @@ class FeedbackHistoryEntry {
     final Object? rawIssueNumber = json['issue_number'];
     final Object? rawIssueUrl = json['issue_url'];
     final Object? rawLastCheckedAt = json['last_checked_at'];
+    final Object? rawIssueUpdatedAt = json['issue_updated_at'];
     final Object? rawKind = json['kind'];
     final Object? rawStatus = json['status'];
     final Object? rawContact = json['contact'];
@@ -136,6 +145,9 @@ class FeedbackHistoryEntry {
           FeedbackIssueState.unknown,
       lastCheckedAt: rawLastCheckedAt is String
           ? DateTime.tryParse(rawLastCheckedAt)
+          : null,
+      issueUpdatedAt: rawIssueUpdatedAt is String
+          ? DateTime.tryParse(rawIssueUpdatedAt)
           : null,
     );
   }

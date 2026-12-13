@@ -35,6 +35,7 @@ void main() {
       issueUrl: 'https://github.com/LuSrackhall/wang_pu_tong/issues/42',
       status: FeedbackIssueState.inProgress,
       lastCheckedAt: DateTime.utc(2026, 12, 13, 6),
+      issueUpdatedAt: DateTime.utc(2026, 12, 13, 5, 30),
     );
 
     await store.upsert(entry);
@@ -51,6 +52,7 @@ void main() {
     expect(actual.issueUrl, entry.issueUrl);
     expect(actual.status, FeedbackIssueState.inProgress);
     expect(actual.lastCheckedAt, entry.lastCheckedAt);
+    expect(actual.issueUpdatedAt, entry.issueUpdatedAt);
   });
 
   test('按反馈编号 upsert 更新既有记录', () async {
@@ -172,6 +174,7 @@ void main() {
     expect(updated.issueNumber, isNull);
     expect(updated.issueUrl, isNull);
     expect(updated.lastCheckedAt, DateTime.utc(2026, 12, 13, 6));
+    expect(updated.issueUpdatedAt, isNull);
   });
 }
 
