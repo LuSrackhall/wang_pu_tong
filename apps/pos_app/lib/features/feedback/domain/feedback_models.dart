@@ -250,9 +250,7 @@ class FeedbackPackage {
     } else {
       for (var index = 0; index < draft.attachments.length; index++) {
         final FeedbackAttachment attachment = draft.attachments[index];
-        buffer.writeln(
-          '- 图片 ${index + 1}：${_tableCell(attachment.name)}',
-        );
+        buffer.writeln('- 图片 ${index + 1}：${_tableCell(attachment.name)}');
       }
     }
 

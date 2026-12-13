@@ -505,9 +505,7 @@ Future<_FakeFeedbackExportService> _pumpPage(
 }
 
 ButtonStyleButton _button(WidgetTester tester, String key) {
-  return tester.widget<ButtonStyleButton>(
-    find.byKey(ValueKey<String>(key)),
-  );
+  return tester.widget<ButtonStyleButton>(find.byKey(ValueKey<String>(key)));
 }
 
 FeedbackAttachment _attachment(String name) {

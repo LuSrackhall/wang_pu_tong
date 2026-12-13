@@ -60,7 +60,10 @@ void main() {
         kind: FeedbackKind.consultation,
         description: '如何使用同步功能',
         attachments: <FeedbackAttachment>[
-          FeedbackAttachment(path: '/tmp/screenshot.png', name: 'screenshot.png'),
+          FeedbackAttachment(
+            path: '/tmp/screenshot.png',
+            name: 'screenshot.png',
+          ),
           FeedbackAttachment(path: '/tmp/photo.jpg', name: 'photo.jpg'),
         ],
       ),

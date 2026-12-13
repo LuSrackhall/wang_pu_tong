@@ -53,8 +53,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     if (_busy) {
       return;
     }
-    final int remaining =
-        FeedbackDraft.maxAttachments - _attachments.length;
+    final int remaining = FeedbackDraft.maxAttachments - _attachments.length;
     if (remaining <= 0) {
       _showMessage('最多添加 ${FeedbackDraft.maxAttachments} 张图片');
       return;
@@ -70,9 +69,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
         _attachments.addAll(picked.take(remaining));
       });
       if (picked.length > remaining) {
-        _showMessage(
-          '最多添加 ${FeedbackDraft.maxAttachments} 张图片，已忽略多余图片',
-        );
+        _showMessage('最多添加 ${FeedbackDraft.maxAttachments} 张图片，已忽略多余图片');
       }
     } on UnimplementedError {
       _showMessage('当前平台暂不支持选择图片');
@@ -176,7 +173,9 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     final FeedbackDiagnostics? previewDiagnostics = _includeDiagnostics
         ? asyncDiagnostics.asData?.value
         : null;
-    final String packagePreview = _buildPackage(previewDiagnostics).toMarkdown();
+    final String packagePreview = _buildPackage(
+      previewDiagnostics,
+    ).toMarkdown();
     return Scaffold(
       appBar: AppBar(title: const Text('意见反馈')),
       body: ListView(
@@ -197,7 +196,9 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                     children: <Widget>[
                       for (final FeedbackKind kind in FeedbackKind.values)
                         ChoiceChip(
-                          key: ValueKey<String>('feedback-kind-${kind.wireName}'),
+                          key: ValueKey<String>(
+                            'feedback-kind-${kind.wireName}',
+                          ),
                           label: Text(kind.label),
                           selected: _kind == kind,
                           onSelected: (bool selected) {
@@ -252,7 +253,9 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                       ),
                       Text(
                         '${_attachments.length}/${FeedbackDraft.maxAttachments}',
-                        key: const ValueKey<String>('feedback-attachment-count'),
+                        key: const ValueKey<String>(
+                          'feedback-attachment-count',
+                        ),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
@@ -265,7 +268,11 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                       spacing: 8,
                       runSpacing: 8,
                       children: <Widget>[
-                        for (var index = 0; index < _attachments.length; index++)
+                        for (
+                          var index = 0;
+                          index < _attachments.length;
+                          index++
+                        )
                           _AttachmentPreview(
                             key: ValueKey<String>('feedback-attachment-$index'),
                             attachment: _attachments[index],
@@ -352,7 +359,9 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: SelectableText(
@@ -429,8 +438,12 @@ class _AttachmentPreview extends StatelessWidget {
             child: Image.file(
               File(attachment.path),
               fit: BoxFit.cover,
-              errorBuilder: (BuildContext context, Object error, StackTrace? stackTrace) =>
-                  const Icon(Icons.image_outlined, size: 32),
+              errorBuilder:
+                  (
+                    BuildContext context,
+                    Object error,
+                    StackTrace? stackTrace,
+                  ) => const Icon(Icons.image_outlined, size: 32),
             ),
           ),
           const SizedBox(height: 4),

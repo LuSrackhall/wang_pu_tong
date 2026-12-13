@@ -17,9 +17,8 @@ class DeviceInfoPage extends ConsumerWidget {
       appBar: AppBar(title: const Text('设备信息')),
       body: asyncInfo.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (Object error, StackTrace stackTrace) => Center(
-          child: Text('设备信息暂不可用：$error'),
-        ),
+        error: (Object error, StackTrace stackTrace) =>
+            Center(child: Text('设备信息暂不可用：$error')),
         data: (DeviceInfo info) => ListView(
           padding: const EdgeInsets.all(16),
           children: <Widget>[
