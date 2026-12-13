@@ -170,6 +170,8 @@ jobs:
     name: Edge / Windows
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     uses: ./.github/workflows/build-windows.yml
+    secrets:
+      FEEDBACK_APP_TOKEN: ${{ secrets.FEEDBACK_APP_TOKEN }}
     with:
       channel: edge
       source_sha: ${{ github.event.workflow_run.head_sha || github.sha }}
