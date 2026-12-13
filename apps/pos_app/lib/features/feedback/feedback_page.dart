@@ -122,7 +122,11 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
         attachments: attachments,
       );
       if (result == FeedbackShareResult.unavailable) {
-        _showMessage('系统分享不可用，请使用「导出反馈包」保存 ZIP 后发送');
+        _showMessage(
+          service.canSavePackage
+              ? '系统分享不可用，请使用「导出反馈包」保存 ZIP 后发送'
+              : '系统分享不可用，请检查系统分享服务后重试',
+        );
         return false;
       }
       _showMessage(
