@@ -1,10 +1,31 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:ledger_core/ledger_core.dart';
 
 /// 诊断包 schema 版本；字段结构变化时递增，便于分诊时识别。
 const int feedbackDiagnosticsSchemaVersion = 1;
+
+/// 反馈编号使用的 Crockford Base32 字符集（去除易混淆的 I/L/O/U）。
+const String _feedbackIdAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/// 生成 `WPT-FB-YYYYMMDD-XXXXXX` 格式的反馈编号。
+String generateFeedbackId({DateTime? now, Random? random}) {
+  final DateTime time = now ?? DateTime.now();
+  final Random source = random ?? Random.secure();
+  final String date =
+      '${time.year.toString().padLeft(4, '0')}'
+      '${time.month.toString().padLeft(2, '0')}'
+      '${time.day.toString().padLeft(2, '0')}';
+  final StringBuffer suffix = StringBuffer();
+  for (var index = 0; index < 6; index++) {
+    suffix.write(
+      _feedbackIdAlphabet[source.nextInt(_feedbackIdAlphabet.length)],
+    );
+  }
+  return 'WPT-FB-$date-$suffix';
+}
 
 /// store_id/device_id 的脱敏短哈希：SHA-256 前 12 位十六进制。
 String? shortIdentifierHash(String? raw) {
@@ -222,22 +243,49 @@ class FeedbackDiagnostics {
 
 /// 一次反馈提交的完整内容：用户草稿与可选诊断信息。
 class FeedbackPackage {
-  const FeedbackPackage({required this.draft, this.diagnostics});
+  FeedbackPackage({
+    required this.draft,
+    this.diagnostics,
+    String? feedbackId,
+    DateTime? createdAt,
+  }) : feedbackId = feedbackId ?? generateFeedbackId(),
+       createdAt = (createdAt ?? DateTime.now()).toUtc();
 
   final FeedbackDraft draft;
   final FeedbackDiagnostics? diagnostics;
 
+  /// 反馈全链路追溯锚点；格式见 [generateFeedbackId]。
+  final String feedbackId;
+
+  /// 反馈创建时间，写入 Markdown frontmatter 供机器读取。
+  final DateTime createdAt;
+
   /// 生成可直接粘贴进 GitHub Issue 的 Markdown 反馈包。
-  String toMarkdown() {
+  String toMarkdown() => _renderMarkdown(includeContact: true);
+
+  /// 生成公开 Issue 使用的 Markdown，自动去除联系方式。
+  String toIssueMarkdown() => _renderMarkdown(includeContact: false);
+
+  String _renderMarkdown({required bool includeContact}) {
+    final FeedbackDiagnostics? diagnostics = this.diagnostics;
     final StringBuffer buffer = StringBuffer()
+      ..writeln('---')
+      ..writeln('feedback_id: $feedbackId')
+      ..writeln('feedback_kind: ${draft.kind.wireName}')
+      ..writeln('created_at: ${createdAt.toUtc().toIso8601String()}')
+      ..writeln('app_version: ${diagnostics?.appVersion ?? 'unknown'}')
+      ..writeln('platform: ${diagnostics?.platform ?? 'unknown'}')
+      ..writeln('---')
+      ..writeln()
       ..writeln('# 旺铺通意见反馈')
       ..writeln()
       ..writeln('## 反馈内容')
       ..writeln()
+      ..writeln('- 反馈编号：$feedbackId')
       ..writeln('- 类型：${draft.kind.label}')
       ..writeln('- 描述：${_tableCell(draft.description)}');
     final String? contact = draft.contact?.trim();
-    if (contact != null && contact.isNotEmpty) {
+    if (includeContact && contact != null && contact.isNotEmpty) {
       buffer.writeln('- 联系方式：${_tableCell(contact)}');
     }
 
@@ -258,7 +306,6 @@ class FeedbackPackage {
       ..writeln()
       ..writeln('## 诊断信息')
       ..writeln();
-    final FeedbackDiagnostics? diagnostics = this.diagnostics;
     if (diagnostics == null) {
       buffer.writeln('未包含诊断信息。');
       return buffer.toString();

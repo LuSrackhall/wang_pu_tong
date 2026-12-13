@@ -66,6 +66,14 @@ if [ -n "$duplicates" ]; then
   fail "duplicate body ids: $duplicates"
 fi
 
+if ! grep -qx 'feedback-id' <<<"$ids"; then
+  fail "template missing feedback-id input"
+fi
+
+if grep -qx 'contact' <<<"$ids"; then
+  fail "template must not contain contact input"
+fi
+
 rubric="$root/docs/feedback/triage-rubric.md"
 if [ ! -f "$rubric" ]; then
   fail "missing docs/feedback/triage-rubric.md"
@@ -82,8 +90,19 @@ else
   done
 fi
 
+feedback_doc="$root/docs/feedback.md"
+if [ ! -f "$feedback_doc" ]; then
+  fail "missing docs/feedback.md"
+elif ! grep -q '修复版本：' "$feedback_doc"; then
+  fail "docs/feedback.md missing 修复版本 convention"
+fi
+
+if [ -f "$rubric" ] && ! grep -q '修复版本：' "$rubric"; then
+  fail "triage-rubric missing 修复版本 convention"
+fi
+
 if [ "$failed" -ne 0 ]; then
   exit 1
 fi
 
-echo "OK: feedback issue template and triage rubric checks passed"
+echo "OK: feedback issue template and triage rubric checks passed (含修复版本回写约定)"

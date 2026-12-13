@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -129,6 +130,86 @@ void main() {
     expect(json.containsKey('amount'), isFalse);
     expect(encoded, isNot(contains('01J8ZQ4V7K2M9R5T3X6B8N0C1D')));
     expect(encoded, isNot(contains('device-abcdefghijklmnopqrstuvwxyz')));
+  });
+
+  group('generateFeedbackId', () {
+    test('输出 WPT-FB-YYYYMMDD-XXXXXX 格式', () {
+      final String id = generateFeedbackId(
+        now: DateTime(2026, 7, 4),
+        random: Random(42),
+      );
+
+      expect(id, matches(RegExp(r'^WPT-FB-20260704-[0-9A-HJKMNP-TV-Z]{6}$')));
+    });
+
+    test('测试可注入时间与随机源', () {
+      final String first = generateFeedbackId(
+        now: DateTime.utc(2026, 12, 13),
+        random: Random(1),
+      );
+      final String second = generateFeedbackId(
+        now: DateTime.utc(2026, 12, 13),
+        random: Random(2),
+      );
+
+      expect(first.startsWith('WPT-FB-20261213-'), isTrue);
+      expect(second.startsWith('WPT-FB-20261213-'), isTrue);
+      expect(first, isNot(second));
+    });
+  });
+
+  test('FeedbackPackage.toMarkdown 输出机器可读 frontmatter 与可见编号', () {
+    final FeedbackPackage package = FeedbackPackage(
+      draft: const FeedbackDraft(
+        kind: FeedbackKind.suggestion,
+        description: '希望支持批量导入',
+      ),
+      diagnostics: _diagnostics(),
+      feedbackId: 'WPT-FB-20261213-ABC123',
+      createdAt: DateTime.utc(2026, 12, 13, 5),
+    );
+
+    final String markdown = package.toMarkdown();
+
+    expect(markdown, startsWith('---\nfeedback_id: WPT-FB-20261213-ABC123\n'));
+    expect(markdown, contains('feedback_kind: suggestion'));
+    expect(markdown, contains('created_at: 2026-12-13T05:00:00.000Z'));
+    expect(markdown, contains('app_version: 0.1.0+1'));
+    expect(markdown, contains('platform: android'));
+    expect(markdown, contains('- 反馈编号：WPT-FB-20261213-ABC123'));
+  });
+
+  test('FeedbackPackage.toIssueMarkdown 去除联系方式但保留反馈编号', () {
+    final FeedbackPackage package = FeedbackPackage(
+      draft: const FeedbackDraft(
+        kind: FeedbackKind.issue,
+        description: '收银页闪退',
+        contact: '13800000000',
+      ),
+      diagnostics: _diagnostics(),
+      feedbackId: 'WPT-FB-20261213-ABC123',
+      createdAt: DateTime.utc(2026, 12, 13, 5),
+    );
+
+    final String markdown = package.toIssueMarkdown();
+
+    expect(markdown, contains('feedback_id: WPT-FB-20261213-ABC123'));
+    expect(markdown, contains('- 反馈编号：WPT-FB-20261213-ABC123'));
+    expect(markdown, isNot(contains('联系方式')));
+    expect(markdown, isNot(contains('13800000000')));
+    expect(package.toMarkdown(), contains('联系方式：13800000000'));
+  });
+
+  test('FeedbackPackage 未显式传入编号时自动生成', () {
+    final FeedbackPackage package = FeedbackPackage(
+      draft: const FeedbackDraft(kind: FeedbackKind.other, description: '其他反馈'),
+    );
+
+    expect(
+      package.feedbackId,
+      matches(RegExp(r'^WPT-FB-\d{8}-[0-9A-HJKMNP-TV-Z]{6}$')),
+    );
+    expect(package.createdAt.isUtc, isTrue);
   });
 }
 
