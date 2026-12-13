@@ -265,6 +265,8 @@ final feedbackDiagnosticsCollectorProvider =
     );
 
 /// 当前诊断信息；逐项失败均降级为未知，不会让反馈入口加载失败。
+/// autoDispose 确保离开反馈页后释放缓存，再次进入时重新采集当前状态。
 final feedbackDiagnosticsProvider = FutureProvider<FeedbackDiagnostics>(
   (Ref ref) => ref.watch(feedbackDiagnosticsCollectorProvider).collect(),
+  isAutoDispose: true,
 );

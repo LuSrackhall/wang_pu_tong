@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_core/ledger_core.dart';
 import 'package:pos_app/app/app_info.dart';
@@ -185,6 +186,49 @@ void main() {
     expect(redacted, isNot(contains('苹果')));
     expect(redacted, isNot(contains('abc123')));
   });
+
+  test('feedbackDiagnosticsProvider 释放后再次读取会重新采集', () async {
+    var now = DateTime.utc(2026, 12, 13, 4);
+    final _CountingCollector collector = _CountingCollector(
+      clock: () => now = now.add(const Duration(minutes: 1)),
+    );
+    final ProviderContainer container = ProviderContainer(
+      overrides: [
+        feedbackDiagnosticsCollectorProvider.overrideWithValue(collector),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final ProviderSubscription<AsyncValue<FeedbackDiagnostics>> firstListen =
+        container.listen(
+          feedbackDiagnosticsProvider,
+          (
+            AsyncValue<FeedbackDiagnostics>? previous,
+            AsyncValue<FeedbackDiagnostics> next,
+          ) {},
+        );
+    final FeedbackDiagnostics first = await container.read(
+      feedbackDiagnosticsProvider.future,
+    );
+    firstListen.close();
+    await container.pump();
+
+    final ProviderSubscription<AsyncValue<FeedbackDiagnostics>> secondListen =
+        container.listen(
+          feedbackDiagnosticsProvider,
+          (
+            AsyncValue<FeedbackDiagnostics>? previous,
+            AsyncValue<FeedbackDiagnostics> next,
+          ) {},
+        );
+    final FeedbackDiagnostics second = await container.read(
+      feedbackDiagnosticsProvider.future,
+    );
+    secondListen.close();
+
+    expect(collector.calls, 2);
+    expect(second.generatedAt.isAfter(first.generatedAt), isTrue);
+  });
 }
 
 String _hash(String value) {
@@ -297,5 +341,17 @@ class _FakeSource implements FeedbackDiagnosticsSource {
       throw StateError('log unavailable');
     }
     return logEntries;
+  }
+}
+
+class _CountingCollector extends FeedbackDiagnosticsCollector {
+  _CountingCollector({super.clock}) : super(_FakeSource());
+
+  int calls = 0;
+
+  @override
+  Future<FeedbackDiagnostics> collect() {
+    calls += 1;
+    return super.collect();
   }
 }
