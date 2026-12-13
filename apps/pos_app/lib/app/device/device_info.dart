@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -7,25 +8,25 @@ import '../app_info.dart';
 
 /// 执行平台命令的函数类型，便于测试设备型号采集。
 typedef DeviceModelCommandRunner =
-    ProcessResult Function(String executable, List<String> arguments);
+    Future<ProcessResult> Function(String executable, List<String> arguments);
 
-/// 尽力读取设备型号；平台不支持或读取失败时返回 null。
-String? readDeviceModel({
+/// 尽力读取设备型号；平台不支持、读取失败或超时时返回 null。
+Future<String?> readDeviceModel({
   String? platform,
   DeviceModelCommandRunner? commandRunner,
-}) {
+}) async {
   final String os = platform ?? Platform.operatingSystem;
   final DeviceModelCommandRunner runner =
       commandRunner ??
       (String executable, List<String> arguments) =>
-          Process.runSync(executable, arguments);
+          Process.run(executable, arguments);
   try {
     return switch (os) {
       'android' => _parseDeviceModel(
-        runner('getprop', <String>['ro.product.model']),
+        await _runWithTimeout(runner, 'getprop', <String>['ro.product.model']),
       ),
       'windows' => _parseDeviceModel(
-        runner('powershell', <String>[
+        await _runWithTimeout(runner, 'powershell', <String>[
           '-NoProfile',
           '-NonInteractive',
           '-Command',
@@ -39,8 +40,17 @@ String? readDeviceModel({
   }
 }
 
-String? _parseDeviceModel(ProcessResult result) {
-  if (result.exitCode != 0) {
+/// 平台命令有界等待，避免命令挂起时阻塞反馈诊断采集。
+Future<ProcessResult> _runWithTimeout(
+  DeviceModelCommandRunner runner,
+  String executable,
+  List<String> arguments,
+) {
+  return runner(executable, arguments).timeout(const Duration(seconds: 2));
+}
+
+String? _parseDeviceModel(ProcessResult? result) {
+  if (result == null || result.exitCode != 0) {
     return null;
   }
   final String value = '${result.stdout}'.trim();
@@ -59,14 +69,23 @@ class DeviceInfo {
     this.deviceModel,
   });
 
-  factory DeviceInfo.current({DeviceModelCommandRunner? commandRunner}) {
+  /// 异步读取设备信息，避免在界面首帧同步执行平台命令。
+  static Future<DeviceInfo> load({
+    String? platform,
+    DeviceModelCommandRunner? commandRunner,
+  }) async {
+    final String os = platform ?? Platform.operatingSystem;
+    final String? deviceModel = await readDeviceModel(
+      platform: os,
+      commandRunner: commandRunner,
+    );
     return DeviceInfo(
       appVersion: AppInfo.version,
-      platform: Platform.operatingSystem,
+      platform: os,
       osVersion: Platform.operatingSystemVersion,
       processorCount: Platform.numberOfProcessors,
       dartVersion: Platform.version,
-      deviceModel: readDeviceModel(commandRunner: commandRunner),
+      deviceModel: deviceModel,
     );
   }
 
@@ -98,4 +117,6 @@ class DeviceInfo {
   }
 }
 
-final deviceInfoProvider = Provider<DeviceInfo>((ref) => DeviceInfo.current());
+final deviceInfoProvider = FutureProvider<DeviceInfo>(
+  (Ref ref) => DeviceInfo.load(),
+);

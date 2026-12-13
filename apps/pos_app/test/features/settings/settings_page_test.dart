@@ -43,8 +43,8 @@ void main() {
       ProviderScope(
         overrides: [
           eventStoreProvider.overrideWith((Ref ref) async => store),
-          deviceInfoProvider.overrideWithValue(
-            const DeviceInfo(
+          deviceInfoProvider.overrideWith(
+            (Ref ref) async => const DeviceInfo(
               appVersion: '9.9.9',
               platform: 'android',
               osVersion: 'Android 14',
@@ -117,8 +117,8 @@ void main() {
       ProviderScope(
         overrides: [
           eventStoreProvider.overrideWith((Ref ref) async => store),
-          deviceInfoProvider.overrideWithValue(
-            const DeviceInfo(
+          deviceInfoProvider.overrideWith(
+            (Ref ref) async => const DeviceInfo(
               appVersion: '9.9.9',
               platform: 'android',
               osVersion: 'Android 14',
@@ -205,8 +205,8 @@ void main() {
       ProviderScope(
         overrides: [
           eventStoreProvider.overrideWith((Ref ref) async => store),
-          deviceInfoProvider.overrideWithValue(
-            const DeviceInfo(
+          deviceInfoProvider.overrideWith(
+            (Ref ref) async => const DeviceInfo(
               appVersion: '9.9.9',
               platform: 'android',
               osVersion: 'Android 14',
@@ -275,8 +275,8 @@ void main() {
       ProviderScope(
         overrides: [
           eventStoreProvider.overrideWith((Ref ref) async => store),
-          deviceInfoProvider.overrideWithValue(
-            const DeviceInfo(
+          deviceInfoProvider.overrideWith(
+            (Ref ref) async => const DeviceInfo(
               appVersion: '9.9.9',
               platform: 'android',
               osVersion: 'Android 14',

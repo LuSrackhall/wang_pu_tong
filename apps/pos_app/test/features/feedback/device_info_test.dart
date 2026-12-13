@@ -11,10 +11,10 @@ void main() {
   });
 
   group('readDeviceModel', () {
-    test('Android 通过 getprop 采集设备型号', () {
-      final String? model = readDeviceModel(
+    test('Android 通过 getprop 采集设备型号', () async {
+      final String? model = await readDeviceModel(
         platform: 'android',
-        commandRunner: (String executable, List<String> arguments) {
+        commandRunner: (String executable, List<String> arguments) async {
           expect(executable, 'getprop');
           expect(arguments, <String>['ro.product.model']);
           return ProcessResult(1, 0, 'Pixel 7\n', '');
@@ -24,10 +24,10 @@ void main() {
       expect(model, 'Pixel 7');
     });
 
-    test('Windows 通过 PowerShell 采集设备型号', () {
-      final String? model = readDeviceModel(
+    test('Windows 通过 PowerShell 采集设备型号', () async {
+      final String? model = await readDeviceModel(
         platform: 'windows',
-        commandRunner: (String executable, List<String> arguments) {
+        commandRunner: (String executable, List<String> arguments) async {
           expect(executable, 'powershell');
           expect(
             arguments,
@@ -40,40 +40,52 @@ void main() {
       expect(model, 'ThinkPad X1');
     });
 
-    test('不支持平台或读取失败时返回 null', () {
+    test('不支持平台或读取失败时返回 null', () async {
       expect(
-        readDeviceModel(
+        await readDeviceModel(
           platform: 'linux',
-          commandRunner: (String executable, List<String> arguments) =>
+          commandRunner: (String executable, List<String> arguments) async =>
               throw StateError('must not run'),
         ),
         isNull,
       );
       expect(
-        readDeviceModel(
+        await readDeviceModel(
           platform: 'android',
-          commandRunner: (String executable, List<String> arguments) =>
+          commandRunner: (String executable, List<String> arguments) async =>
               ProcessResult(1, 1, '', 'error'),
         ),
         isNull,
       );
       expect(
-        readDeviceModel(
+        await readDeviceModel(
           platform: 'windows',
-          commandRunner: (String executable, List<String> arguments) =>
+          commandRunner: (String executable, List<String> arguments) async =>
               throw const ProcessException('powershell', <String>[]),
         ),
         isNull,
       );
       expect(
-        readDeviceModel(
+        await readDeviceModel(
           platform: 'android',
-          commandRunner: (String executable, List<String> arguments) =>
+          commandRunner: (String executable, List<String> arguments) async =>
               ProcessResult(1, 0, '  \n', ''),
         ),
         isNull,
       );
     });
+  });
+
+  test('DeviceInfo.load 异步采集设备信息', () async {
+    final DeviceInfo info = await DeviceInfo.load(
+      platform: 'android',
+      commandRunner: (String executable, List<String> arguments) async =>
+          ProcessResult(1, 0, 'Pixel 8\n', ''),
+    );
+
+    expect(info.platform, 'android');
+    expect(info.deviceModel, 'Pixel 8');
+    expect(info.deviceModelLabel, 'Pixel 8');
   });
 
   test('DeviceInfo 在型号未知时降级为「未知」', () {

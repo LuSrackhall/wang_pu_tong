@@ -17,8 +17,10 @@ String? shortIdentifierHash(String? raw) {
 
 /// 反馈类型。
 enum FeedbackKind {
-  issue('issue', '问题反馈'),
-  suggestion('suggestion', '功能建议');
+  issue('issue', '问题'),
+  suggestion('suggestion', '建议'),
+  consultation('consultation', '使用咨询'),
+  other('other', '其他');
 
   const FeedbackKind(this.wireName, this.label);
 
@@ -36,6 +38,19 @@ enum FeedbackKind {
   }
 }
 
+/// 反馈图片附件：只记录本地文件引用，不读取图片内容。
+class FeedbackAttachment {
+  const FeedbackAttachment({
+    required this.path,
+    required this.name,
+    this.mimeType,
+  });
+
+  final String path;
+  final String name;
+  final String? mimeType;
+}
+
 /// 用户填写的反馈草稿。
 class FeedbackDraft {
   const FeedbackDraft({
@@ -43,7 +58,11 @@ class FeedbackDraft {
     required this.description,
     this.contact,
     this.includeDiagnostics = true,
+    this.attachments = const <FeedbackAttachment>[],
   });
+
+  /// 单次反馈最多可附加的图片数量。
+  static const int maxAttachments = 3;
 
   final FeedbackKind kind;
   final String description;
@@ -51,6 +70,8 @@ class FeedbackDraft {
 
   /// 是否随反馈附带自动诊断信息，默认附带。
   final bool includeDiagnostics;
+
+  final List<FeedbackAttachment> attachments;
 }
 
 /// 同步子系统摘要。
@@ -218,6 +239,19 @@ class FeedbackPackage {
     final String? contact = draft.contact?.trim();
     if (contact != null && contact.isNotEmpty) {
       buffer.writeln('- 联系方式：${_tableCell(contact)}');
+    }
+
+    buffer
+      ..writeln()
+      ..writeln('## 图片附件')
+      ..writeln();
+    if (draft.attachments.isEmpty) {
+      buffer.writeln('（无附件）');
+    } else {
+      for (var index = 0; index < draft.attachments.length; index++) {
+        final FeedbackAttachment attachment = draft.attachments[index];
+        buffer.writeln('- 图片 ${index + 1}：${_tableCell(attachment.name)}');
+      }
     }
 
     buffer

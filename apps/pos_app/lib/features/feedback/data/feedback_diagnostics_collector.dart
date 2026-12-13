@@ -14,7 +14,7 @@ import '../domain/feedback_models.dart';
 
 /// 反馈诊断数据源；任一方法抛出异常时，采集器降级为「未知」。
 abstract interface class FeedbackDiagnosticsSource {
-  DeviceInfo loadDeviceInfo();
+  Future<DeviceInfo?> loadDeviceInfo();
 
   Future<String?> loadStoreId();
 
@@ -38,7 +38,7 @@ class RiverpodFeedbackDiagnosticsSource implements FeedbackDiagnosticsSource {
   final Ref _ref;
 
   @override
-  DeviceInfo loadDeviceInfo() => _ref.read(deviceInfoProvider);
+  Future<DeviceInfo?> loadDeviceInfo() => _ref.read(deviceInfoProvider.future);
 
   @override
   Future<String?> loadStoreId() async {
@@ -121,7 +121,7 @@ class FeedbackDiagnosticsCollector {
   final DateTime Function() _clock;
 
   Future<FeedbackDiagnostics> collect() async {
-    final DeviceInfo? deviceInfo = _guardSync(_source.loadDeviceInfo);
+    final DeviceInfo? deviceInfo = await _guard(_source.loadDeviceInfo);
     final String? storeId = await _guard(_source.loadStoreId);
     final String? deviceId = await _guard(_source.loadDeviceId);
     final StoreConfig? config = await _guard(_source.loadStoreConfig);
