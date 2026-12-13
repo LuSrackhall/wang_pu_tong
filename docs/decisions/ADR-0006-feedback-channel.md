@@ -5,6 +5,8 @@
 - **决策人**: mayor（Phase 6「用户反馈渠道」计划，requirements 已批准）
 - **相关**: `docs/feedback.md`、`docs/feedback/triage-rubric.md`、`.github/ISSUE_TEMPLATE/user_feedback.yml`
 
+> 后续变更：Phase 9 已移除复制按钮，发送反馈与导出反馈包统一为 ZIP；图片在线提交见 [ADR-0009](./ADR-0009-feedback-images.md)。本 ADR 的 Phase 6 描述保留为历史记录，以当前 requirements 与 ADR-0009 为准。
+
 ## 背景
 
 旺铺通面向小微商户，第一版没有云端多店、账号体系与后台服务。用户（老板/店员）遇到问题或想提建议时，需要一个上手成本低、离线可用的反馈渠道；工程侧则需要一个可执行、可追溯的问题队列。
