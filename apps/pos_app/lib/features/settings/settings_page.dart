@@ -111,6 +111,16 @@ class SettingsPage extends ConsumerWidget {
           ),
           Card(
             child: ListTile(
+              key: const ValueKey<String>('settings-feedback'),
+              leading: const Icon(Icons.feedback_outlined),
+              title: const Text('意见反馈'),
+              subtitle: const Text('问题反馈、功能建议与诊断信息导出'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push('/settings/feedback'),
+            ),
+          ),
+          Card(
+            child: ListTile(
               key: const ValueKey<String>('settings-change-pin'),
               leading: const Icon(Icons.password_outlined),
               title: const Text('修改管理授权码'),
