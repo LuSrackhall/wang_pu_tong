@@ -16,7 +16,7 @@
 1. **无服务端**：第一版不建设任何反馈收集服务端、账号体系或自动遥测通道；反馈内容只在设备本地生成与保存。
 2. **本地导出**：应用内「设置 → 意见反馈」生成 Markdown 反馈包，支持一键复制、系统分享、保存文件；分享不可用时回退为复制或保存文件。
 3. **诊断包脱敏与可预览**：诊断包只包含应用版本与构建提交、平台/系统版本、处理器数、设备型号（平台可获取时）、店铺身份短哈希（`store_id` / `device_id` 仅 SHA-256 前 12 位）、拓扑档位与设备角色、同步状态摘要、脱敏后的最近日志；不含顾客信息、账目明细、商品名称、密钥与完整 `store_id` / `device_id`；提交前可预览、可关闭。
-4. **GitHub Issues 为唯一可执行队列**：外部反馈由内部支持或实施人员按 `.github/ISSUE_TEMPLATE/user_feedback.yml` 整理为 Issue，再由 `github-issue-triage` 按 `docs/feedback/triage-rubric.md` 分诊（verdict / priority / needs_info）。
+4. **GitHub Issues 为唯一可执行队列**：外部反馈由内部支持或实施人员按 `.github/ISSUE_TEMPLATE/user_feedback.yml` 整理为 Issue；问题类由 `github-issue-triage` 按 `docs/feedback/triage-rubric.md` 分诊（verdict / priority / needs_info），建议类打 `enhancement` 标签由产品评估。
 5. **联系方式可选**：仅用于回访确认，不进入诊断包，不作为必填项。
 
 ## 理由

@@ -28,7 +28,7 @@
 1. 收到用户反馈包后，先按「隐私边界」检查内容；发现敏感信息先脱敏再转交。
 2. 打开 GitHub「新建 Issue」，选择「用户反馈」表单。
 3. 按表单字段录入：类型、描述、复现步骤、诊断信息、联系方式（可选）。
-4. 提交后由 `github-issue-triage` 按 [triage-rubric.md](./feedback/triage-rubric.md) 给出 verdict、priority 与 needs_info 判定。
+4. 问题类反馈提交后由 `github-issue-triage` 按 [triage-rubric.md](./feedback/triage-rubric.md) 给出 verdict、priority 与 needs_info 判定；建议类打 `enhancement` 标签，由产品评估与排期，不进缺陷分诊流程。
 5. 分诊结果进入研发队列；needs_info 的 Issue 由跟进人向用户补充收集信息。
 
 通过「用户反馈」表单创建的 Issue 会自动带上 `source:user-feedback`（来源标记）与 `needs-triage`（待分诊队列）标签。若仓库尚未创建这两个标签，需先在仓库设置的 Labels 中创建，否则 GitHub 会忽略不存在的标签；可运行 `bash tools/ci/check-feedback-template.sh` 验证模板标签配置。
