@@ -470,7 +470,8 @@ void main() {
       expect(historyStore.entries.single.description, '分享反馈');
     });
 
-    testWidgets('取消导出时不写入本地历史', (WidgetTester tester) async {      final _FakeFeedbackHistoryStore historyStore =
+    testWidgets('取消导出时不写入本地历史', (WidgetTester tester) async {
+      final _FakeFeedbackHistoryStore historyStore =
           _FakeFeedbackHistoryStore();
       await _pumpPage(tester, historyStore: historyStore, cancelSave: true);
       await tester.enterText(
@@ -499,7 +500,10 @@ void main() {
         find.byKey(const ValueKey<String>('feedback-share')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey<String>('feedback-copy')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('feedback-copy')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('中继可用时展示在线提交与隐私说明', (WidgetTester tester) async {

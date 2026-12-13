@@ -32,7 +32,8 @@ void main() {
         (Uri uri, String? body) async => _FakeHttpClientResponse(
           jsonEncode(<String, Object?>{
             'issue_number': 42,
-            'issue_url': 'https://github.com/LuSrackhall/wang_pu_tong/issues/42',
+            'issue_url':
+                'https://github.com/LuSrackhall/wang_pu_tong/issues/42',
           }),
           statusCode: 201,
         ),
@@ -76,9 +77,7 @@ void main() {
       final HttpFeedbackRelayClient client = HttpFeedbackRelayClient(
         endpoint: 'https://relay.example.dev',
         requestTimeout: const Duration(milliseconds: 20),
-        httpClient: _FakeHttpClient(
-          (Uri uri, String? body) => never.future,
-        ),
+        httpClient: _FakeHttpClient((Uri uri, String? body) => never.future),
       );
 
       await expectLater(
@@ -227,10 +226,7 @@ void main() {
   });
 }
 
-FeedbackPackage _package({
-  String? contact,
-  String? attachmentName,
-}) {
+FeedbackPackage _package({String? contact, String? attachmentName}) {
   return FeedbackPackage(
     draft: FeedbackDraft(
       kind: FeedbackKind.issue,
@@ -238,7 +234,10 @@ FeedbackPackage _package({
       contact: contact,
       attachments: <FeedbackAttachment>[
         if (attachmentName != null)
-          FeedbackAttachment(path: '/tmp/$attachmentName', name: attachmentName),
+          FeedbackAttachment(
+            path: '/tmp/$attachmentName',
+            name: attachmentName,
+          ),
       ],
     ),
     diagnostics: FeedbackDiagnostics(

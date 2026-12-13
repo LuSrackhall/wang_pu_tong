@@ -238,14 +238,16 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
   ) async {
     try {
       final DateTime checkedAt = DateTime.now().toUtc();
-      await ref.read(feedbackHistoryStoreProvider).upsert(
-        FeedbackHistoryEntry.fromPackage(package).copyWith(
-          issueNumber: result.issueNumber,
-          issueUrl: result.issueUrl,
-          status: FeedbackIssueState.accepted,
-          lastCheckedAt: checkedAt,
-        ),
-      );
+      await ref
+          .read(feedbackHistoryStoreProvider)
+          .upsert(
+            FeedbackHistoryEntry.fromPackage(package).copyWith(
+              issueNumber: result.issueNumber,
+              issueUrl: result.issueUrl,
+              status: FeedbackIssueState.accepted,
+              lastCheckedAt: checkedAt,
+            ),
+          );
     } on Object catch (error) {
       _showMessage('已在线提交，但写入本地历史失败：$error');
     }
@@ -253,9 +255,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
 
   Future<void> _recordHistory(FeedbackPackage package) async {
     try {
-      final FeedbackHistoryStore store = ref.read(
-        feedbackHistoryStoreProvider,
-      );
+      final FeedbackHistoryStore store = ref.read(feedbackHistoryStoreProvider);
       final FeedbackHistoryEntry fresh = FeedbackHistoryEntry.fromPackage(
         package,
       );

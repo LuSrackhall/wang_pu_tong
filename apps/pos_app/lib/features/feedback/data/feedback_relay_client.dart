@@ -85,10 +85,7 @@ class HttpFeedbackRelayClient implements FeedbackRelayClient {
     try {
       return await _submit(package).timeout(requestTimeout);
     } on TimeoutException {
-      throw const FeedbackRelayException(
-        '在线提交超时，请检查网络后重试',
-        code: 'timeout',
-      );
+      throw const FeedbackRelayException('在线提交超时，请检查网络后重试', code: 'timeout');
     }
   }
 
@@ -100,18 +97,12 @@ class HttpFeedbackRelayClient implements FeedbackRelayClient {
       request.headers.contentType = ContentType.json;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (token.isNotEmpty) {
-        request.headers.set(
-          HttpHeaders.authorizationHeader,
-          'Bearer $token',
-        );
+        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       }
       request.write(jsonEncode(buildPayload(package)));
       response = await request.close();
     } on IOException catch (error) {
-      throw FeedbackRelayException(
-        '无法连接反馈中继：$error',
-        code: 'network_error',
-      );
+      throw FeedbackRelayException('无法连接反馈中继：$error', code: 'network_error');
     }
     final String body = await response.transform(utf8.decoder).join();
     final Object? decoded = _tryDecode(body);
@@ -145,16 +136,10 @@ class HttpFeedbackRelayClient implements FeedbackRelayClient {
       final Object? number = decoded['issue_number'];
       final Object? url = decoded['issue_url'];
       if (number is int && url is String && url.trim().isNotEmpty) {
-        return FeedbackRelayResult(
-          issueNumber: number,
-          issueUrl: url.trim(),
-        );
+        return FeedbackRelayResult(issueNumber: number, issueUrl: url.trim());
       }
     }
-    throw const FeedbackRelayException(
-      '反馈中继响应格式不正确',
-      code: 'invalid_response',
-    );
+    throw const FeedbackRelayException('反馈中继响应格式不正确', code: 'invalid_response');
   }
 
   /// 将中继错误码映射为可展示的中文提示。
