@@ -66,8 +66,24 @@ if [ -n "$duplicates" ]; then
   fail "duplicate body ids: $duplicates"
 fi
 
+rubric="$root/docs/feedback/triage-rubric.md"
+if [ ! -f "$rubric" ]; then
+  fail "missing docs/feedback/triage-rubric.md"
+else
+  for verdict in reproduced not_reproduced needs_info not_a_bug duplicate security_sensitive; do
+    if ! grep -q "\`$verdict\`" "$rubric"; then
+      fail "triage-rubric missing Gas City verdict: $verdict"
+    fi
+  done
+  for action in fix test_hardening close ask_reporter defer security_process; do
+    if ! grep -q "\`$action\`" "$rubric"; then
+      fail "triage-rubric missing Gas City action: $action"
+    fi
+  done
+fi
+
 if [ "$failed" -ne 0 ]; then
   exit 1
 fi
 
-echo "OK: feedback issue template checks passed"
+echo "OK: feedback issue template and triage rubric checks passed"
