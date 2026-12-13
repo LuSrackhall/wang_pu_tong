@@ -1,0 +1,105 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger_core/ledger_core.dart';
+import 'package:pos_app/features/feedback/domain/feedback_models.dart';
+
+void main() {
+  group('shortIdentifierHash', () {
+    test('返回 SHA-256 前 12 位十六进制', () {
+      const String raw = 'store-1234567890';
+      final String expected = sha256
+          .convert(utf8.encode(raw))
+          .toString()
+          .substring(0, 12);
+
+      expect(shortIdentifierHash(raw), expected);
+      expect(shortIdentifierHash(raw)!.length, 12);
+    });
+
+    test('空值返回 null', () {
+      expect(shortIdentifierHash(null), isNull);
+      expect(shortIdentifierHash('   '), isNull);
+    });
+  });
+
+  test('FeedbackPackage.toMarkdown 渲染反馈与诊断信息', () {
+    final FeedbackDiagnostics diagnostics = _diagnostics();
+    final String markdown = FeedbackPackage(
+      draft: const FeedbackDraft(
+        kind: FeedbackKind.issue,
+        description: '收银页闪退',
+        contact: '13800000000',
+      ),
+      diagnostics: diagnostics,
+    ).toMarkdown();
+
+    expect(markdown, contains('# 旺铺通意见反馈'));
+    expect(markdown, contains('- 类型：问题反馈'));
+    expect(markdown, contains('- 描述：收银页闪退'));
+    expect(markdown, contains('- 联系方式：13800000000'));
+    expect(markdown, contains('| 应用版本 | 0.1.0+1 |'));
+    expect(markdown, contains('| 构建提交 | abc1234 |'));
+    expect(markdown, contains('| 构建时间 | 1765598400 |'));
+    expect(markdown, contains('| 设备型号 | Pixel 7 |'));
+    expect(markdown, contains('| 店铺 ID（哈希） | aaaaaaaaaaaa |'));
+    expect(markdown, contains('| 设备 ID（哈希） | bbbbbbbbbbbb |'));
+    expect(markdown, contains('| 店铺拓扑 | 店主机档 |'));
+    expect(markdown, contains('| 设备角色 | 店主机 |'));
+    expect(markdown, contains('| 账本事件总数 | 42 |'));
+    expect(markdown, contains('## 最近日志（最多 100 条）'));
+    expect(markdown, contains('INFO 应用启动'));
+  });
+
+  test('未附带诊断信息时明确标注', () {
+    final String markdown = FeedbackPackage(
+      draft: const FeedbackDraft(
+        kind: FeedbackKind.suggestion,
+        description: '希望支持批量导入',
+        includeDiagnostics: false,
+      ),
+    ).toMarkdown();
+
+    expect(markdown, contains('未包含诊断信息。'));
+    expect(markdown, isNot(contains('| 字段 | 值 |')));
+  });
+
+  test('FeedbackDiagnostics.toJson 使用白名单字段与哈希 ID', () {
+    final Map<String, Object?> json = _diagnostics().toJson();
+    final String encoded = jsonEncode(json);
+
+    expect(json['schema_version'], feedbackDiagnosticsSchemaVersion);
+    expect(json['store_id_hash'], 'aaaaaaaaaaaa');
+    expect(json['device_id_hash'], 'bbbbbbbbbbbb');
+    expect(json.containsKey('store_id'), isFalse);
+    expect(json.containsKey('device_id'), isFalse);
+    expect(json.containsKey('amount'), isFalse);
+    expect(encoded, isNot(contains('01J8ZQ4V7K2M9R5T3X6B8N0C1D')));
+    expect(encoded, isNot(contains('device-abcdefghijklmnopqrstuvwxyz')));
+  });
+}
+
+FeedbackDiagnostics _diagnostics() {
+  return FeedbackDiagnostics(
+    generatedAt: DateTime.utc(2026, 12, 13, 4),
+    appVersion: '0.1.0+1',
+    buildCommit: 'abc1234',
+    buildTimestamp: '1765598400',
+    platform: 'android',
+    osVersion: 'Android 14',
+    processorCount: 8,
+    deviceModel: 'Pixel 7',
+    storeIdHash: 'aaaaaaaaaaaa',
+    deviceIdHash: 'bbbbbbbbbbbb',
+    topology: StoreTopology.hub,
+    role: StoreRole.storeHost,
+    pairedDeviceCount: 3,
+    lastSuccessfulSyncAt: DateTime.utc(2026, 12, 13, 3, 50),
+    syncFailureCount: 1,
+    syncGapEventCount: 2,
+    eventCount: 42,
+    lastEventAt: DateTime.utc(2026, 12, 13, 3, 55),
+    recentLogs: <String>['[2026-12-13T03:59:00.000Z] INFO 应用启动'],
+  );
+}
