@@ -29,6 +29,11 @@ export default {
 };
 
 async function handleFeedback(request, env) {
+  const auth = authorize(request, env);
+  if (auth.error) {
+    return json({ error: auth.error }, auth.status);
+  }
+
   const raw = await readLimitedBody(request);
   if (raw.error) {
     return json({ error: raw.error }, raw.status);
@@ -55,6 +60,33 @@ async function handleFeedback(request, env) {
     { issue_number: created.issue_number, issue_url: created.issue_url },
     201,
   );
+}
+
+// 校验 App 调用令牌。未配置 APP_TOKEN 时不启用不安全模式，直接 503。
+function authorize(request, env) {
+  const expected = env && typeof env.APP_TOKEN === 'string' ? env.APP_TOKEN.trim() : '';
+  if (!expected) {
+    return { error: 'relay_not_configured', status: 503 };
+  }
+
+  const header = request.headers.get('authorization') || '';
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  if (!match || !constantTimeEqual(match[1].trim(), expected)) {
+    return { error: 'unauthorized', status: 401 };
+  }
+
+  return {};
+}
+
+function constantTimeEqual(a, b) {
+  if (a.length !== b.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 async function readLimitedBody(request) {

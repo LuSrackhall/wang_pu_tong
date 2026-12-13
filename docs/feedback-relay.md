@@ -19,11 +19,11 @@ Phase 6/7 的反馈渠道要求用户手动导出反馈包，再由内部人员�
 ```
 ┌────────────┐   POST /v1/feedback    ┌──────────────────────┐   POST /repos/.../issues   ┌────────────┐
 │  旺铺通 App │ ─────────────────────▶ │  Cloudflare Worker    │ ─────────────────────────▶ │ GitHub API │
-│ (可选令牌)  │ ◀───────────────────── │  (反馈中继)            │ ◀───────────────────────── │  Issues    │
+│ (Bearer 令牌)│ ◀───────────────────── │  (反馈中继)            │ ◀───────────────────────── │  Issues    │
 └────────────┘   {issue_number,url}   └──────────────────────┘    {number,html_url}         └────────────┘
 ```
 
-- **传输**：App 通过 HTTPS 调用 `POST <relay>/v1/feedback`，请求体为公开版反馈字段；中继返回 `201 {issue_number, issue_url}`。
+- **传输**：App 通过 HTTPS 调用 `POST <relay>/v1/feedback`，请求体为公开版反馈字段；除 `/health` 外所有请求须带 `Authorization: Bearer <APP_TOKEN>`，缺失/错误返回 `401 unauthorized`，Worker 未配置 `APP_TOKEN` 返回 `503 relay_not_configured`；成功返回 `201 {issue_number, issue_url}`。
 - **建 Issue**：中继用服务端 Secret `GITHUB_TOKEN`（GitHub PAT）调用 GitHub REST API 创建 Issue，标题 `[反馈] <编号> <摘要>`，标签 `source:user-feedback`、`needs-triage`，正文为 App 生成的公开版 Markdown（不含联系方式）。
 - **健康检查**：`GET <relay>/health` 返回 `{status:"ok"}`，供部署流水线与运维探活。
 - **无状态**：Worker 不持久化任何请求正文、联系方式或附件；日志只保留无敏感信息的计数与状态。
@@ -70,9 +70,9 @@ Worker 运行时需要两个 Secret（部署脚本通过 `wrangler secret put` �
 | Secret | 来源 | 说明 |
 | --- | --- | --- |
 | `GITHUB_TOKEN` | GitHub Secret `FEEDBACK_GITHUB_TOKEN` | 服务端 GitHub PAT，仅中继使用 |
-| `APP_TOKEN` | GitHub Secret `FEEDBACK_APP_TOKEN` | App 调用中继时携带的调用令牌 |
+| `APP_TOKEN` | GitHub Secret `FEEDBACK_APP_TOKEN` | App 调用中继时携带的调用令牌，**Worker 在 `/v1/feedback` 校验** |
 
-> 说明：当前 Worker 以 `GITHUB_TOKEN` 建 Issue；`APP_TOKEN` 作为 App→中继的调用令牌保留，供后续在 Worker 侧校验调用方时启用。App 端只需持有低权限调用令牌，**永不携带 GitHub 凭据**。
+> 说明：Worker 以 `GITHUB_TOKEN` 建 Issue；`APP_TOKEN` 是 App→中继的必需调用凭据，Worker 在 `/v1/feedback` 校验 `Authorization: Bearer <APP_TOKEN>`。App 端只需持有低权限调用令牌，**永不携带 GitHub 凭据**。
 
 ## 部署
 
@@ -118,7 +118,7 @@ curl -fsS https://<your-worker-url>/health
 App 通过编译期常量读取中继配置，未配置时「在线提交」自动隐藏：
 
 - `GC_FEEDBACK_RELAY_URL`（GitHub **仓库 variable**）：中继根地址，如 `https://wangputong-feedback-relay.<account>.workers.dev`；
-- `GC_FEEDBACK_RELAY_TOKEN`（GitHub **仓库 secret**）：App 调用中继的低权限令牌。
+- `GC_FEEDBACK_RELAY_TOKEN`（GitHub **仓库 secret**）：App 调用中继的低权限令牌，为在线提交**必需**（未注入时 `isAvailable` 仍按端点判断，但服务端会拒绝匿名调用并返回 `401`）。
 
 对应构建工作流（`edge.yml`、`build-windows.yml`、`build-apple.yml`、`build-harmony.yml`）以 `--dart-define` 注入；两者为空时 App 视为不可用，保持手动渠道。
 

@@ -70,8 +70,27 @@ for doc in "$root/docs/feedback-relay.md" "$root/docs/decisions/ADR-0008-feedbac
   fi
 done
 
+# 令牌校验：文档/ADR/Worker 源码需声明鉴权。
+if ! grep -q 'Authorization: Bearer' "$root/docs/feedback-relay.md"; then
+  fail "docs/feedback-relay.md missing 'Authorization: Bearer'"
+fi
+if ! grep -q '401' "$root/docs/decisions/ADR-0008-feedback-relay.md"; then
+  fail "ADR-0008 missing 401 token check description"
+fi
+worker_src="$root/services/feedback_relay/src/index.js"
+if [ -f "$worker_src" ]; then
+  if ! grep -q 'APP_TOKEN' "$worker_src"; then
+    fail "worker src missing APP_TOKEN validation"
+  fi
+  if ! grep -q '401' "$worker_src"; then
+    fail "worker src missing 401 unauthorized handling"
+  fi
+else
+  fail "missing services/feedback_relay/src/index.js"
+fi
+
 if [ "$failed" -ne 0 ]; then
   exit 1
 fi
 
-echo "OK: feedback relay workflow, deploy script, worker config and docs checks passed"
+echo "OK: feedback relay workflow, deploy script, worker config, token check and docs checks passed"

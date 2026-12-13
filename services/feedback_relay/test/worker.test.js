@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 import worker, { buildIssueBody, buildIssueTitle } from '../src/index.js';
 
 const FEEDBACK_ID = 'WPT-FB-20261213-AB12CD';
+const APP_TOKEN = 'test-app-token';
 
 function makeEnv(overrides = {}) {
   return {
     GITHUB_TOKEN: 'test-token',
     GITHUB_REPO: 'owner/repo',
+    APP_TOKEN,
     ...overrides,
   };
 }
@@ -31,10 +33,14 @@ function validPayload(overrides = {}) {
   };
 }
 
-function postRequest(payload, { raw = false } = {}) {
+function postRequest(payload, { raw = false, headers = {} } = {}) {
   return new Request('https://relay.example.com/v1/feedback', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${APP_TOKEN}`,
+      ...headers,
+    },
     body: raw ? payload : JSON.stringify(payload),
   });
 }
@@ -161,6 +167,36 @@ test('超大正文返回 413', async (t) => {
   );
   assert.equal(res.status, 413);
   assert.equal((await res.json()).error, 'payload_too_large');
+});
+
+test('缺失 Authorization 返回 401', async (t) => {
+  stubGithubFetch(t, () => githubOk());
+  const res = await worker.fetch(
+    postRequest(validPayload(), { headers: { Authorization: '' } }),
+    makeEnv(),
+  );
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, 'unauthorized');
+});
+
+test('错误令牌返回 401', async (t) => {
+  stubGithubFetch(t, () => githubOk());
+  const res = await worker.fetch(
+    postRequest(validPayload(), { headers: { Authorization: 'Bearer wrong-token' } }),
+    makeEnv(),
+  );
+  assert.equal(res.status, 401);
+  assert.equal((await res.json()).error, 'unauthorized');
+});
+
+test('未配置 APP_TOKEN 时返回 503', async (t) => {
+  stubGithubFetch(t, () => githubOk());
+  const res = await worker.fetch(
+    postRequest(validPayload()),
+    makeEnv({ APP_TOKEN: '' }),
+  );
+  assert.equal(res.status, 503);
+  assert.equal((await res.json()).error, 'relay_not_configured');
 });
 
 test('非法 JSON 返回 400', async (t) => {
