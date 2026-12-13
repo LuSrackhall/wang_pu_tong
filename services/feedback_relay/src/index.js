@@ -3,7 +3,7 @@
 // 接收 App 提交的反馈，校验后使用服务端 GitHub PAT 创建 Issue。
 // 隐私约束：不记录请求正文与联系方式；日志只保留无敏感信息的计数与状态。
 
-const MAX_BODY_BYTES = 32 * 1024;
+const MAX_BODY_BYTES = 60 * 1024;
 const MAX_DESCRIPTION_CHARS = 4000;
 const MAX_CONTACT_CHARS = 200;
 const FEEDBACK_ID_RE = /^WPT-FB-\d{8}-[A-Z0-9]{6}$/;

@@ -119,15 +119,44 @@ class HttpFeedbackRelayClient implements FeedbackRelayClient {
 
   /// 在线提交载荷：公开字段，不含联系方式与图片附件。
   static Map<String, Object?> buildPayload(FeedbackPackage package) {
+    final FeedbackDiagnostics? diagnostics = package.diagnostics;
     return <String, Object?>{
       'feedback_id': package.feedbackId,
       'kind': package.draft.kind.wireName,
       'created_at': package.createdAt.toUtc().toIso8601String(),
       'description': package.draft.description,
-      'app_version': package.diagnostics?.appVersion,
-      'platform': package.diagnostics?.platform,
-      'diagnostics': package.diagnostics?.toJson(),
+      'app_version': diagnostics?.appVersion,
+      'platform': diagnostics?.platform,
+      'diagnostics': diagnostics == null
+          ? null
+          : _budgetedDiagnosticsJson(diagnostics),
     };
+  }
+
+  /// 诊断日志字符预算；从最新一条向前累加，超出预算的旧日志丢弃。
+  static const int relayLogBudgetChars = 24 * 1024;
+
+  static Map<String, Object?> _budgetedDiagnosticsJson(
+    FeedbackDiagnostics diagnostics,
+  ) {
+    final Map<String, Object?> json = Map<String, Object?>.of(
+      diagnostics.toJson(),
+    );
+    final List<String> logs = diagnostics.recentLogs;
+    if (logs.isEmpty) {
+      return json;
+    }
+    final List<String> kept = <String>[];
+    int used = 0;
+    for (final String log in logs.reversed) {
+      if (used + log.length > relayLogBudgetChars) {
+        break;
+      }
+      used += log.length;
+      kept.add(log);
+    }
+    json['recent_logs'] = kept.reversed.toList(growable: false);
+    return json;
   }
 
   /// 解析成功响应；缺少合法的 `issue_number`/`issue_url` 视为非法响应。

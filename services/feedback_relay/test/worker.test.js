@@ -160,13 +160,34 @@ test('空描述返回 400', async (t) => {
 
 test('超大正文返回 413', async (t) => {
   stubGithubFetch(t, () => githubOk());
-  const big = 'x'.repeat(40 * 1024);
+  const big = 'x'.repeat(61 * 1024);
   const res = await worker.fetch(
     postRequest(validPayload({ description: big })),
     makeEnv(),
   );
   assert.equal(res.status, 413);
   assert.equal((await res.json()).error, 'payload_too_large');
+});
+
+test('描述过长返回 400', async (t) => {
+  stubGithubFetch(t, () => githubOk());
+  const res = await worker.fetch(
+    postRequest(validPayload({ description: 'x'.repeat(5000) })),
+    makeEnv(),
+  );
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error, 'description_too_long');
+});
+
+test('诊断日志较大（32–60KB 区间）仍可提交', async (t) => {
+  const calls = stubGithubFetch(t, () => githubOk(9));
+  const recentLogs = Array.from({ length: 10 }, () => 'y'.repeat(4000));
+  const res = await worker.fetch(
+    postRequest(validPayload({ diagnostics: { app_version: '1.0.0', recent_logs: recentLogs } })),
+    makeEnv(),
+  );
+  assert.equal(res.status, 201);
+  assert.equal(calls.length, 1);
 });
 
 test('缺失 Authorization 返回 401', async (t) => {

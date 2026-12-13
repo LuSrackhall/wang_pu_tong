@@ -223,10 +223,53 @@ void main() {
       expect(FeedbackRelayConfig.endpoint, '');
       expect(FeedbackRelayConfig.token, '');
     });
+
+    test('大量诊断日志时载荷受预算约束且保留最新条目', () {
+      final List<String> logs = <String>[
+        for (int i = 0; i < 100; i++)
+          '[${i.toString().padLeft(3, '0')}] ${'x' * 4080}',
+      ];
+      final Map<String, Object?> payload = HttpFeedbackRelayClient.buildPayload(
+        _package(recentLogs: logs),
+      );
+
+      expect(jsonEncode(payload).length, lessThan(60 * 1024));
+      final Map<String, Object?> diagnostics =
+          payload['diagnostics']! as Map<String, Object?>;
+      final List<Object?> kept = diagnostics['recent_logs']! as List<Object?>;
+      expect(kept, isNotEmpty);
+      expect(kept.last, logs.last);
+      expect(kept.contains(logs.first), isFalse);
+      final int totalChars = kept.fold<int>(
+        0,
+        (int sum, Object? log) => sum + (log! as String).length,
+      );
+      expect(
+        totalChars,
+        lessThanOrEqualTo(HttpFeedbackRelayClient.relayLogBudgetChars),
+      );
+    });
+
+    test('少量诊断日志原样保留', () {
+      final List<String> logs = <String>[
+        '[2026-12-13T03:59:00.000Z] INFO 应用启动',
+        '[2026-12-13T03:59:30.000Z] WARN 网络抖动',
+      ];
+      final Map<String, Object?> payload = HttpFeedbackRelayClient.buildPayload(
+        _package(recentLogs: logs),
+      );
+      final Map<String, Object?> diagnostics =
+          payload['diagnostics']! as Map<String, Object?>;
+      expect(diagnostics['recent_logs'], logs);
+    });
   });
 }
 
-FeedbackPackage _package({String? contact, String? attachmentName}) {
+FeedbackPackage _package({
+  String? contact,
+  String? attachmentName,
+  List<String>? recentLogs,
+}) {
   return FeedbackPackage(
     draft: FeedbackDraft(
       kind: FeedbackKind.issue,
@@ -259,7 +302,8 @@ FeedbackPackage _package({String? contact, String? attachmentName}) {
       syncGapEventCount: 0,
       eventCount: 42,
       lastEventAt: DateTime.utc(2026, 12, 13, 3, 59),
-      recentLogs: const <String>['[2026-12-13T03:59:00.000Z] INFO 应用启动'],
+      recentLogs:
+          recentLogs ?? const <String>['[2026-12-13T03:59:00.000Z] INFO 应用启动'],
     ),
     feedbackId: 'WPT-FB-20261213-ABC123',
     createdAt: DateTime.utc(2026, 12, 13, 4),
