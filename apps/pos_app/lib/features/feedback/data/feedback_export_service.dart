@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,20 +17,24 @@ final feedbackExportServiceProvider = Provider<FeedbackExportService>(
 /// 系统分享结果；`unavailable` 时调用方回退到剪贴板。
 enum FeedbackShareResult { shared, unavailable }
 
-/// 反馈导出能力抽象：选择图片、复制、系统分享与导出反馈包。
+/// 反馈导出能力抽象：选择图片、复制、系统分享 ZIP 反馈包与导出 ZIP 反馈包。
 abstract class FeedbackExportService {
   /// 当前平台是否支持保存反馈包到用户指定位置。
   bool get canSavePackage;
 
+  /// 仅复制文字；图片无法进入剪贴板。
   Future<void> copyText(String text);
 
-  Future<FeedbackShareResult> shareText(
-    String text, {
+  /// 生成 ZIP 反馈包（feedback.md + attachments）并作为单一文件分享。
+  Future<FeedbackShareResult> sharePackage(
+    String suggestedName,
+    String content, {
     String? subject,
+    String? shareText,
     List<FeedbackAttachment> attachments = const <FeedbackAttachment>[],
   });
 
-  /// 保存 Markdown 反馈包，并在同一目录写入附件副本；用户取消时返回 null。
+  /// 保存 ZIP 反馈包；用户取消时返回 null。
   Future<String?> savePackage(
     String suggestedName,
     String content, {
@@ -61,25 +66,36 @@ class SystemFeedbackExportService implements FeedbackExportService {
   }
 
   @override
-  Future<FeedbackShareResult> shareText(
-    String text, {
+  Future<FeedbackShareResult> sharePackage(
+    String suggestedName,
+    String content, {
     String? subject,
+    String? shareText,
     List<FeedbackAttachment> attachments = const <FeedbackAttachment>[],
   }) async {
+    final Uint8List bytes = await buildFeedbackZipBytes(
+      markdown: content,
+      attachments: attachments,
+    );
     try {
-      final List<XFile> files = <XFile>[
-        for (final FeedbackAttachment attachment in attachments)
-          XFile(
-            attachment.path,
-            name: attachment.name,
-            mimeType: attachment.mimeType,
-          ),
-      ];
+      final Directory tempDirectory = await Directory.systemTemp.createTemp(
+        'wanputong-feedback-',
+      );
+      final File zipFile = File(
+        '${tempDirectory.path}${Platform.pathSeparator}$suggestedName',
+      );
+      await zipFile.writeAsBytes(bytes, flush: true);
       final ShareResult result = await SharePlus.instance.share(
         ShareParams(
-          text: text,
+          text: shareText ?? '旺铺通意见反馈包，详情见 ZIP 内 feedback.md',
           subject: subject,
-          files: files.isEmpty ? null : files,
+          files: <XFile>[
+            XFile(
+              zipFile.path,
+              name: suggestedName,
+              mimeType: 'application/zip',
+            ),
+          ],
         ),
       );
       return result.status == ShareResultStatus.unavailable
@@ -99,36 +115,22 @@ class SystemFeedbackExportService implements FeedbackExportService {
     final FileSaveLocation? location = await getSaveLocation(
       suggestedName: suggestedName,
       acceptedTypeGroups: <XTypeGroup>[
-        const XTypeGroup(label: 'Markdown', extensions: <String>['md']),
+        const XTypeGroup(label: 'ZIP 反馈包', extensions: <String>['zip']),
       ],
     );
     if (location == null) {
       return null;
     }
+    final Uint8List bytes = await buildFeedbackZipBytes(
+      markdown: content,
+      attachments: attachments,
+    );
     final XFile file = XFile.fromData(
-      utf8.encode(content),
+      bytes,
       name: suggestedName,
-      mimeType: 'text/markdown',
+      mimeType: 'application/zip',
     );
     await file.saveTo(location.path);
-
-    if (attachments.isNotEmpty) {
-      final Directory directory = File(location.path).parent;
-      final Set<String> usedNames = <String>{
-        for (final FileSystemEntity entity in directory.listSync())
-          if (entity is File) entity.uri.pathSegments.last,
-      };
-      for (final FeedbackAttachment attachment in attachments) {
-        final File source = File(attachment.path);
-        if (!await source.exists()) {
-          continue;
-        }
-        final String targetName = _dedupeFileName(attachment.name, usedNames);
-        await source.copy(
-          '${directory.path}${Platform.pathSeparator}$targetName',
-        );
-      }
-    }
     return location.path;
   }
 
@@ -150,32 +152,47 @@ class SystemFeedbackExportService implements FeedbackExportService {
   }
 }
 
-String _dedupeFileName(String rawName, Set<String> usedNames) {
-  final String trimmed = rawName.trim();
-  final String baseName = trimmed.isEmpty
-      ? 'attachment'
-      : trimmed.split(RegExp(r'[/\\]')).last;
-  if (usedNames.add(baseName)) {
-    return baseName;
-  }
-  final int dot = baseName.lastIndexOf('.');
-  final String stem = dot > 0 ? baseName.substring(0, dot) : baseName;
-  final String extension = dot > 0 ? baseName.substring(dot) : '';
-  var index = 2;
-  while (true) {
-    final String candidate = '$stem-$index$extension';
-    if (usedNames.add(candidate)) {
-      return candidate;
+/// 构建 ZIP 反馈包：`feedback.md` 位于根目录，图片位于 `attachments/`。
+Future<Uint8List> buildFeedbackZipBytes({
+  required String markdown,
+  required List<FeedbackAttachment> attachments,
+}) async {
+  final Archive archive = Archive();
+  final List<int> markdownBytes = utf8.encode(markdown);
+  archive.addFile(
+    ArchiveFile('feedback.md', markdownBytes.length, markdownBytes),
+  );
+  for (var index = 0; index < attachments.length; index++) {
+    final FeedbackAttachment attachment = attachments[index];
+    final File source = File(attachment.path);
+    if (!await source.exists()) {
+      throw FileSystemException('图片文件不存在', attachment.path);
     }
-    index += 1;
+    final List<int> bytes = await source.readAsBytes();
+    final String entryName =
+        'attachments/${index + 1}-${_safeZipEntryName(attachment.name)}';
+    archive.addFile(ArchiveFile(entryName, bytes.length, bytes));
   }
+  final List<int>? encoded = ZipEncoder().encode(archive);
+  return Uint8List.fromList(encoded ?? const <int>[]);
 }
 
-/// 反馈 Markdown 的默认文件名，例如 wanputong-feedback-2026-12-13T04-00-00-000Z.md。
-String feedbackMarkdownFileName(DateTime time) {
+String _safeZipEntryName(String rawName) {
+  final String baseName = rawName
+      .trim()
+      .split(RegExp(r'[/\\]'))
+      .lastWhere((String segment) => segment.isNotEmpty, orElse: () => 'image');
+  final String withoutTraversal = baseName == '.' || baseName == '..'
+      ? 'image'
+      : baseName;
+  return withoutTraversal.isEmpty ? 'image' : withoutTraversal;
+}
+
+/// ZIP 反馈包的默认文件名，例如 wanputong-feedback-2026-12-13T04-00-00-000Z.zip。
+String feedbackZipFileName(DateTime time) {
   final String stamp = time.toUtc().toIso8601String().replaceAll(
     RegExp('[:.]'),
     '-',
   );
-  return 'wanputong-feedback-$stamp.md';
+  return 'wanputong-feedback-$stamp.zip';
 }

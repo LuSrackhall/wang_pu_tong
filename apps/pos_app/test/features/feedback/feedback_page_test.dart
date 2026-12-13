@@ -26,10 +26,10 @@ import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/products/data/product_repository_provider.dart';
 
 void main() {
-  test('反馈文件名包含 UTC 时间戳', () {
+  test('反馈 ZIP 文件名包含 UTC 时间戳', () {
     expect(
-      feedbackMarkdownFileName(DateTime.utc(2026, 12, 13, 4, 5, 6, 7)),
-      'wanputong-feedback-2026-12-13T04-05-06-007Z.md',
+      feedbackZipFileName(DateTime.utc(2026, 12, 13, 4, 5, 6, 7)),
+      'wanputong-feedback-2026-12-13T04-05-06-007Z.zip',
     );
   });
 
@@ -202,6 +202,19 @@ void main() {
       await tester.tap(find.text('完整反馈包预览'));
       await tester.pumpAndSettle();
 
+      expect(
+        find.byKey(const ValueKey<String>('feedback-preview-thumbnail-0')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(
+            const ValueKey<String>('feedback-preview-thumbnail-0'),
+          ),
+          matching: find.text('preview.png'),
+        ),
+        findsOneWidget,
+      );
       final SelectableText preview = tester.widget<SelectableText>(
         find.byKey(const ValueKey<String>('feedback-package-preview-text')),
       );
@@ -222,6 +235,7 @@ void main() {
       );
       await tester.pump();
 
+      expect(find.text('复制文字（不含图片）'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey<String>('feedback-copy')));
       await tester.pumpAndSettle();
 
@@ -230,7 +244,7 @@ void main() {
       expect(service.copiedText, contains('描述：希望支持小票自定义'));
       expect(service.copiedText, contains('## 诊断信息'));
       expect(service.copiedText, contains('| 应用版本 | 0.1.0 |'));
-      expect(find.text('反馈内容已复制'), findsOneWidget);
+      expect(find.text('反馈文字已复制（不含图片）；完整图文请使用「发送反馈」或「导出反馈包」'), findsOneWidget);
     });
 
     testWidgets('关闭诊断开关后反馈包不含诊断信息', (WidgetTester tester) async {
@@ -277,7 +291,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(service.copiedText, contains('| 应用版本 | 0.1.0 |'));
-      expect(find.text('反馈内容已复制'), findsOneWidget);
+      expect(find.text('反馈文字已复制（不含图片）；完整图文请使用「发送反馈」或「导出反馈包」'), findsOneWidget);
     });
 
     testWidgets('诊断采集失败时不导出并提示关闭诊断后重试', (WidgetTester tester) async {
@@ -344,12 +358,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
-      expect(service.sharedText, isNotNull);
-      expect(service.copiedText, service.sharedText);
-      expect(find.text('系统分享不可用，已复制到剪贴板'), findsOneWidget);
+      expect(service.sharedContent, isNotNull);
+      expect(service.copiedText, service.sharedContent);
+      expect(find.text('系统分享不可用，已复制反馈文字（不含图片）到剪贴板'), findsOneWidget);
     });
 
-    testWidgets('发送反馈时携带图片附件', (WidgetTester tester) async {
+    testWidgets('发送反馈时生成并分享包含图片的 ZIP 包', (WidgetTester tester) async {
       final _FakeFeedbackExportService service = await _pumpPage(
         tester,
         imagesToPick: <FeedbackAttachment>[_attachment('share.png')],
@@ -366,12 +380,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
+      expect(service.sharedName, isNotNull);
+      expect(service.sharedName, endsWith('.zip'));
+      expect(service.sharedContent, contains('带图分享'));
+      expect(service.sharedShareText, contains('1 张图片'));
       expect(service.sharedAttachments, hasLength(1));
       expect(service.sharedAttachments.single.name, 'share.png');
-      expect(find.text('已打开系统分享'), findsOneWidget);
+      expect(find.text('已打开系统分享（ZIP 反馈包含 1 张图片）'), findsOneWidget);
     });
 
-    testWidgets('导出反馈包使用默认文件名并携带附件', (WidgetTester tester) async {
+    testWidgets('导出反馈包保存 ZIP 并提示图片数量', (WidgetTester tester) async {
       final _FakeFeedbackExportService service = await _pumpPage(
         tester,
         imagesToPick: <FeedbackAttachment>[_attachment('export.png')],
@@ -390,11 +408,12 @@ void main() {
 
       expect(service.savedName, isNotNull);
       expect(service.savedName, startsWith('wanputong-feedback-'));
-      expect(service.savedName, endsWith('.md'));
+      expect(service.savedName, endsWith('.zip'));
       expect(service.savedContent, contains('# 旺铺通意见反馈'));
       expect(service.savedAttachments, hasLength(1));
       expect(service.savedAttachments.single.name, 'export.png');
-      expect(find.textContaining('反馈包与 1 张图片已保存到'), findsOneWidget);
+      expect(find.textContaining('反馈包 ZIP 已保存到'), findsOneWidget);
+      expect(find.textContaining('含 1 张图片'), findsOneWidget);
     });
 
     testWidgets('不支持保存的平台隐藏导出按钮并提示使用发送反馈', (WidgetTester tester) async {
@@ -517,7 +536,8 @@ void main() {
         find.byKey(const ValueKey<String>('feedback-online-privacy')),
         findsOneWidget,
       );
-      expect(find.textContaining('不含联系方式与图片'), findsOneWidget);
+      expect(find.textContaining('不含联系方式'), findsOneWidget);
+      expect(find.textContaining('图片会上传为公开 GitHub 附件'), findsOneWidget);
     });
 
     testWidgets('在线提交成功后写入 accepted 状态与 Issue 编号', (WidgetTester tester) async {
@@ -576,7 +596,8 @@ void main() {
       expect(historyStore.entries, hasLength(1));
       expect(historyStore.entries.single.status, FeedbackIssueState.unknown);
       expect(find.textContaining('在线提交超时'), findsOneWidget);
-      expect(find.textContaining('手动提交'), findsOneWidget);
+      expect(find.textContaining('手动提交'), findsNothing);
+      expect(find.textContaining('「发送反馈」或「导出反馈包」提交'), findsOneWidget);
       expect(_button(tester, 'feedback-submit-online').onPressed, isNotNull);
       expect(
         find.byKey(const ValueKey<String>('feedback-share')),
@@ -743,7 +764,9 @@ FeedbackDiagnostics _diagnostics() {
 
 class _FakeFeedbackExportService implements FeedbackExportService {
   String? copiedText;
-  String? sharedText;
+  String? sharedName;
+  String? sharedContent;
+  String? sharedShareText;
   List<FeedbackAttachment> sharedAttachments = const <FeedbackAttachment>[];
   String? savedName;
   String? savedContent;
@@ -763,12 +786,16 @@ class _FakeFeedbackExportService implements FeedbackExportService {
   }
 
   @override
-  Future<FeedbackShareResult> shareText(
-    String text, {
+  Future<FeedbackShareResult> sharePackage(
+    String suggestedName,
+    String content, {
     String? subject,
+    String? shareText,
     List<FeedbackAttachment> attachments = const <FeedbackAttachment>[],
   }) async {
-    sharedText = text;
+    sharedName = suggestedName;
+    sharedContent = content;
+    sharedShareText = shareText;
     sharedAttachments = attachments;
     return shareResult;
   }

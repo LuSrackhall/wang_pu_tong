@@ -11,6 +11,8 @@
 - 现有标签（渠道、平台等）。
 
 > 隐私提示：公开 Issue 不应包含联系方式（微信 / 邮箱 / 电话）。`tools/feedback/file_issue.sh` 会自动移除反馈包中的联系方式行；分诊时如发现 Issue 仍含联系方式等个人信息，应提醒删除并视情况按 `security_sensitive` 处理。
+>
+> 图片附件：经在线提交的图片存放于公开 GitHub Release（`feedback-assets` tag），Issue 正文以 Markdown 图片链接引用。分诊时若发现图片含顾客信息、账目明细、商品名称或完整店铺 ID 等敏感内容，按 `security_sensitive` 处理并提醒删除；图片属于公开内容，用户提交前应自行脱敏。
 
 ## 分诊步骤
 

@@ -12,7 +12,7 @@ Phase 6/7 的反馈渠道要求用户手动导出反馈包，再由内部人员�
 - 老板点一下即把反馈提交为公开 Issue，无需注册、登录或拥有 GitHub 账号；
 - 中继用服务端保存的 GitHub 凭据创建 Issue，App 内不包含任何 GitHub 凭据。
 
-中继**只做一件事**：校验反馈、用服务端凭据建 Issue、返回编号与链接。它不存储反馈、不做分诊、不做遥测。
+中继**只做两件事**：校验反馈（含图片）、用服务端凭据上传图片并建 Issue、返回编号与链接。它不存储反馈、不做分诊、不做遥测。
 
 ## 架构
 
@@ -20,13 +20,21 @@ Phase 6/7 的反馈渠道要求用户手动导出反馈包，再由内部人员�
 ┌────────────┐   POST /v1/feedback    ┌──────────────────────┐   POST /repos/.../issues   ┌────────────┐
 │  旺铺通 App │ ─────────────────────▶ │  Cloudflare Worker    │ ─────────────────────────▶ │ GitHub API │
 │ (Bearer 令牌)│ ◀───────────────────── │  (反馈中继)            │ ◀───────────────────────── │  Issues    │
-└────────────┘ {ok,issue_number,url}  └──────────────────────┘    {number,html_url}         └────────────┘
+└────────────┘ {ok,issue_number,url}  └──────────┬───────────┘    {number,html_url}         └────────────┘
+                                                  │ POST uploads.github.com/repos/.../releases/:id/assets
+                                                  ▼
+                                       ┌──────────────────────┐
+                                       │ GitHub Release        │
+                                       │ tag feedback-assets   │
+                                       │ (公开图片附件)         │
+                                       └──────────────────────┘
 ```
 
-- **传输**：App 通过 HTTPS 调用 `POST <relay>/v1/feedback`，请求体为公开版反馈字段；除 `/health` 外所有请求须带 `Authorization: Bearer <APP_TOKEN>`，缺失/错误返回 `401 unauthorized`，Worker 未配置 `APP_TOKEN` 返回 `503 relay_not_configured`；成功返回 `201 {ok, issue_number, issue_url}`。
-- **建 Issue**：中继用服务端 Secret `GITHUB_TOKEN`（GitHub PAT）调用 GitHub REST API 创建 Issue，标题 `[反馈] <编号> <摘要>`，标签 `source:user-feedback`、`needs-triage`，正文为 App 生成的公开版 Markdown（不含联系方式）。
+- **传输**：App 通过 HTTPS 调用 `POST <relay>/v1/feedback`，请求体为公开版反馈字段与图片（`images: [{name, mime_type, data_base64}]`）；除 `/health` 外所有请求须带 `Authorization: Bearer <APP_TOKEN>`，缺失/错误返回 `401 unauthorized`，Worker 未配置 `APP_TOKEN` 返回 `503 relay_not_configured`；成功返回 `201 {ok, issue_number, issue_url}`。
+- **图片**：Worker 校验图片（最多 3 张、单张 ≤4MB、总量 ≤8MB、合法 base64），创建或复用 tag 为 `feedback-assets` 的 GitHub Release，通过 `uploads.github.com` 上传为资产，再把 `![图片N](资产URL)` 与附件清单写入 Issue 正文；任一上传失败返回 `502 image_upload_failed`，**不创建缺图 Issue**。
+- **建 Issue**：中继用服务端 Secret `GITHUB_TOKEN`（GitHub PAT）调用 GitHub REST API 创建 Issue，标题 `[反馈] <编号> <摘要>`，标签 `source:user-feedback`、`needs-triage`，正文为 App 生成的公开版 Markdown（不含联系方式，图片以公开链接引用）。
 - **健康检查**：`GET <relay>/health` 返回 `{status:"ok"}`，供部署流水线与运维探活。
-- **无状态**：Worker 不持久化任何请求正文、联系方式或附件；日志只保留无敏感信息的计数与状态。
+- **无状态**：Worker 不持久化任何请求正文、联系方式或附件；日志只保留无敏感信息的计数与状态。图片落在 GitHub Release（公开存储），不在 Worker 内保存。
 
 ## 代码与文件
 
@@ -61,7 +69,7 @@ CI 部署与 Worker 运行涉及以下凭据。**前四个存 GitHub 仓库 Secr
 | `FEEDBACK_GITHUB_TOKEN` | GitHub Secret | 部署时写入 Worker Secret `GITHUB_TOKEN`，用于建 Issue 的 GitHub PAT |
 | `FEEDBACK_APP_TOKEN` | GitHub Secret | 部署时写入 Worker Secret `APP_TOKEN`，App 调用中继的低权限令牌 |
 
-`FEEDBACK_GITHUB_TOKEN` 建议使用 **Fine-grained PAT**，仅授予目标仓库的 **Issues: Read and write** 权限，避免过宽授权。
+`FEEDBACK_GITHUB_TOKEN` 建议使用 **Fine-grained PAT**，需授予目标仓库的 **Issues: Read and write**（建 Issue）与 **Contents: Read and write**（创建 Release 与上传资产）。仅授予 Issues 权限会导致图片上传返回 `502 image_upload_failed`。
 
 ## Worker Secrets
 
@@ -138,14 +146,17 @@ App 通过编译期常量读取中继配置，未配置时「在线提交」自�
 
 ## 隐私边界
 
-- 在线提交**不携带联系方式与图片附件**；需要回访或图片的用户继续使用「发送反馈」手动渠道。
-- 中继**不记录请求正文与联系方式**；日志只保留无敏感信息的计数与状态。
+- 在线提交**不携带联系方式**；需要回访的用户继续使用「发送反馈」手动渠道。
+- 在线提交**携带图片**：图片以 base64 交给中继，上传为**公开 GitHub Release 附件**（`feedback-assets` tag），Issue 正文嵌入图片链接。图片属于公开内容，提交前请先脱敏；上传失败会提示改用发送/导出，不会静默丢图。
+- 中继**不记录请求正文、联系方式与图片内容**；日志只保留无敏感信息的计数与状态。
 - 公开 Issue 正文为 App 生成的公开版 Markdown，只含白名单诊断字段与短哈希，不含顾客信息、账目明细、商品名称、密钥或完整店铺 ID。
 - GitHub PAT 只存 Worker Secret；App 内不含 GitHub 凭据，仅携带低权限调用令牌。
+- 图片资产长期保存在公开 Release 中；如需清理，可在 GitHub Releases 的 `feedback-assets` Release 中删除对应资产。
 
 ## 相关文档
 
 - [ADR-0008：反馈中继](./decisions/ADR-0008-feedback-relay.md)
+- [ADR-0009：反馈图片附件](./decisions/ADR-0009-feedback-images.md)
 - [用户反馈渠道](./feedback.md)
 - [ADR-0006：用户反馈渠道](./decisions/ADR-0006-feedback-channel.md)
 - [ADR-0007：反馈闭环](./decisions/ADR-0007-feedback-loop.md)

@@ -28,10 +28,15 @@ function validPayload(overrides = {}) {
       os_version: 'Windows 11',
       store_id_hash: 'abc123def456',
     },
-    attachments: [{ name: 'screenshot.png', mime_type: 'image/png' }],
     ...overrides,
   };
 }
+
+const IMAGE_PNG = {
+  name: 'screenshot.png',
+  mime_type: 'image/png',
+  data_base64: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64'),
+};
 
 function postRequest(payload, { raw = false, headers = {} } = {}) {
   return new Request('https://relay.example.com/v1/feedback', {
@@ -51,7 +56,7 @@ function stubGithubFetch(t, responder) {
   const calls = [];
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input.url;
-    if (url.startsWith('https://api.github.com')) {
+    if (url.startsWith('https://api.github.com') || url.startsWith('https://uploads.github.com')) {
       calls.push({ url, init });
       return responder(url, init);
     }
@@ -68,6 +73,43 @@ function githubOk(number = 42) {
     JSON.stringify({ number, html_url: `https://github.com/owner/repo/issues/${number}` }),
     { status: 201, headers: { 'Content-Type': 'application/json' } },
   );
+}
+
+// 无图场景的响应器：Release 不存在(404) → 建 Issue。
+function issueOnlyResponder(number = 42) {
+  return (url) => {
+    if (url.includes('/releases/tags/')) {
+      return new Response('{}', { status: 404 });
+    }
+    return githubOk(number);
+  };
+}
+
+// 有图场景的响应器：复用 Release → 上传资产 → 建 Issue。
+function imagesResponder({ number = 42, releaseExists = true, uploadOk = true } = {}) {
+  return (url, init) => {
+    if (url.includes('/releases/tags/feedback-assets')) {
+      return releaseExists
+        ? new Response(JSON.stringify({ id: 900 }), { status: 200 })
+        : new Response('{}', { status: 404 });
+    }
+    if (url.endsWith('/releases') && init?.method === 'POST') {
+      return new Response(JSON.stringify({ id: 901 }), { status: 201 });
+    }
+    if (url.startsWith('https://uploads.github.com')) {
+      if (!uploadOk) {
+        return new Response(JSON.stringify({ message: 'boom' }), { status: 422 });
+      }
+      const name = new URL(url).searchParams.get('name');
+      return new Response(
+        JSON.stringify({
+          browser_download_url: `https://github.com/owner/repo/releases/download/feedback-assets/${name}`,
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return githubOk(number);
+  };
 }
 
 test('GET /health 返回 200 且 ok', async () => {
@@ -119,13 +161,128 @@ test('正文不含联系方式，含反馈编号与诊断白名单字段', () =>
       store_id_hash: 'abc123def456',
       secret_field: 'should-not-appear',
     },
-    attachments: [],
   });
   assert.ok(body.includes(FEEDBACK_ID));
   assert.ok(!body.includes('wx: user-123'));
   assert.ok(!body.includes('联系方式'));
   assert.ok(body.includes('abc123def456'));
   assert.ok(!body.includes('should-not-appear'));
+  assert.ok(!body.includes('## 图片附件'));
+});
+
+test('有图正文嵌入图片 Markdown 链接与附件清单', () => {
+  const body = buildIssueBody(
+    {
+      feedbackId: FEEDBACK_ID,
+      kind: 'issue',
+      description: '截图如下',
+      diagnostics: null,
+    },
+    [
+      { name: 'screenshot.png', url: 'https://example.com/a.png' },
+      { name: 'photo.jpg', url: 'https://example.com/b.jpg' },
+    ],
+  );
+  assert.ok(body.includes('## 图片附件'));
+  assert.ok(body.includes('![图片1](https://example.com/a.png)'));
+  assert.ok(body.includes('![图片2](https://example.com/b.jpg)'));
+  assert.ok(body.includes('- 图片 1：screenshot.png'));
+  assert.ok(body.includes('- 图片 2：photo.jpg'));
+});
+
+test('带图片提交：复用 Release、上传资产并在正文嵌入链接', async (t) => {
+  const calls = stubGithubFetch(t, imagesResponder({ number: 11 }));
+  const res = await worker.fetch(
+    postRequest(validPayload({ images: [IMAGE_PNG] })),
+    makeEnv(),
+  );
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).issue_number, 11);
+
+  const urls = calls.map((c) => c.url);
+  assert.equal(urls[0], 'https://api.github.com/repos/owner/repo/releases/tags/feedback-assets');
+  assert.match(urls[1], /^https:\/\/uploads\.github\.com\/repos\/owner\/repo\/releases\/900\/assets\?name=/);
+  assert.match(urls[2], /\/repos\/owner\/repo\/issues$/);
+
+  const upload = calls[1];
+  assert.equal(upload.init.method, 'POST');
+  assert.equal(upload.init.headers['Content-Type'], 'image/png');
+  const sent = JSON.parse(calls[2].init.body);
+  assert.match(sent.body, /!\[图片1\]\(https:\/\/github\.com\/owner\/repo\/releases\/download\/feedback-assets\/WPT-FB-20261213-AB12CD-1-screenshot\.png\)/);
+  assert.ok(!sent.body.includes('wx: user-123'));
+});
+
+test('带图片提交：Release 不存在时创建 feedback-assets Release', async (t) => {
+  const calls = stubGithubFetch(t, imagesResponder({ number: 12, releaseExists: false }));
+  const res = await worker.fetch(
+    postRequest(validPayload({ images: [IMAGE_PNG] })),
+    makeEnv(),
+  );
+  assert.equal(res.status, 201);
+
+  const createRelease = calls.find(
+    (c) => c.url === 'https://api.github.com/repos/owner/repo/releases' && c.init?.method === 'POST',
+  );
+  assert.ok(createRelease, 'expected release creation call');
+  const body = JSON.parse(createRelease.init.body);
+  assert.equal(body.tag_name, 'feedback-assets');
+  assert.equal(body.prerelease, true);
+});
+
+test('图片上传失败返回 image_upload_failed 且不创建 Issue', async (t) => {
+  const calls = stubGithubFetch(t, imagesResponder({ uploadOk: false }));
+  const res = await worker.fetch(
+    postRequest(validPayload({ images: [IMAGE_PNG] })),
+    makeEnv(),
+  );
+  assert.equal(res.status, 502);
+  assert.equal((await res.json()).error, 'image_upload_failed');
+  assert.ok(!calls.some((c) => c.url.endsWith('/issues')), 'must not create an issue');
+});
+
+test('图片数量超过 3 张返回 400', async (t) => {
+  stubGithubFetch(t, imagesResponder());
+  const res = await worker.fetch(
+    postRequest(validPayload({ images: [IMAGE_PNG, IMAGE_PNG, IMAGE_PNG, IMAGE_PNG] })),
+    makeEnv(),
+  );
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error, 'too_many_images');
+});
+
+test('图片 base64 非法返回 400', async (t) => {
+  stubGithubFetch(t, imagesResponder());
+  const res = await worker.fetch(
+    postRequest(validPayload({ images: [{ name: 'x.png', data_base64: '!!!not-base64!!!' }] })),
+    makeEnv(),
+  );
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error, 'invalid_images');
+});
+
+test('单张图片超过 4MB 返回 400', async (t) => {
+  stubGithubFetch(t, imagesResponder());
+  const big = Buffer.alloc(4 * 1024 * 1024 + 1).toString('base64');
+  const res = await worker.fetch(
+    postRequest(validPayload({ images: [{ name: 'big.png', data_base64: big }] })),
+    makeEnv(),
+  );
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error, 'image_too_large');
+});
+
+test('图片名中的路径分隔符被清理为安全资产名', async (t) => {
+  const calls = stubGithubFetch(t, imagesResponder());
+  const res = await worker.fetch(
+    postRequest(validPayload({ images: [{ name: '../../etc/passwd.png', data_base64: IMAGE_PNG.data_base64 }] })),
+    makeEnv(),
+  );
+  assert.equal(res.status, 201);
+  const upload = calls.find((c) => c.url.startsWith('https://uploads.github.com'));
+  const name = new URL(upload.url).searchParams.get('name');
+  assert.ok(name.endsWith('-passwd.png'));
+  assert.ok(!name.includes('..'));
+  assert.ok(!name.includes('/'));
 });
 
 test('非法反馈编号返回 400', async (t) => {
@@ -161,7 +318,7 @@ test('空描述返回 400', async (t) => {
 
 test('超大正文返回 413', async (t) => {
   stubGithubFetch(t, () => githubOk());
-  const big = 'x'.repeat(61 * 1024);
+  const big = 'x'.repeat(17 * 1024 * 1024);
   const res = await worker.fetch(
     postRequest(validPayload({ description: big })),
     makeEnv(),
