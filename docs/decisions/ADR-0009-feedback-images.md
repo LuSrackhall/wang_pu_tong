@@ -26,6 +26,18 @@ Phase 6/7 已支持在应用内添加图片附件，并随「发送反馈」/「
 6. **PAT 增加 Contents 写权限**：建 Issue 仍需 Issues 读写；上传 Release 资产需 Contents 读写。PAT 仍只存 Worker Secret，App 只持低权限中继令牌。
 7. **隐私提示前置**：反馈页在线提交说明改为「仅发送公开版内容，不含联系方式；图片会上传为公开 GitHub 附件，请先脱敏」；Issue 模板、反馈文档与分诊规则同步声明图片公开，敏感图片按 `security_sensitive` 处理。
 
+## 备选方案：GitHub user-attachments
+
+在网页 Issue 中拖拽/粘贴图片，前端会把图片上传到 `user-attachments`，再在正文插入 `https://github.com/user-attachments/assets/...` 链接。这条路径**无法程序化使用**：
+
+- 网页走的是未公开端点 `POST /upload/policies/assets`（先取 `upload_url` 与 `asset_upload_authenticity_token`，再 multipart 上传），依赖浏览器登录会话与 CSRF，不属于 GitHub 官方 REST/GraphQL API，随时可能变更。
+- 实测（2026-12-14，使用现有 PAT）：`POST https://api.github.com/upload/policies/assets` → `404`；`POST https://github.com/upload/policies/assets`（Bearer + 浏览器头）→ `422`，返回 GitHub「Your browser did something unexpected」错误页；`GET` 同路径 → `404`。
+- 即便逆向成功，也会在某次 GitHub 前端改版后静默失效；对需要长期运行的反馈链路不可接受。官方推荐的程序化替代是 Release assets（本 ADR 的选择）、仓库 Contents 或外部图床。
+
+**Release 方案不会干扰发布构件**：发布链路枚举 Release 的位置全部按 tag 后缀精确匹配——`edge.yml` 用 `gh release list` 后 `grep -- "-${short}$"`，`attach-platform-artifacts.yml` 与 `tools/release/wait-for-edge-release.sh` 用 `releases?per_page=100` 后同样按 `-<short>` 后缀匹配，`release.yml` 只查具体 `v*` tag。`feedback-assets` 既不匹配 `-<sha>$` 也不匹配 `v*`，且 API 返回顺序为最新在前，因此不会被误选。唯一副作用是 Releases 页面多一个 `feedback-assets` prerelease 条目并长期累积公开图片资产（见「后果与风险」）。
+
+**为什么不用 orphan 分支 + Contents**：可避免 Releases 页面出现条目，但图片会永久写入 git 历史、仓库体积不可逆增长，清理远比删除 Release 资产麻烦；反馈低频，Release 方案更易维护。**不能用 draft release**：draft 资产需鉴权才能下载，Issue 正文中的图片会裂，故使用 `prerelease: true`。
+
 ## 理由
 
 - **不引入新存储**：GitHub Release 附件天然公开可访问、与仓库权限和 Issue 同源，符合免费计划与薄服务端约束；不需要 R2 之类的付费对象存储。
