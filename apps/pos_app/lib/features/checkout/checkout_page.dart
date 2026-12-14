@@ -157,6 +157,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         ),
         data: _buildBody,
       ),
+      // 底部摘要与结账按钮放在 bottomNavigationBar 槽位：SnackBar 会排在它之上，不会遮住结账按钮。
+      bottomNavigationBar: checkout.value == null
+          ? null
+          : _buildBottomBar(checkout.value!),
     );
   }
 
@@ -243,9 +247,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   },
                 ),
         ),
-        _buildSummary(state.cart),
-        _buildActions(state),
       ],
+    );
+  }
+
+  Widget _buildBottomBar(CheckoutState state) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[_buildSummary(state.cart), _buildActions(state)],
     );
   }
 
