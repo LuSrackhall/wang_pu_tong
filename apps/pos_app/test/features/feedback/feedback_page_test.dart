@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -221,6 +224,65 @@ void main() {
       expect(preview.data, contains('- 图片 1：preview.png'));
       expect(preview.data, contains('## 最近日志（最多 100 条）'));
       expect(preview.data, contains('INFO 应用启动'));
+    });
+
+    testWidgets('缩略图使用真实文件图像并能解码 PNG', (WidgetTester tester) async {
+      // 真实文件 IO 必须走 runAsync，否则在 testWidgets 的伪异步 zone 里永不完成。
+      final Directory dir = (await tester.runAsync(() async {
+        final Directory created = await Directory.systemTemp.createTemp(
+          'wpt-thumb',
+        );
+        await File('${created.path}/real.png').writeAsBytes(_tinyPngBytes);
+        return created;
+      }))!;
+      addTearDown(() => dir.delete(recursive: true));
+      final String imagePath = '${dir.path}/real.png';
+
+      await _pumpPage(
+        tester,
+        imagesToPick: <FeedbackAttachment>[
+          FeedbackAttachment(path: imagePath, name: 'real.png'),
+        ],
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '真实缩略图',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-add-image')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('完整反馈包预览'));
+      await tester.pumpAndSettle();
+
+      final Finder thumbnail = find.byKey(
+        const ValueKey<String>('feedback-preview-thumbnail-0'),
+      );
+      expect(thumbnail, findsOneWidget);
+      // 缩略图使用 Image.file（RawImage）渲染，而非 errorBuilder 的占位图标。
+      expect(
+        find.descendant(of: thumbnail, matching: find.byType(RawImage)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: thumbnail,
+          matching: find.byIcon(Icons.image_outlined),
+        ),
+        findsNothing,
+      );
+
+      // 临时文件确实是可解码的 1x1 PNG（非空占位），且缩略图指向该文件。
+      await tester.runAsync(() async {
+        final ui.Image decoded = await decodeImageFromList(_tinyPngBytes);
+        expect(decoded.width, 1);
+        expect(decoded.height, 1);
+      });
+      final Image image = tester.widget<Image>(
+        find.descendant(of: thumbnail, matching: find.byType(Image)),
+      );
+      expect(image.image, isA<FileImage>());
+      expect((image.image as FileImage).file.path, imagePath);
     });
 
     testWidgets('页面不再提供复制按钮', (WidgetTester tester) async {
@@ -719,6 +781,19 @@ ButtonStyleButton _button(WidgetTester tester, String key) {
 FeedbackAttachment _attachment(String name) {
   return FeedbackAttachment(path: '/tmp/$name', name: name);
 }
+
+// 1x1 透明 PNG，用于验证缩略图真实解码。
+final Uint8List _tinyPngBytes = Uint8List.fromList(<int>[
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
+  0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+  0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
+  0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+  0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+  0x42, 0x60, 0x82,
+]);
 
 FeedbackDiagnostics _diagnostics() {
   return FeedbackDiagnostics(

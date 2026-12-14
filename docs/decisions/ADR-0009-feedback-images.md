@@ -50,16 +50,16 @@ Phase 6/7 已支持在应用内添加图片附件，并随「发送反馈」/「
 
 - **图片是公开内容**：`feedback-assets` Release 对所有人可读；用户可能上传含敏感信息的截图。已通过反馈页提示、Issue 模板与分诊规则声明，但无法自动识别图片中的敏感内容，仍需人工复核；敏感图片按 `security_sensitive` 关闭或转移处理。
 - **PAT 权限扩大**：从 Issues 读写扩到 Issues + Contents 读写，泄露影响面变大；轮换与最小权限维护见 `docs/feedback-relay.md`「回滚」。上传失败若因权限不足会表现为 `502 image_upload_failed`。
-- **Release 资产累积**：图片资产长期留在 `feedback-assets` Release，无自动清理；反馈低频，暂不引入清理任务，必要时人工删除旧资产。
+- **Release 资产累积**：图片资产长期留在 `feedback-assets` Release，无自动清理；反馈低频，暂不引入清理任务，必要时人工删除旧资产。上传失败批次会尽力 DELETE 已上传资产回滚，避免留下无主公开资产。
 - **请求体变大**：上限 16MB，Worker 内存与耗时随图片增大；已限制 3 张/8MB 总量，正常截图远低于上限。
-- **资产名冲突**：同名资产重复上传会失败或被 GitHub 处理；`safeAssetName` 只做清洗不做唯一化，极端情况下同名图片上传失败并走 fail closed 提示。
+- **资产名冲突**：同名资产重复上传时 GitHub 返回 422；Worker 会按名查找已有资产并复用其 `browser_download_url`（重试自愈），查不到则仍走 fail closed 提示。`safeAssetName` 只做清洗不做唯一化。
 - **中继不可用时仍回落手动渠道**：未配置、不可达或 `image_upload_failed` 时，App 保留本地反馈与编号，提示「发送反馈」/「导出反馈包」，功能不阻塞。
 
 ## 验证方式
 
-- `npm test`（`services/feedback_relay/test/worker.test.js`）：覆盖无图正文、有图正文与附件清单、复用/创建 `feedback-assets` Release、上传顺序与 Issue 链接、上传失败返回 `502 image_upload_failed` 且不建 Issue、超 3 张/超 4MB/非法 base64 返回 `400`、路径穿越资产名清洗、超大请求体拒绝。
+- `npm test`（`services/feedback_relay/test/worker.test.js`）：覆盖无图正文、有图正文与附件清单、复用/创建 `feedback-assets` Release、上传顺序与 Issue 链接、上传失败返回 `502 image_upload_failed` 且不建 Issue、超 3 张/超 4MB/非法 base64 返回 `400`、路径穿越资产名清洗、超大请求体拒绝、重试 422 复用同名资产、上传失败回滚已上传资产。
 - `fvm flutter test apps/pos_app/test/features/feedback/feedback_relay_client_test.dart`：覆盖无图 `images` 为空、有图 base64 与 mime 推断、文件缺失 `image_read_failed`、单张超限 `image_too_large` 且不发请求、默认超时 30 秒。
-- `fvm flutter test apps/pos_app/test/features/feedback/feedback_page_test.dart`：覆盖在线提交失败提示改为「发送反馈」/「导出反馈包」、隐私提示声明图片公开与不含联系方式。
+- `fvm flutter test apps/pos_app/test/features/feedback/feedback_page_test.dart`：覆盖在线提交失败提示改为「发送反馈」/「导出反馈包」、隐私提示声明图片公开与不含联系方式、缩略图真实 PNG 解码。
 - `tools/ci/check-feedback-relay.sh`：静态断言文档仍声明 `Authorization: Bearer`、`401`，Worker 源码含 `APP_TOKEN` 与 `401`。
 
 ## 参考
