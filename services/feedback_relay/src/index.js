@@ -242,8 +242,9 @@ async function uploadImages(env, value) {
   }
 
   const uploaded = [];
-  for (const image of value.images) {
-    const assetName = `${value.feedbackId}-${uploaded.length + 1}-${image.name}`;
+  const createdIds = [];
+  for (const [index, image] of value.images.entries()) {
+    const assetName = `${value.feedbackId}-${index + 1}-${image.name}`;
     const response = await fetch(
       `${GITHUB_UPLOADS}/repos/${env.GITHUB_REPO}/releases/${release.id}/assets?name=${encodeURIComponent(assetName)}`,
       {
@@ -256,16 +257,76 @@ async function uploadImages(env, value) {
       },
     );
     if (!response.ok) {
+      // 重试时同名资产可能已存在（GitHub 返回 422）：复用其链接而非判失败。
+      if (response.status === 422) {
+        const reused = await findExistingAssetUrl(env, release.id, assetName);
+        if (reused) {
+          uploaded.push({ name: image.name, url: reused });
+          continue;
+        }
+      }
       // 不记录响应正文；返回明确错误让 App 引导用户改用发送/导出。
+      await rollbackAssets(env, release.id, createdIds);
       return { error: 'image_upload_failed', status: 502 };
     }
     const data = await response.json();
     if (!data || typeof data.browser_download_url !== 'string') {
+      await rollbackAssets(env, release.id, createdIds);
       return { error: 'image_upload_failed', status: 502 };
+    }
+    if (Number.isInteger(data.id)) {
+      createdIds.push(data.id);
     }
     uploaded.push({ name: image.name, url: data.browser_download_url });
   }
   return { images: uploaded };
+}
+
+// 失败批次尽力回滚，避免留下没有对应 Issue 的孤儿公开资产；回滚失败不影响错误返回。
+async function rollbackAssets(env, releaseId, assetIds) {
+  for (const assetId of assetIds) {
+    try {
+      await fetch(
+        `${GITHUB_API}/repos/${env.GITHUB_REPO}/releases/${releaseId}/assets/${assetId}`,
+        { method: 'DELETE', headers: githubHeaders(env.GITHUB_TOKEN) },
+      );
+    } catch {
+      // 忽略回滚失败：主错误已记录，孤立资产不影响正确性。
+    }
+  }
+}
+
+// 按名字查找已有资产链接。仅在上传返回 422 时调用；翻页以覆盖累积资产。
+async function findExistingAssetUrl(env, releaseId, assetName) {
+  try {
+    let page = 1;
+    for (let guard = 0; guard < 50; guard += 1) {
+      const response = await fetch(
+        `${GITHUB_API}/repos/${env.GITHUB_REPO}/releases/${releaseId}/assets?per_page=100&page=${page}`,
+        { headers: githubHeaders(env.GITHUB_TOKEN) },
+      );
+      if (!response.ok) {
+        return null;
+      }
+      const data = await response.json();
+      if (!Array.isArray(data)) {
+        return null;
+      }
+      const match = data.find(
+        (asset) => asset && asset.name === assetName && typeof asset.browser_download_url === 'string',
+      );
+      if (match) {
+        return match.browser_download_url;
+      }
+      if (data.length < 100) {
+        return null;
+      }
+      page += 1;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 // 创建或复用 feedback-assets Release（公开资产存储）。

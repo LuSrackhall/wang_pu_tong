@@ -103,6 +103,7 @@ function imagesResponder({ number = 42, releaseExists = true, uploadOk = true } 
       const name = new URL(url).searchParams.get('name');
       return new Response(
         JSON.stringify({
+          id: 7000 + Math.floor(Math.random() * 1000),
           browser_download_url: `https://github.com/owner/repo/releases/download/feedback-assets/${name}`,
         }),
         { status: 201, headers: { 'Content-Type': 'application/json' } },
@@ -210,6 +211,75 @@ test('带图片提交：复用 Release、上传资产并在正文嵌入链接', 
   const sent = JSON.parse(calls[2].init.body);
   assert.match(sent.body, /!\[图片1\]\(https:\/\/github\.com\/owner\/repo\/releases\/download\/feedback-assets\/WPT-FB-20261213-AB12CD-1-screenshot\.png\)/);
   assert.ok(!sent.body.includes('wx: user-123'));
+});
+
+test('带图片提交：重试遇到同名资产 422 时复用已有链接', async (t) => {
+  const existingName = 'WPT-FB-20261213-AB12CD-1-screenshot.png';
+  const existingUrl = `https://github.com/owner/repo/releases/download/feedback-assets/${existingName}`;
+  const calls = stubGithubFetch(t, (url, init) => {
+    if (url.includes('/releases/tags/feedback-assets')) {
+      return new Response(JSON.stringify({ id: 900 }), { status: 200 });
+    }
+    if (url.startsWith('https://uploads.github.com')) {
+      return new Response(JSON.stringify({ message: 'already_exists' }), { status: 422 });
+    }
+    if (url.includes('/releases/900/assets') && (!init?.method || init.method === 'GET')) {
+      return new Response(
+        JSON.stringify([{ id: 1, name: existingName, browser_download_url: existingUrl }]),
+        { status: 200 },
+      );
+    }
+    return githubOk(13);
+  });
+
+  const res = await worker.fetch(
+    postRequest(validPayload({ images: [IMAGE_PNG] })),
+    makeEnv(),
+  );
+  assert.equal(res.status, 201);
+
+  const sent = JSON.parse(calls.find((c) => c.url.endsWith('/issues')).init.body);
+  assert.match(sent.body, new RegExp(`!\\[图片1\\]\\(${existingUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`));
+});
+
+test('带图片提交：上传 422 且查不到同名资产时仍判失败并回滚', async (t) => {
+  let uploads = 0;
+  const calls = stubGithubFetch(t, (url, init) => {
+    if (url.includes('/releases/tags/feedback-assets')) {
+      return new Response(JSON.stringify({ id: 900 }), { status: 200 });
+    }
+    if (url.startsWith('https://uploads.github.com')) {
+      uploads += 1;
+      if (uploads === 1) {
+        return new Response(
+          JSON.stringify({
+            id: 5555,
+            browser_download_url: 'https://github.com/owner/repo/releases/download/feedback-assets/first.png',
+          }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ message: 'boom' }), { status: 422 });
+    }
+    if (url.includes('/releases/900/assets') && (!init?.method || init.method === 'GET')) {
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    return githubOk(14);
+  });
+
+  const res = await worker.fetch(
+    postRequest(validPayload({ images: [IMAGE_PNG, IMAGE_PNG] })),
+    makeEnv(),
+  );
+  assert.equal(res.status, 502);
+  assert.equal((await res.json()).error, 'image_upload_failed');
+
+  const rollback = calls.find(
+    (c) => c.url === 'https://api.github.com/repos/owner/repo/releases/900/assets/5555',
+  );
+  assert.ok(rollback, 'expected rollback DELETE for the already-uploaded asset');
+  assert.equal(rollback.init.method, 'DELETE');
+  assert.ok(!calls.some((c) => c.url.endsWith('/issues')), 'must not create an issue');
 });
 
 test('带图片提交：Release 不存在时创建 feedback-assets Release', async (t) => {
