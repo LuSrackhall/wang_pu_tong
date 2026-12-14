@@ -149,10 +149,7 @@ void main() {
       '¥6.00',
     );
 
-    // 等待改价成功的 SnackBar 消失，避免遮挡底部结账按钮。
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
-
+    // #25 回归：SnackBar 仍在显示时，结账按钮也应可点（不得被底部通知遮挡）。
     await tester.tap(find.byKey(const ValueKey<String>('checkout-pay')));
     await tester.pumpAndSettle();
     expect(find.text('结账收款'), findsOneWidget);
