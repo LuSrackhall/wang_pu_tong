@@ -30,6 +30,8 @@ class CheckoutPage extends ConsumerStatefulWidget {
 class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   final TextEditingController _barcodeController = TextEditingController();
   final FocusNode _barcodeFocusNode = FocusNode();
+  final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
+      GlobalKey<ScaffoldMessengerState>();
   MobileScannerController? _scannerController;
   bool _scannerOpen = false;
   bool _busy = false;
@@ -126,41 +128,47 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       }
     });
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('收银'),
-        actions: <Widget>[
-          IconButton(
-            key: const ValueKey<String>('checkout-returns'),
-            tooltip: '退货与冲正',
-            onPressed: () => Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(builder: (_) => const ReturnsPage()),
+    // AppShell 的外层 Scaffold 是嵌套 Scaffold 的根，ScaffoldMessenger 只把
+    // SnackBar 投给根 Scaffold；套一层本页 ScaffoldMessenger 才能按本页
+    // bottomNavigationBar 定位。
+    return ScaffoldMessenger(
+      key: _scaffoldMessengerKey,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('收银'),
+          actions: <Widget>[
+            IconButton(
+              key: const ValueKey<String>('checkout-returns'),
+              tooltip: '退货与冲正',
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(builder: (_) => const ReturnsPage()),
+              ),
+              icon: const Icon(Icons.assignment_return),
             ),
-            icon: const Icon(Icons.assignment_return),
-          ),
-          IconButton(
-            key: const ValueKey<String>('checkout-refresh'),
-            tooltip: '刷新',
-            onPressed: () => ref.invalidate(checkoutControllerProvider),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: checkout.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (Object error, StackTrace stackTrace) => _CheckoutErrorView(
-          message: '$error',
-          onRetry: () {
-            ref.invalidate(checkoutRepositoryProvider);
-            ref.invalidate(checkoutControllerProvider);
-          },
+            IconButton(
+              key: const ValueKey<String>('checkout-refresh'),
+              tooltip: '刷新',
+              onPressed: () => ref.invalidate(checkoutControllerProvider),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
         ),
-        data: _buildBody,
+        body: checkout.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (Object error, StackTrace stackTrace) => _CheckoutErrorView(
+            message: '$error',
+            onRetry: () {
+              ref.invalidate(checkoutRepositoryProvider);
+              ref.invalidate(checkoutControllerProvider);
+            },
+          ),
+          data: _buildBody,
+        ),
+        // 底部摘要与结账按钮放在 bottomNavigationBar 槽位：SnackBar 会排在它之上，不会遮住结账按钮。
+        bottomNavigationBar: checkout.value == null
+            ? null
+            : _buildBottomBar(checkout.value!),
       ),
-      // 底部摘要与结账按钮放在 bottomNavigationBar 槽位：SnackBar 会排在它之上，不会遮住结账按钮。
-      bottomNavigationBar: checkout.value == null
-          ? null
-          : _buildBottomBar(checkout.value!),
     );
   }
 
@@ -741,8 +749,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   }
 
   void _showMessage(String message, {bool error = false}) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
+    _scaffoldMessengerKey.currentState
+      ?..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(message),
