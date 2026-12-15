@@ -21,6 +21,22 @@ BarcodeScanWidgetBuilder _resultBuilder(BarcodeScanResult result) {
       );
 }
 
+void _appendHistoricalDuplicate(SqliteEventStore store, String sku) {
+  store.appendNew(
+    storeId: 'store-test',
+    deviceId: 'device-test',
+    type: 'product.created',
+    payload: <String, Object?>{
+      'product_id': newEventId(),
+      'sku': sku,
+      'name': '历史重复商品',
+      'category': '饮料',
+      'unit': '瓶',
+      'initial_price': 12,
+    },
+  );
+}
+
 void main() {
   late SqliteEventStore store;
   late ProductRepository repository;
@@ -267,5 +283,147 @@ void main() {
       find.byKey(const ValueKey<String>('product-sku-field')),
     );
     expect(skuField.controller!.text, 'SKU-009');
+  });
+
+  testWidgets('已存在 SKU 扫码提示「SKU 已存在：<SKU>」并可取消保持原值', (
+    WidgetTester tester,
+  ) async {
+    repository.createProduct(
+      sku: 'SKU-1',
+      name: '已有商品',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: 3.5,
+    );
+    await pumpEditor(
+      tester,
+      platform: const BarcodeScanPlatform(isAndroid: true),
+      barcodeScanBuilder: _resultBuilder(
+        const BarcodeScanResult(rawValue: 'SKU-1', format: BarcodeFormat.ean13),
+      ),
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+      'SKU-OLD',
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-sku-scan-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('fake-scan-result')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SKU 已存在：SKU-1'), findsOneWidget);
+    expect(find.text('修改'), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    final TextFormField skuField = tester.widget<TextFormField>(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+    );
+    expect(skuField.controller!.text, 'SKU-OLD');
+  });
+
+  testWidgets('已存在 SKU 扫码点「修改」后保留该值', (WidgetTester tester) async {
+    repository.createProduct(
+      sku: 'SKU-1',
+      name: '已有商品',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: 3.5,
+    );
+    await pumpEditor(
+      tester,
+      platform: const BarcodeScanPlatform(isAndroid: true),
+      barcodeScanBuilder: _resultBuilder(
+        const BarcodeScanResult(rawValue: 'SKU-1', format: BarcodeFormat.ean13),
+      ),
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-sku-scan-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('fake-scan-result')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('修改'));
+    await tester.pumpAndSettle();
+
+    final TextFormField skuField = tester.widget<TextFormField>(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+    );
+    expect(skuField.controller!.text, 'SKU-1');
+  });
+
+  testWidgets('历史重复 SKU 提示「SKU 对应多个商品，请手工选择」且不改字段', (
+    WidgetTester tester,
+  ) async {
+    repository.createProduct(
+      sku: 'DUP-1',
+      name: '重复商品 A',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: 10,
+    );
+    _appendHistoricalDuplicate(store, 'DUP-1');
+    await pumpEditor(
+      tester,
+      platform: const BarcodeScanPlatform(isAndroid: true),
+      barcodeScanBuilder: _resultBuilder(
+        const BarcodeScanResult(rawValue: 'DUP-1', format: BarcodeFormat.ean13),
+      ),
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+      '原值',
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-sku-scan-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('fake-scan-result')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SKU 对应多个商品，请手工选择'), findsOneWidget);
+    final TextFormField skuField = tester.widget<TextFormField>(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+    );
+    expect(skuField.controller!.text, '原值');
+  });
+
+  testWidgets('编辑页扫描自身当前 SKU 不提示已存在并正常回填', (WidgetTester tester) async {
+    final ProductRecord product = repository.createProduct(
+      sku: 'SKU-9',
+      name: '编辑商品',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: 3.5,
+    );
+    await pumpEditor(
+      tester,
+      product: product,
+      platform: const BarcodeScanPlatform(isAndroid: true),
+      barcodeScanBuilder: _resultBuilder(
+        const BarcodeScanResult(rawValue: 'SKU-9', format: BarcodeFormat.ean13),
+      ),
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-sku-scan-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('fake-scan-result')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SKU 已存在：SKU-9'), findsNothing);
+    final TextFormField skuField = tester.widget<TextFormField>(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+    );
+    expect(skuField.controller!.text, 'SKU-9');
   });
 }

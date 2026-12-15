@@ -14,6 +14,8 @@ import '../scanner/barcode_scan_dialog.dart';
 import '../scanner/barcode_scan_formats.dart';
 import '../scanner/barcode_scan_subscription.dart';
 import 'application/product_catalog_controller.dart';
+import 'data/product_repository.dart';
+import 'data/product_repository_provider.dart';
 import 'product_formatters.dart';
 
 /// 商品建档 / 编辑表单。
@@ -235,7 +237,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
       if (!mounted || result == null) {
         return;
       }
-      _applySkuScan(result.rawValue, format: result.format);
+      await _applySkuScan(result.rawValue, format: result.format);
       return;
     }
     if (capability == BarcodeScanCapability.hardwareScanner) {
@@ -269,10 +271,10 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
       return;
     }
     _skuScanArmed = false;
-    _applySkuScan(event.code);
+    unawaited(_applySkuScan(event.code));
   }
 
-  void _applySkuScan(String rawValue, {BarcodeFormat? format}) {
+  Future<void> _applySkuScan(String rawValue, {BarcodeFormat? format}) async {
     if (format != null && !isRetailBarcodeFormat(format)) {
       _showSkuScanMessage('不支持的条码格式：${format.name}');
       return;
@@ -282,9 +284,51 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
       _showSkuScanMessage('扫描结果为空，请重新扫描');
       return;
     }
+    final ProductRepository repository = await ref.read(
+      productRepositoryProvider.future,
+    );
+    if (!mounted) {
+      return;
+    }
+    final List<ProductRecord> matches = repository.listProductsBySku(
+      value,
+      excludeProductId: widget.product?.productId,
+    );
+    if (matches.length > 1) {
+      _showSkuScanMessage('SKU 对应多个商品，请手工选择');
+      return;
+    }
+    if (matches.length == 1) {
+      final bool? confirmed = await _showExistingSkuDialog(value);
+      if (confirmed != true || !mounted) {
+        return;
+      }
+    }
     _skuController.value = TextEditingValue(
       text: value,
       selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
+  Future<bool?> _showExistingSkuDialog(String sku) {
+    return showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: Text('SKU 已存在：$sku'),
+        content: const Text('该 SKU 已被其它商品使用，请选择修改或取消。'),
+        actions: <Widget>[
+          TextButton(
+            key: const ValueKey<String>('product-sku-exists-cancel-button'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            key: const ValueKey<String>('product-sku-exists-edit-button'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('修改'),
+          ),
+        ],
+      ),
     );
   }
 
