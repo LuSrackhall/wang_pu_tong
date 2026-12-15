@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 静态断言五条版本解析路径都能解析带 +N 构建号的完整版本串。
+# 按 edge 号口径校验五条版本解析路径与全部构件物版本号的一致性。
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -7,18 +7,10 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 python3 - "$root" <<'PY'
 import pathlib
 import re
+import subprocess
 import sys
 
 root = pathlib.Path(sys.argv[1])
-targets = [
-    (".github/workflows/edge.yml", "python"),
-    (".github/workflows/build-apple.yml", "python"),
-    (".github/workflows/build-harmony.yml", "python"),
-    (".github/workflows/build-windows.yml", "powershell"),
-    (".github/workflows/ci.yml", "powershell"),
-]
-full_sample = "name: sample\nversion: 0.1.0+1\n"
-plain_sample = "name: sample\nversion: 1.2.3\n"
 failed = False
 
 
@@ -28,53 +20,44 @@ def fail(message):
     print("FAIL: " + message, file=sys.stderr)
 
 
-def extract_patterns(text, kind):
-    if kind == "python":
-        patterns = re.findall(r're\.search\(r"([^"]+)"', text)
+def ok(message):
+    print("OK: " + message)
+
+
+helper = root / "tools/release/edge-version.sh"
+if not helper.is_file():
+    fail("tools/release/edge-version.sh is missing")
+else:
+    head = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+    value = subprocess.check_output(["bash", str(helper), head], text=True).strip()
+    if re.fullmatch(r"edge-[0-9]{8}-[0-9]{4}-" + re.escape(head[:7]), value):
+        ok("edge-version.sh: %s -> %s" % (head[:7], value))
     else:
-        patterns = re.findall(r"-Pattern '([^']+)'", text)
-    return [p for p in patterns if "version" in p and "[0-9]" in p]
+        fail("edge-version.sh returned unexpected value %r" % value)
 
-
-def first_group(pattern, text):
-    match = re.search(pattern, text, re.MULTILINE)
-    return match.group(1) if match else None
-
-
-patterns = []
-for rel, kind in targets:
-    path = root / rel
-    if not path.is_file():
-        fail("%s not found" % rel)
+workflows = ["edge.yml", "build-apple.yml", "build-harmony.yml", "build-windows.yml", "ci.yml"]
+for name in workflows:
+    text = (root / ".github/workflows" / name).read_text(encoding="utf-8")
+    if "tools/release/edge-version.sh" not in text:
+        fail("%s does not call tools/release/edge-version.sh" % name)
         continue
-    candidates = extract_patterns(path.read_text(encoding="utf-8"), kind)
-    if len(candidates) != 1:
-        fail("%s: expected 1 version-parse regex, got %d" % (rel, len(candidates)))
+    if "(?:\\+[0-9]+)?" in text or "^version:\\s*([0-9]+\\.[0-9]+\\.[0-9]+)" in text:
+        fail("%s still contains the old pubspec version regex" % name)
         continue
-    pattern = candidates[0]
-    patterns.append(pattern)
+    ok("%s uses the edge version helper" % name)
 
-    result = first_group(pattern, full_sample)
-    if result == "0.1.0+1":
-        print("OK: %s version: 0.1.0+1 -> %s" % (rel, result))
+artifact_checks = [
+    (".github/workflows/build-windows.yml", "wangputong-windows-x64-portable-$version.zip"),
+    (".github/workflows/build-windows.yml", "wangputong-setup-$version-x64.exe"),
+    (".github/workflows/build-windows.yml", "BUILD-INFO-windows.txt"),
+    (".github/workflows/edge.yml", "BUILD-INFO.txt"),
+]
+for rel, needle in artifact_checks:
+    text = (root / rel).read_text(encoding="utf-8")
+    if needle not in text:
+        fail("%s is missing %s" % (rel, needle))
     else:
-        fail("%s: version: 0.1.0+1 parsed as %r" % (rel, result))
-
-    plain = first_group(pattern, plain_sample)
-    if plain == "1.2.3":
-        print("OK: %s version: 1.2.3 -> %s" % (rel, plain))
-    else:
-        fail("%s: version: 1.2.3 parsed as %r" % (rel, plain))
-
-    old_pattern = pattern.replace("(?:\\+[0-9]+)?", "")
-    old_result = first_group(old_pattern, full_sample)
-    if old_result is not None and old_result != "0.1.0+1":
-        print("OK: %s old-regex counterexample -> %s != 0.1.0+1" % (rel, old_result))
-    else:
-        fail("%s: old-regex counterexample did not fail: %r" % (rel, old_result))
-
-if len(set(patterns)) > 1:
-    fail("version parse regex differs across workflows: %r" % (sorted(set(patterns)),))
+        ok("%s contains %s" % (rel, needle))
 
 if failed:
     raise SystemExit(1)
