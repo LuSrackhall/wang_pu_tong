@@ -76,6 +76,9 @@ jobs:
       - name: Check feedback relay workflow, worker config and docs
         run: bash tools/ci/check-feedback-relay.sh
 
+      - name: Check app version parsing
+        run: bash tools/ci/check-version-parse.sh
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
