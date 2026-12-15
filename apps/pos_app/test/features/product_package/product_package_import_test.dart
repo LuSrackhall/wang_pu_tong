@@ -1,10 +1,33 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/features/backup/data/backup_file_service.dart';
 import 'package:pos_app/features/product_package/data/product_package_import_service.dart';
+import 'package:pos_app/features/product_package/domain/product_package_csv_codec.dart';
 import 'package:pos_app/features/product_package/domain/product_package_models.dart';
 import 'package:pos_app/features/product_package/domain/product_package_preview.dart';
 import 'package:pos_app/features/product_package/domain/product_package_spec.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
+
+class _FakeBackupFileService implements BackupFileService {
+  String? savedName;
+  String? savedContent;
+
+  @override
+  Future<String> saveExport(String suggestedName, String content) async {
+    savedName = suggestedName;
+    savedContent = content;
+    return '/fake/$suggestedName';
+  }
+
+  @override
+  Future<String?> pickImportFile() async => null;
+
+  @override
+  Future<String> readFile(String path) async => '';
+
+  @override
+  Future<void> shareFile(String path) async {}
+}
 
 ProductRepository _repositoryFor(SqliteEventStore store) {
   return ProductRepository(
@@ -319,6 +342,93 @@ void main() {
       expect(result.errorLines, hasLength(1));
       expect(result.errorLines.single.lineNumber, 3);
       expect(repository.listProducts(), hasLength(1));
+    });
+
+    test('import_batches 全字段落库并可 importBatches() 查询', () {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase());
+      final repository = _repositoryFor(store);
+      final DateTime fixedNow = DateTime.utc(2026, 12, 16, 2, 30);
+      final service = ProductPackageImportService(
+        eventStore: store,
+        repository: repository,
+        clock: () => fixedNow,
+      );
+
+      final preview = service.buildPreview(<ProductPackageRow>[
+        _row(2, sku: 'SKU-001', name: '可乐', price: '3.5'),
+        _row(3, sku: 'SKU-001', name: '可乐重复', price: '3.5'),
+      ]);
+      final ProductPackageImportResult result = service.confirmImport(
+        preview,
+        source: productPackageImportSourceForFile(
+          '商品档案包_测试店_20261216-023000.csv',
+        ),
+      );
+
+      expect(result.createdCount, 1);
+      expect(result.duplicateSkipCount, 1);
+
+      final ImportBatchRecord? record = store.importBatch(result.batchId);
+      expect(record, isNotNull);
+      expect(record!.batchId, result.batchId);
+      expect(record.source, '商品档案包:商品档案包_测试店_20261216-023000.csv');
+      expect(record.eventCount, result.eventCount);
+      expect(record.duplicateCount, 1);
+      expect(record.contentHash, result.contentHash);
+      expect(record.importedAt.toUtc(), fixedNow);
+
+      final List<ImportBatchRecord> records = store.importBatches();
+      expect(records, hasLength(1));
+      expect(records.single.batchId, result.batchId);
+      expect(records.single.source, record.source);
+      expect(records.single.eventCount, record.eventCount);
+      expect(records.single.duplicateCount, record.duplicateCount);
+      expect(records.single.contentHash, record.contentHash);
+      expect(records.single.importedAt.toUtc(), fixedNow);
+    });
+
+    test('fileName 生成「商品档案包:<文件名>」来源；importedAt 可显式指定', () {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase());
+      final repository = _repositoryFor(store);
+      final service = _serviceFor(store, repository);
+      final DateTime at = DateTime.utc(2026, 1, 1);
+
+      final preview = service.buildPreview(<ProductPackageRow>[
+        _row(2, sku: 'SKU-001', name: '可乐', price: '3.5'),
+      ]);
+      final ProductPackageImportResult result = service.confirmImport(
+        preview,
+        fileName: '门店商品档案.csv',
+        importedAt: at,
+      );
+
+      final ImportBatchRecord record = store.importBatch(result.batchId)!;
+      expect(record.source, '商品档案包:门店商品档案.csv');
+      expect(record.importedAt.toUtc(), at);
+      expect(record.eventCount, 1);
+    });
+
+    test('错误明细 CSV 经 BackupFileService.saveExport 保存且与预检一致', () async {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase());
+      final repository = _repositoryFor(store);
+      final service = _serviceFor(store, repository);
+      final preview = service.buildPreview(<ProductPackageRow>[
+        _row(2, sku: 'SKU-001', name: '可乐', price: '3.5'),
+        _row(3, sku: '', name: '缺 SKU', price: '1'),
+      ]);
+
+      final fake = _FakeBackupFileService();
+      final String path = await saveProductPackageErrorDetailCsv(preview, fake);
+
+      expect(path, '/fake/$productPackageErrorDetailCsvFileName');
+      expect(fake.savedName, productPackageErrorDetailCsvFileName);
+      final List<List<String>> records = ProductPackageCsvCodec.decode(
+        fake.savedContent!.substring(1),
+      );
+      expect(records.first, <String>['行号', '原因']);
+      expect(records, hasLength(2));
+      expect(records[1], <String>['3', preview.rows[1].reason]);
+      expect(records[1], <String>['3', 'SKU/条码 必填']);
     });
   });
 }

@@ -3,9 +3,13 @@
 /// 预检只读解析结果与现有商品快照，不写库、不读文件。
 library;
 
+import 'product_package_csv_codec.dart';
 import 'product_package_models.dart';
 import 'product_package_spec.dart';
 import 'product_package_validator.dart';
+
+/// 错误明细 CSV 的表头列（列至少「行号」「原因」）。
+const List<String> productPackageErrorDetailCsvColumns = <String>['行号', '原因'];
 
 /// 与现有商品重复时的处理方式。
 enum ProductPackageExistingAction {
@@ -327,5 +331,16 @@ class ProductPackagePreview {
       ),
       issues: List<ProductPackageIssue>.unmodifiable(issues),
     );
+  }
+
+  /// 预检有错误行时「下载错误明细 CSV」的文本：列「行号」「原因」。
+  ///
+  /// 逐行取预检判为错误的行，原因与预检的逐行原因一致，可外部核对。
+  String buildErrorDetailCsv() {
+    return '﻿${ProductPackageCsvCodec.encode(<List<String>>[
+      productPackageErrorDetailCsvColumns,
+      for (final ProductPackagePreviewRow row in rows)
+        if (row.isError) <String>[row.row.lineNumber.toString(), row.reason],
+    ])}';
   }
 }

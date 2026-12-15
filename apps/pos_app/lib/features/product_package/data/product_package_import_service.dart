@@ -3,12 +3,20 @@ library;
 
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
+import '../../backup/data/backup_file_service.dart';
 import '../../products/data/product_repository.dart';
 import '../domain/product_package_models.dart';
 import '../domain/product_package_preview.dart';
 
 /// 导入批次来源前缀（`商品档案包:<文件名>`）。
 const String productPackageImportSourcePrefix = '商品档案包';
+
+/// 错误明细 CSV 的默认文件名。
+const String productPackageErrorDetailCsvFileName = '商品档案包_错误明细.csv';
+
+/// 构造导入批次来源文本：`商品档案包:<文件名>`。
+String productPackageImportSourceForFile(String fileName) =>
+    '$productPackageImportSourcePrefix:$fileName';
 
 /// 一次确认导入的结果报告：「新增 X、更新 Y、重复跳过 Z、错误 W」。
 class ProductPackageImportResult {
@@ -65,11 +73,14 @@ class ProductPackageImportService {
   ProductPackageImportService({
     required SqliteEventStore eventStore,
     required ProductRepository repository,
+    DateTime Function()? clock,
   }) : _eventStore = eventStore,
-       _repository = repository;
+       _repository = repository,
+       _clock = clock ?? DateTime.now;
 
   final SqliteEventStore _eventStore;
   final ProductRepository _repository;
+  final DateTime Function() _clock;
 
   /// 构造预检所需的现有商品快照与已导入批次哈希。
   ProductPackagePreview buildPreview(
@@ -98,12 +109,16 @@ class ProductPackageImportService {
 
   /// 确认导入：提交前重新预检，再同批写入事件并记录导入批次。
   ///
-  /// [source] 为导入来源（如 `商品档案包:<文件名>`）；批次 ID 与内容哈希来自
-  /// [preview]。重复导入同一内容时返回「新增 0、全重复」且不写任何事件。
+  /// [source] 为导入来源（如 `商品档案包:<文件名>`）；[fileName] 可替代它
+  /// 生成 `商品档案包:<文件名>` 来源。[importedAt] 不传时取服务时钟。批次
+  /// ID 与内容哈希来自 [preview]。重复导入同一内容时返回「新增 0、全重复」
+  /// 且不写任何事件。
   ProductPackageImportResult confirmImport(
     ProductPackagePreview preview, {
     String? source,
+    String? fileName,
     String? operatorId,
+    DateTime? importedAt,
   }) {
     final ProductPackagePreview fresh = _revalidate(preview);
     if (fresh.batchAlreadyImported) {
@@ -129,10 +144,15 @@ class ProductPackageImportService {
 
     _eventStore.recordImportBatch(
       batchId: fresh.batchId,
-      source: '${source ?? productPackageImportSourcePrefix}:${fresh.batchId}',
+      source:
+          source ??
+          (fileName == null || fileName.isEmpty
+              ? productPackageImportSourcePrefix
+              : productPackageImportSourceForFile(fileName)),
       eventCount: write.eventCount,
       duplicateCount: fresh.duplicateSkipCount,
       contentHash: fresh.contentHash,
+      importedAt: importedAt ?? _clock(),
     );
 
     return ProductPackageImportResult(
@@ -171,4 +191,15 @@ class ProductPackageImportService {
       importedBatchHashes: _importedContentHashes(),
     );
   }
+}
+
+/// 预检有错误行时「下载错误明细 CSV」：经 BackupFileService.saveExport 保存。
+///
+/// 列「行号」「原因」与预检逐行原因一致；返回保存后的文件路径。
+Future<String> saveProductPackageErrorDetailCsv(
+  ProductPackagePreview preview,
+  BackupFileService fileService, {
+  String fileName = productPackageErrorDetailCsvFileName,
+}) {
+  return fileService.saveExport(fileName, preview.buildErrorDetailCsv());
 }

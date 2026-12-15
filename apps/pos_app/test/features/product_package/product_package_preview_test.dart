@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pos_app/features/product_package/domain/product_package_csv_codec.dart';
 import 'package:pos_app/features/product_package/domain/product_package_models.dart';
 import 'package:pos_app/features/product_package/domain/product_package_preview.dart';
 import 'package:pos_app/features/product_package/domain/product_package_spec.dart';
@@ -281,6 +282,51 @@ void main() {
       expect(updated.existingCount, 0);
       // 行原始值仍可读，证明预检未消费/改写解析结果。
       expect(preview.rows.single.row.values['sku'], 'A');
+    });
+  });
+
+  group('错误明细 CSV（TS-015、BR-013、AC-015）', () {
+    test('列「行号」「原因」与预检逐行错误原因一致', () {
+      final ProductPackagePreview preview = ProductPackagePreview.build(
+        rows: <ProductPackageRow>[
+          _row(1, sku: 'A', name: '可乐'),
+          _row(2, sku: '', name: '缺 SKU'),
+          _row(3, sku: 'B', name: ''),
+          _row(4, sku: 'C', name: '雪碧', initialPrice: '-1'),
+        ],
+      );
+
+      final String csv = preview.buildErrorDetailCsv();
+      expect(csv.startsWith('﻿'), isTrue);
+      final List<List<String>> records = ProductPackageCsvCodec.decode(
+        csv.substring(1),
+      );
+      expect(records.first, <String>['行号', '原因']);
+      expect(records.length, 1 + preview.errorCount);
+
+      final List<ProductPackagePreviewRow> errorRows = preview.rows
+          .where((ProductPackagePreviewRow row) => row.isError)
+          .toList(growable: false);
+      for (int i = 0; i < errorRows.length; i++) {
+        expect(records[i + 1], <String>[
+          errorRows[i].row.lineNumber.toString(),
+          errorRows[i].reason,
+        ]);
+      }
+      expect(records[1], <String>['2', 'SKU/条码 必填']);
+      expect(records[2], <String>['3', '商品名称 必填']);
+    });
+
+    test('无错误行时只有表头', () {
+      final ProductPackagePreview preview = ProductPackagePreview.build(
+        rows: <ProductPackageRow>[_row(1, sku: 'A', name: '可乐')],
+      );
+      final List<List<String>> records = ProductPackageCsvCodec.decode(
+        preview.buildErrorDetailCsv().substring(1),
+      );
+      expect(records, <List<String>>[
+        <String>['行号', '原因'],
+      ]);
     });
   });
 }
