@@ -11,6 +11,8 @@ import '../../platform/hardware_settings.dart';
 import '../../platform/pos_hardware.dart';
 import '../products/product_formatters.dart';
 import '../returns/returns_page.dart';
+import '../scanner/barcode_scan_dialog.dart';
+import '../scanner/barcode_scan_subscription.dart';
 import '../shifts/widgets/shift_bar.dart';
 import 'application/checkout_controller.dart';
 import 'data/checkout_repository.dart';
@@ -32,12 +34,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   final FocusNode _barcodeFocusNode = FocusNode();
   final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
       GlobalKey<ScaffoldMessengerState>();
-  MobileScannerController? _scannerController;
   bool _scannerOpen = false;
   bool _busy = false;
 
-  PosHardware? _boundHardware;
-  StreamSubscription<ScanEvent>? _scanSubscription;
+  late final BarcodeScanSubscription _scanSubscription;
   String? _scannerError;
   String? _lastDisplaySignature;
 
@@ -46,54 +46,23 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   @override
   void initState() {
     super.initState();
-    if (_isAndroid) {
-      _scannerController = MobileScannerController(
-        formats: const <BarcodeFormat>[
-          BarcodeFormat.ean13,
-          BarcodeFormat.qrCode,
-        ],
-        detectionSpeed: DetectionSpeed.noDuplicates,
-      );
-    }
-    _bindScanner(ref.read(posHardwareProvider));
+    _scanSubscription = BarcodeScanSubscription(
+      onScan: _handleHardwareScan,
+      onErrorChanged: (String? error) {
+        if (mounted) {
+          setState(() => _scannerError = error);
+        }
+      },
+    );
+    _scanSubscription.bind(ref.read(posHardwareProvider));
   }
 
   @override
   void dispose() {
     _barcodeController.dispose();
     _barcodeFocusNode.dispose();
-    _scannerController?.dispose();
-    unawaited(_scanSubscription?.cancel());
-    unawaited(_boundHardware?.scanner.stop());
+    unawaited(_scanSubscription.dispose());
     super.dispose();
-  }
-
-  void _bindScanner(PosHardware hardware) {
-    if (identical(hardware, _boundHardware)) {
-      return;
-    }
-    final PosHardware? previous = _boundHardware;
-    _boundHardware = hardware;
-    if (previous != null) {
-      unawaited(previous.scanner.stop());
-    }
-    unawaited(_scanSubscription?.cancel());
-    _scanSubscription = hardware.scanner.scans.listen(_handleHardwareScan);
-    unawaited(_startScanner(hardware));
-  }
-
-  Future<void> _startScanner(PosHardware hardware) async {
-    try {
-      await hardware.scanner.start();
-      if (mounted) {
-        setState(() => _scannerError = null);
-      }
-    } catch (error) {
-      debugPrint('扫码枪启动失败：$error');
-      if (mounted) {
-        setState(() => _scannerError = '$error');
-      }
-    }
   }
 
   void _handleHardwareScan(ScanEvent event) {
@@ -116,7 +85,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       PosHardware? previous,
       PosHardware next,
     ) {
-      _bindScanner(next);
+      _scanSubscription.bind(next);
     });
     ref.listen<AsyncValue<CheckoutState>>(checkoutControllerProvider, (
       AsyncValue<CheckoutState>? previous,
@@ -233,9 +202,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                     Expanded(child: Text('扫码枪不可用：$_scannerError')),
                     TextButton(
                       key: const ValueKey<String>('checkout-scanner-retry'),
-                      onPressed: _boundHardware == null
+                      onPressed: _scanSubscription.hardware == null
                           ? null
-                          : () => unawaited(_startScanner(_boundHardware!)),
+                          : () => unawaited(_scanSubscription.retry()),
                       child: const Text('重试'),
                     ),
                   ],
@@ -273,9 +242,13 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         borderRadius: BorderRadius.circular(12),
         child: SizedBox(
           height: 200,
-          child: MobileScanner(
-            controller: _scannerController,
-            onDetect: _handleDetection,
+          child: BarcodeScanView(
+            formats: const <BarcodeFormat>[
+              BarcodeFormat.ean13,
+              BarcodeFormat.qrCode,
+            ],
+            detectionSpeed: DetectionSpeed.noDuplicates,
+            onScan: _handleDetection,
           ),
         ),
       ),
@@ -521,18 +494,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     });
   }
 
-  void _handleDetection(BarcodeCapture capture) {
+  void _handleDetection(BarcodeScanResult result) {
     if (_busy) {
       return;
     }
-    for (final Barcode barcode in capture.barcodes) {
-      final String? rawValue = barcode.rawValue;
-      if (rawValue == null || rawValue.isEmpty) {
-        continue;
-      }
-      unawaited(_addScanned(rawValue));
-      return;
-    }
+    unawaited(_addScanned(result.rawValue));
   }
 
   Future<void> _addScanned(String code) async {

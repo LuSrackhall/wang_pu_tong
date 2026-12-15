@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../scanner/barcode_scan_dialog.dart';
 import 'application/pairing_controller.dart';
 
 /// 扫码/粘贴配对码页面。
@@ -153,16 +153,8 @@ class _PairingScanPageState extends ConsumerState<PairingScanPage> {
       borderRadius: BorderRadius.circular(16),
       child: AspectRatio(
         aspectRatio: 4 / 3,
-        child: MobileScanner(
-          onDetect: (BarcodeCapture capture) {
-            for (final Barcode barcode in capture.barcodes) {
-              final String? rawValue = barcode.rawValue;
-              if (rawValue != null && rawValue.isNotEmpty) {
-                _handleCode(rawValue);
-                break;
-              }
-            }
-          },
+        child: BarcodeScanView(
+          onScan: (BarcodeScanResult result) => _handleCode(result.rawValue),
         ),
       ),
     );
