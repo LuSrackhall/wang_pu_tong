@@ -58,6 +58,7 @@ void main() {
     BarcodeScanPlatform platform = const BarcodeScanPlatform(),
     ScannerMode scannerMode = ScannerMode.hidKeyboard,
     BarcodeScanWidgetBuilder? barcodeScanBuilder,
+    String? initialSku,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -72,6 +73,7 @@ void main() {
           home: ProductEditorPage(
             product: product,
             barcodeScanBuilder: barcodeScanBuilder,
+            initialSku: initialSku,
           ),
         ),
       ),
@@ -425,5 +427,36 @@ void main() {
       find.byKey(const ValueKey<String>('product-sku-field')),
     );
     expect(skuField.controller!.text, 'SKU-9');
+  });
+
+  testWidgets('initialSku 预填后仍可被扫码结果整字段覆盖', (WidgetTester tester) async {
+    await pumpEditor(
+      tester,
+      platform: const BarcodeScanPlatform(isAndroid: true),
+      initialSku: '  6901234567001  ',
+      barcodeScanBuilder: _resultBuilder(
+        const BarcodeScanResult(
+          rawValue: '6901234567899',
+          format: BarcodeFormat.ean13,
+        ),
+      ),
+    );
+
+    final TextFormField skuField = tester.widget<TextFormField>(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+    );
+    expect(skuField.controller!.text, '6901234567001');
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-sku-scan-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('fake-scan-result')));
+    await tester.pumpAndSettle();
+
+    final TextFormField updated = tester.widget<TextFormField>(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+    );
+    expect(updated.controller!.text, '6901234567899');
   });
 }

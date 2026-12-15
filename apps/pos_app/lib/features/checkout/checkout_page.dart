@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -13,6 +12,7 @@ import '../../platform/pos_hardware.dart';
 import '../products/product_editor_page.dart';
 import '../products/product_formatters.dart';
 import '../returns/returns_page.dart';
+import '../scanner/barcode_scan_capability.dart';
 import '../scanner/barcode_scan_dialog.dart';
 import '../scanner/barcode_scan_subscription.dart';
 import '../shifts/widgets/shift_bar.dart';
@@ -25,7 +25,9 @@ import 'widgets/price_override_dialog.dart';
 
 /// 收银首页：扫码/手输条码、购物车、挂单取单与结账。
 class CheckoutPage extends ConsumerStatefulWidget {
-  const CheckoutPage({super.key});
+  const CheckoutPage({super.key, this.barcodeScanBuilder});
+
+  final BarcodeScanWidgetBuilder? barcodeScanBuilder;
 
   @override
   ConsumerState<CheckoutPage> createState() => _CheckoutPageState();
@@ -44,7 +46,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   String? _scannerError;
   String? _lastDisplaySignature;
 
-  bool get _isAndroid => Platform.isAndroid;
+  bool get _cameraScanSupported =>
+      ref.watch(barcodeScanCapabilityProvider) == BarcodeScanCapability.camera;
 
   @override
   void initState() {
@@ -174,7 +177,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                 onPressed: _busy ? null : () => unawaited(_submitBarcode()),
                 icon: const Icon(Icons.add_shopping_cart),
               ),
-              if (_isAndroid) ...<Widget>[
+              if (_cameraScanSupported) ...<Widget>[
                 const SizedBox(width: 4),
                 IconButton.filledTonal(
                   key: const ValueKey<String>('checkout-scan-toggle'),
@@ -245,14 +248,16 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         borderRadius: BorderRadius.circular(12),
         child: SizedBox(
           height: 200,
-          child: BarcodeScanView(
-            formats: const <BarcodeFormat>[
-              BarcodeFormat.ean13,
-              BarcodeFormat.qrCode,
-            ],
-            detectionSpeed: DetectionSpeed.noDuplicates,
-            onScan: _handleDetection,
-          ),
+          child:
+              widget.barcodeScanBuilder?.call(context, _handleDetection) ??
+              BarcodeScanView(
+                formats: const <BarcodeFormat>[
+                  BarcodeFormat.ean13,
+                  BarcodeFormat.qrCode,
+                ],
+                detectionSpeed: DetectionSpeed.noDuplicates,
+                onScan: _handleDetection,
+              ),
         ),
       ),
     );
