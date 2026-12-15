@@ -2,7 +2,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../scanner/barcode_scan_capability.dart';
+import '../scanner/barcode_scan_dialog.dart';
+import '../scanner/barcode_scan_formats.dart';
 import 'application/product_catalog_controller.dart';
 import 'product_formatters.dart';
 
@@ -10,9 +14,10 @@ import 'product_formatters.dart';
 ///
 /// 改价是独立敏感操作，需在商品详情页填写操作人后执行。
 class ProductEditorPage extends ConsumerStatefulWidget {
-  const ProductEditorPage({super.key, this.product});
+  const ProductEditorPage({super.key, this.product, this.barcodeScanBuilder});
 
   final ProductRecord? product;
+  final BarcodeScanWidgetBuilder? barcodeScanBuilder;
 
   @override
   ConsumerState<ProductEditorPage> createState() => _ProductEditorPageState();
@@ -20,12 +25,14 @@ class ProductEditorPage extends ConsumerStatefulWidget {
 
 class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final FocusNode _skuFocusNode = FocusNode();
   late final TextEditingController _skuController;
   late final TextEditingController _nameController;
   late final TextEditingController _categoryController;
   late final TextEditingController _unitController;
   late final TextEditingController _priceController;
   bool _submitting = false;
+  bool _skuScanArmed = false;
 
   bool get _isEditing => widget.product != null;
 
@@ -45,6 +52,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
   @override
   void dispose() {
     _skuController.dispose();
+    _skuFocusNode.dispose();
     _nameController.dispose();
     _categoryController.dispose();
     _unitController.dispose();
@@ -54,6 +62,9 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final BarcodeScanCapability scanCapability = ref.watch(
+      barcodeScanCapabilityProvider,
+    );
     return Scaffold(
       appBar: AppBar(title: Text(_isEditing ? '编辑商品' : '新建商品')),
       body: Form(
@@ -64,9 +75,24 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
             TextFormField(
               key: const ValueKey<String>('product-sku-field'),
               controller: _skuController,
-              decoration: const InputDecoration(
+              focusNode: _skuFocusNode,
+              decoration: InputDecoration(
                 labelText: 'SKU / 条码',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                suffixIcon: scanCapability == BarcodeScanCapability.none
+                    ? null
+                    : Semantics(
+                        label: '扫码输入 SKU / 条码',
+                        button: true,
+                        child: IconButton(
+                          key: const ValueKey<String>(
+                            'product-sku-scan-button',
+                          ),
+                          tooltip: '扫码输入 SKU / 条码',
+                          icon: const Icon(Icons.qr_code_scanner),
+                          onPressed: _beginSkuScan,
+                        ),
+                      ),
               ),
               textInputAction: TextInputAction.next,
               validator: (String? value) =>
@@ -143,6 +169,53 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _beginSkuScan() async {
+    final BarcodeScanCapability capability = ref.read(
+      barcodeScanCapabilityProvider,
+    );
+    if (capability == BarcodeScanCapability.camera) {
+      final BarcodeScanResult? result = await showBarcodeScanDialog(
+        context,
+        scannerBuilder: widget.barcodeScanBuilder,
+      );
+      if (!mounted || result == null) {
+        return;
+      }
+      _applySkuScan(result.rawValue, result.format);
+      return;
+    }
+    if (capability == BarcodeScanCapability.hardwareScanner) {
+      if (_skuScanArmed) {
+        _skuFocusNode.requestFocus();
+        return;
+      }
+      setState(() => _skuScanArmed = true);
+      _skuFocusNode.requestFocus();
+    }
+  }
+
+  void _applySkuScan(String rawValue, BarcodeFormat format) {
+    if (!isRetailBarcodeFormat(format)) {
+      _showSkuScanMessage('不支持的条码格式：${format.name}');
+      return;
+    }
+    final String value = rawValue.trim();
+    if (value.isEmpty) {
+      _showSkuScanMessage('扫描结果为空，请重新扫描');
+      return;
+    }
+    _skuController.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
+  void _showSkuScanMessage(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   String? _validatePrice(String? value) {
