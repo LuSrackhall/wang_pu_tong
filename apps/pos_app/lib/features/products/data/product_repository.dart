@@ -1,5 +1,6 @@
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
+import '../../product_package/domain/product_package_models.dart';
 import '../../store_identity/data/store_identity_service.dart';
 
 /// 商品资料业务校验错误。
@@ -23,6 +24,22 @@ class ProductDetail {
   final ProductRecord product;
   final List<PriceChangeRecord> priceHistory;
   final List<ProductUpdateRecord> updateHistory;
+}
+
+/// 商品档案包批量导入的写入结果。
+///
+/// [eventCount] 为实际插入的事件数（新增行停用时同批补一条 product.updated），
+/// [createdCount] / [updatedCount] 为实际生效的新增/更新商品数。
+class ProductPackageImportWriteResult {
+  const ProductPackageImportWriteResult({
+    required this.createdCount,
+    required this.updatedCount,
+    required this.eventCount,
+  });
+
+  final int createdCount;
+  final int updatedCount;
+  final int eventCount;
 }
 
 /// 商品资料与价格仓储。
@@ -258,11 +275,190 @@ class ProductRepository {
     return _sortedUpdateHistory(_ledger().products.updateHistory(productId));
   }
 
+  /// 确认导入商品档案包：把新增/更新行转成领域事件，同批事务写入。
+  ///
+  /// 新增行转 `product.created`（payload 与 [createProduct] 等价）；新增行状态
+  /// 为停用时，同批补一条 `product.updated`（`changed_fields: [{active: false}]`）。
+  /// 更新行转 `product.updated`，`changed_fields`/`old_values` 只允许
+  /// name/category/unit，绝不携带价格字段、也不产生 `price.changed`。
+  ///
+  /// 事件序号从 [SqliteEventStore.nextSeq] 连续分配，HLC 以 [Hlc.now] 串行推进，
+  /// 与 [SqliteEventStore.appendNewBatch] 口径一致；整批 [SqliteEventStore.appendBatch]
+  /// 单事务写入，任一步异常回滚，绝不直接改投影。
+  ///
+  /// 提交前按最新投影重新核验：更新行的 SKU 必须仍存在，新增行的 SKU 必须仍未被
+  /// 占用，否则抛出 [ProductValidationException] 要求重新预检。
+  ProductPackageImportWriteResult importProductPackageRows({
+    required Iterable<ProductPackageProduct> creates,
+    Iterable<ProductPackageProduct> updates = const <ProductPackageProduct>[],
+    String? operatorId,
+  }) {
+    final List<ProductPackageProduct> createList = creates.toList(
+      growable: false,
+    );
+    final List<ProductPackageProduct> updateList = updates.toList(
+      growable: false,
+    );
+    if (createList.isEmpty && updateList.isEmpty) {
+      return const ProductPackageImportWriteResult(
+        createdCount: 0,
+        updatedCount: 0,
+        eventCount: 0,
+      );
+    }
+
+    final Map<String, ProductRecord> productsBySku = <String, ProductRecord>{
+      for (final ProductRecord product in _ledger().products.products.values)
+        product.sku.trim(): product,
+    };
+
+    final List<Map<String, Object?>> payloads = <Map<String, Object?>>[];
+    for (final ProductPackageProduct product in createList) {
+      final String sku = _requiredText(product.sku, 'SKU');
+      final String name = _requiredText(product.name, '商品名称');
+      _requireNonNegative(product.initialPrice, '初始售价');
+      if (productsBySku.containsKey(sku)) {
+        throw ProductValidationException('SKU 已存在：$sku');
+      }
+      final String productId = newEventId();
+      payloads.add(<String, Object?>{
+        'type': LedgerEventType.productCreated.wireName,
+        'payload': <String, Object?>{
+          'product_id': productId,
+          'sku': sku,
+          'name': name,
+          'category': product.category.trim(),
+          'unit': product.unit.trim(),
+          'initial_price': product.initialPrice,
+          if (operatorId != null && operatorId.trim().isNotEmpty)
+            'operator_id': operatorId.trim(),
+        },
+      });
+      if (!product.active) {
+        payloads.add(<String, Object?>{
+          'type': LedgerEventType.productUpdated.wireName,
+          'payload': <String, Object?>{
+            'product_id': productId,
+            'changed_fields': <Object?>[
+              <String, Object?>{'active': false},
+            ],
+            'old_values': <String, Object?>{'active': true},
+            if (operatorId != null && operatorId.trim().isNotEmpty)
+              'operator_id': operatorId.trim(),
+          },
+        });
+      }
+    }
+
+    for (final ProductPackageProduct product in updateList) {
+      final String sku = _requiredText(product.sku, 'SKU');
+      final ProductRecord? current = productsBySku[sku];
+      if (current == null) {
+        throw ProductValidationException('商品已不存在：$sku（请重新预检）');
+      }
+      final Map<String, Object?> changes = <String, Object?>{};
+      final String name = _requiredText(product.name, '商品名称');
+      if (name != current.name) {
+        changes['name'] = name;
+      }
+      final String category = product.category.trim();
+      if (category != current.category) {
+        changes['category'] = category;
+      }
+      final String unit = product.unit.trim();
+      if (unit != current.unit) {
+        changes['unit'] = unit;
+      }
+      if (changes.isEmpty) {
+        continue;
+      }
+      final Map<String, Object?> oldValues = <String, Object?>{
+        for (final String field in changes.keys)
+          field: switch (field) {
+            'name' => current.name,
+            'category' => current.category,
+            'unit' => current.unit,
+            _ => null,
+          },
+      };
+      payloads.add(<String, Object?>{
+        'type': LedgerEventType.productUpdated.wireName,
+        'payload': <String, Object?>{
+          'product_id': current.productId,
+          'changed_fields': <Object?>[
+            for (final MapEntry<String, Object?> entry in changes.entries)
+              <String, Object?>{entry.key: entry.value},
+          ],
+          'old_values': oldValues,
+          if (operatorId != null && operatorId.trim().isNotEmpty)
+            'operator_id': operatorId.trim(),
+        },
+      });
+    }
+
+    if (payloads.isEmpty) {
+      return const ProductPackageImportWriteResult(
+        createdCount: 0,
+        updatedCount: 0,
+        eventCount: 0,
+      );
+    }
+
+    final DateTime base = _clock();
+    final int startSeq = _eventStore.nextSeq(_deviceId);
+    Hlc? previous = _localHlcWatermark();
+    final List<LedgerEvent> events = <LedgerEvent>[];
+    for (var index = 0; index < payloads.length; index++) {
+      final Hlc hlc = Hlc.now(
+        deviceId: _deviceId,
+        previous: previous,
+        now: base,
+      );
+      previous = hlc;
+      events.add(
+        LedgerEvent.create(
+          storeId: _storeId,
+          deviceId: _deviceId,
+          seq: startSeq + index,
+          type: payloads[index]['type']! as String,
+          payload: payloads[index]['payload']! as Map<String, Object?>,
+          hlc: hlc,
+          now: base,
+        ),
+      );
+    }
+    final int inserted = _eventStore.appendBatch(events);
+    return ProductPackageImportWriteResult(
+      createdCount: createList.length,
+      updatedCount: updateList.length,
+      eventCount: inserted,
+    );
+  }
+
   LedgerProjection _ledger() {
     if (!_projectionStore.isBuilt) {
       return _projectionStore.restore();
     }
     return _projectionStore.refresh();
+  }
+
+  /// 本地 HLC 水位 = max(持久化 hlc.physical/hlc.logical, 本设备已存最大 HLC)。
+  ///
+  /// 与 [SqliteEventStore] 内部推进规则对齐，确保批量导入事件的 HLC 串行递增。
+  Hlc? _localHlcWatermark() {
+    final int? physical = int.tryParse(_eventStore.meta('hlc.physical') ?? '');
+    final int? logical = int.tryParse(_eventStore.meta('hlc.logical') ?? '');
+    final Hlc? persisted = (physical != null && logical != null)
+        ? Hlc(physical: physical, logical: logical, deviceId: _deviceId)
+        : null;
+    final Hlc? latest = _eventStore.currentHlcWatermark();
+    if (persisted == null) {
+      return latest;
+    }
+    if (latest == null) {
+      return persisted;
+    }
+    return latest.compareTo(persisted) > 0 ? latest : persisted;
   }
 
   ProductRecord _requireProduct(String productId) {
