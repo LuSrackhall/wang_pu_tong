@@ -234,8 +234,7 @@ jobs:
         if: steps.detect.outputs.workspace == 'true'
         shell: pwsh
         run: |
-          $match = Select-String -Path "apps/pos_app/pubspec.yaml" -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9]+)?)' | Select-Object -First 1
-          $version = if ($match) { $match.Matches[0].Groups[1].Value } else { "0.1.0" }
+          $version = (& bash tools/release/edge-version.sh $env:GITHUB_SHA | Out-String).Trim()
           ./apps/pos_app/windows/installer/build-installer.ps1 -Version $version -OutputDir "$env:RUNNER_TEMP/windows-installer"
 
       - name: Upload Windows build

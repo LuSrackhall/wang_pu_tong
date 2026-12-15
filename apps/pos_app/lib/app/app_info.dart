@@ -4,7 +4,7 @@ abstract final class AppInfo {
   static const String description = '离线优先收银系统';
   static const String version = String.fromEnvironment(
     'GC_APP_VERSION',
-    defaultValue: '0.1.0+1',
+    defaultValue: '0.0.0-dev',
   );
 
   /// 构建时通过 `--dart-define=GC_BUILD_COMMIT=<git sha>` 写入的提交。

@@ -12,7 +12,7 @@ on:
         type: string
         default: edge
       version:
-        description: "覆盖版本号；为空时读取 apps/pos_app/pubspec.yaml"
+        description: "覆盖版本号；为空时使用该 commit 的 edge 号"
         required: false
         type: string
         default: ""
@@ -32,7 +32,7 @@ on:
           - stable
         default: edge
       version:
-        description: "覆盖版本号；为空时读取 apps/pos_app/pubspec.yaml"
+        description: "覆盖版本号；为空时使用该 commit 的 edge 号"
         required: false
         type: string
         default: ""
@@ -71,11 +71,9 @@ jobs:
             Write-Host "::notice title=Windows build placeholder::Flutter workspace not bootstrapped yet; publishing placeholder artifacts."
           }
           $version = "${{ inputs.version }}"
-          if (-not $version -and (Test-Path "apps/pos_app/pubspec.yaml")) {
-            $match = Select-String -Path "apps/pos_app/pubspec.yaml" -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9]+)?)' | Select-Object -First 1
-            if ($match) { $version = $match.Matches[0].Groups[1].Value }
+          if (-not $version) {
+            $version = (& bash tools/release/edge-version.sh $env:SOURCE_SHA | Out-String).Trim()
           }
-          if (-not $version) { $version = "0.1.0" }
           "version=$version" >> $env:GITHUB_OUTPUT
           $buildTimestamp = [int][double]::Parse((Get-Date -UFormat %s), [System.Globalization.CultureInfo]::InvariantCulture)
           "build_timestamp=$buildTimestamp" >> $env:GITHUB_OUTPUT
