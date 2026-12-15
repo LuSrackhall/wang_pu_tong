@@ -80,6 +80,22 @@ class ProductRepository {
     return List<ProductRecord>.unmodifiable(products);
   }
 
+  /// 按 SKU 精确查询商品（只读）；编辑时可用 [excludeProductId] 排除自身。
+  List<ProductRecord> listProductsBySku(
+    String sku, {
+    String? excludeProductId,
+  }) {
+    final normalized = sku.trim();
+    final matches = listProducts()
+        .where(
+          (ProductRecord product) =>
+              product.productId != excludeProductId &&
+              product.sku.trim() == normalized,
+        )
+        .toList(growable: false);
+    return List<ProductRecord>.unmodifiable(matches);
+  }
+
   /// 单个商品的详情；不存在返回 null。
   ProductDetail? productDetail(String productId) {
     final products = _ledger().products;

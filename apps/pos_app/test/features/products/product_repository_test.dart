@@ -430,4 +430,66 @@ void main() {
       expect(checkout.findProductByBarcode('UNKNOWN-SKU'), isNull);
     });
   });
+
+  group('ProductRepository listProductsBySku', () {
+    test('按 SKU trim 精确匹配并可排除自身', () {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase());
+      final repository = _repositoryFor(store);
+      final first = repository.createProduct(
+        sku: 'SKU-001',
+        name: '商品 A',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: 3.5,
+      );
+      repository.createProduct(
+        sku: 'SKU-002',
+        name: '商品 B',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: 4.5,
+      );
+
+      expect(
+        repository.listProductsBySku(' SKU-001 ').map((p) => p.productId),
+        <String>[first.productId],
+      );
+      expect(repository.listProductsBySku('SKU-002'), hasLength(1));
+      expect(repository.listProductsBySku('UNKNOWN'), isEmpty);
+      expect(
+        repository.listProductsBySku(
+          'SKU-001',
+          excludeProductId: first.productId,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('返回历史重复 SKU 的全部匹配', () {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase());
+      final repository = _repositoryFor(store);
+      repository.createProduct(
+        sku: 'DUP-1',
+        name: '商品 A',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: 10,
+      );
+      store.appendNew(
+        storeId: 'store-test',
+        deviceId: 'device-test',
+        type: 'product.created',
+        payload: <String, Object?>{
+          'product_id': newEventId(),
+          'sku': 'DUP-1',
+          'name': '商品 B',
+          'category': '饮料',
+          'unit': '瓶',
+          'initial_price': 12,
+        },
+      );
+
+      expect(repository.listProductsBySku('DUP-1'), hasLength(2));
+    });
+  });
 }
