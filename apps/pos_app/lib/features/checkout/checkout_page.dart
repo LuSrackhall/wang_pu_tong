@@ -4,11 +4,13 @@ import 'dart:io';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ledger_core/ledger_core.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../platform/hardware_providers.dart';
 import '../../platform/hardware_settings.dart';
 import '../../platform/pos_hardware.dart';
+import '../products/product_editor_page.dart';
 import '../products/product_formatters.dart';
 import '../returns/returns_page.dart';
 import '../scanner/barcode_scan_dialog.dart';
@@ -36,6 +38,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       GlobalKey<ScaffoldMessengerState>();
   bool _scannerOpen = false;
   bool _busy = false;
+  bool _quickAddInFlight = false;
 
   late final BarcodeScanSubscription _scanSubscription;
   String? _scannerError;
@@ -487,11 +490,66 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         case AddProductOutcome.added:
           _barcodeController.clear();
         case AddProductOutcome.notFound:
-          throw CheckoutException('未找到条码 $code 对应的商品');
+          _handleNotFound(code);
+          return;
         case AddProductOutcome.inactive:
           throw CheckoutException('商品 $code 已停用');
       }
     });
+  }
+
+  void _handleNotFound(String code) {
+    final String normalized = code.trim();
+    if (normalized.isEmpty) {
+      return;
+    }
+    _scaffoldMessengerKey.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 8),
+          content: Semantics(
+            label: '未找到条码 $normalized 对应的商品',
+            excludeSemantics: true,
+            child: Text('未找到条码 $normalized 对应的商品'),
+          ),
+          action: SnackBarAction(
+            key: const ValueKey<String>('checkout-quick-add-action'),
+            label: '快捷添加商品',
+            onPressed: () => unawaited(_openQuickAddProduct(normalized)),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _openQuickAddProduct(String code) async {
+    if (_quickAddInFlight) {
+      return;
+    }
+    _quickAddInFlight = true;
+    try {
+      final ProductRecord? created = await Navigator.of(context)
+          .push<ProductRecord>(
+            MaterialPageRoute<ProductRecord>(
+              builder: (_) => ProductEditorPage(initialSku: code.trim()),
+            ),
+          );
+      if (!mounted || created == null) {
+        return;
+      }
+      await _run(
+        () => ref.read(checkoutControllerProvider.notifier).addProduct(created),
+        successMessage: '已添加商品：${created.name}',
+      );
+      if (!mounted) {
+        return;
+      }
+      _barcodeController.clear();
+      setState(() => _scannerOpen = false);
+      _barcodeFocusNode.requestFocus();
+    } finally {
+      _quickAddInFlight = false;
+    }
   }
 
   void _handleDetection(BarcodeScanResult result) {
@@ -513,11 +571,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         }
         return;
       }
-      throw CheckoutException(
-        outcome == AddProductOutcome.inactive
-            ? '商品 $code 已停用'
-            : '未找到条码 $code 对应的商品',
-      );
+      if (outcome == AddProductOutcome.notFound) {
+        _handleNotFound(code);
+        return;
+      }
+      throw CheckoutException('商品 $code 已停用');
     });
   }
 
