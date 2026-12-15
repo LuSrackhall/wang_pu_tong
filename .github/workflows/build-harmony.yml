@@ -38,7 +38,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          app_version="$(python3 -c 'import pathlib, re; text = pathlib.Path("apps/pos_app/pubspec.yaml").read_text(encoding="utf-8"); match = re.search(r"^version:\s*([0-9]+\.[0-9]+\.[0-9]+)", text, re.MULTILINE); print(match.group(1) if match else "0.1.0")')"
+          app_version="$(python3 -c 'import pathlib, re; text = pathlib.Path("apps/pos_app/pubspec.yaml").read_text(encoding="utf-8"); match = re.search(r"^version:\s*([0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9]+)?)", text, re.MULTILINE); print(match.group(1) if match else "0.1.0")')"
           echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
           echo "build_timestamp=$(date -u +%s)" >> "$GITHUB_OUTPUT"
 

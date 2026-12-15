@@ -72,7 +72,7 @@ jobs:
           }
           $version = "${{ inputs.version }}"
           if (-not $version -and (Test-Path "apps/pos_app/pubspec.yaml")) {
-            $match = Select-String -Path "apps/pos_app/pubspec.yaml" -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)' | Select-Object -First 1
+            $match = Select-String -Path "apps/pos_app/pubspec.yaml" -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9]+)?)' | Select-Object -First 1
             if ($match) { $version = $match.Matches[0].Groups[1].Value }
           }
           if (-not $version) { $version = "0.1.0" }
