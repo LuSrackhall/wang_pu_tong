@@ -50,7 +50,10 @@ class SystemBackupFileService implements BackupFileService {
   Future<String?> pickImportFile() async {
     final XFile? file = await openFile(
       acceptedTypeGroups: <XTypeGroup>[
-        const XTypeGroup(label: '账本备份', extensions: <String>['json']),
+        const XTypeGroup(
+          label: '账本备份 / 商品档案包',
+          extensions: <String>['json', 'csv'],
+        ),
       ],
     );
     return file?.path;
