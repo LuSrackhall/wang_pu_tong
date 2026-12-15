@@ -1,8 +1,18 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../platform/hardware_providers.dart';
+import '../../platform/hardware_settings.dart';
+import '../../platform/pos_hardware.dart';
+import '../scanner/barcode_scan_capability.dart';
+import '../scanner/barcode_scan_dialog.dart';
+import '../scanner/barcode_scan_formats.dart';
+import '../scanner/barcode_scan_subscription.dart';
 import 'application/product_catalog_controller.dart';
 import 'product_formatters.dart';
 
@@ -10,9 +20,10 @@ import 'product_formatters.dart';
 ///
 /// 改价是独立敏感操作，需在商品详情页填写操作人后执行。
 class ProductEditorPage extends ConsumerStatefulWidget {
-  const ProductEditorPage({super.key, this.product});
+  const ProductEditorPage({super.key, this.product, this.barcodeScanBuilder});
 
   final ProductRecord? product;
+  final BarcodeScanWidgetBuilder? barcodeScanBuilder;
 
   @override
   ConsumerState<ProductEditorPage> createState() => _ProductEditorPageState();
@@ -20,12 +31,16 @@ class ProductEditorPage extends ConsumerStatefulWidget {
 
 class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final FocusNode _skuFocusNode = FocusNode();
+  late final BarcodeScanSubscription _scanSubscription;
   late final TextEditingController _skuController;
   late final TextEditingController _nameController;
   late final TextEditingController _categoryController;
   late final TextEditingController _unitController;
   late final TextEditingController _priceController;
   bool _submitting = false;
+  bool _skuScanArmed = false;
+  String? _scannerError;
 
   bool get _isEditing => widget.product != null;
 
@@ -40,11 +55,25 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     _priceController = TextEditingController(
       text: product == null ? '' : _plainPrice(product.currentPrice),
     );
+    _scanSubscription = BarcodeScanSubscription(
+      onScan: _handleHardwareScan,
+      onErrorChanged: (String? error) {
+        if (mounted) {
+          setState(() => _scannerError = error);
+        }
+      },
+    );
+    if (ref.read(barcodeScanCapabilityProvider) ==
+        BarcodeScanCapability.hardwareScanner) {
+      _bindHardwareScanner(ref.read(posHardwareProvider));
+    }
   }
 
   @override
   void dispose() {
+    unawaited(_scanSubscription.dispose());
     _skuController.dispose();
+    _skuFocusNode.dispose();
     _nameController.dispose();
     _categoryController.dispose();
     _unitController.dispose();
@@ -54,6 +83,15 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final BarcodeScanCapability scanCapability = ref.watch(
+      barcodeScanCapabilityProvider,
+    );
+    ref.listen<PosHardware>(posHardwareProvider, (
+      PosHardware? previous,
+      PosHardware next,
+    ) {
+      _bindHardwareScanner(next);
+    });
     return Scaffold(
       appBar: AppBar(title: Text(_isEditing ? '编辑商品' : '新建商品')),
       body: Form(
@@ -61,12 +99,52 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: <Widget>[
+            if (_scannerError != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Card(
+                  key: const ValueKey<String>('product-scanner-error'),
+                  color: Theme.of(context).colorScheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: <Widget>[
+                        const Icon(Icons.warning_amber_rounded),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text('扫码枪不可用：$_scannerError')),
+                        TextButton(
+                          key: const ValueKey<String>('product-scanner-retry'),
+                          onPressed: _scanSubscription.hardware == null
+                              ? null
+                              : () => unawaited(_scanSubscription.retry()),
+                          child: const Text('重试'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             TextFormField(
               key: const ValueKey<String>('product-sku-field'),
               controller: _skuController,
-              decoration: const InputDecoration(
+              focusNode: _skuFocusNode,
+              decoration: InputDecoration(
                 labelText: 'SKU / 条码',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                suffixIcon: scanCapability == BarcodeScanCapability.none
+                    ? null
+                    : Semantics(
+                        label: '扫码输入 SKU / 条码',
+                        button: true,
+                        child: IconButton(
+                          key: const ValueKey<String>(
+                            'product-sku-scan-button',
+                          ),
+                          tooltip: '扫码输入 SKU / 条码',
+                          icon: const Icon(Icons.qr_code_scanner),
+                          onPressed: _beginSkuScan,
+                        ),
+                      ),
               ),
               textInputAction: TextInputAction.next,
               validator: (String? value) =>
@@ -143,6 +221,77 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _beginSkuScan() async {
+    final BarcodeScanCapability capability = ref.read(
+      barcodeScanCapabilityProvider,
+    );
+    if (capability == BarcodeScanCapability.camera) {
+      final BarcodeScanResult? result = await showBarcodeScanDialog(
+        context,
+        scannerBuilder: widget.barcodeScanBuilder,
+      );
+      if (!mounted || result == null) {
+        return;
+      }
+      _applySkuScan(result.rawValue, format: result.format);
+      return;
+    }
+    if (capability == BarcodeScanCapability.hardwareScanner) {
+      if (_skuScanArmed) {
+        _skuFocusNode.requestFocus();
+        return;
+      }
+      setState(() => _skuScanArmed = true);
+      _skuFocusNode.requestFocus();
+    }
+  }
+
+  void _bindHardwareScanner(PosHardware hardware) {
+    _scanSubscription.bind(hardware);
+  }
+
+  void _handleHardwareScan(ScanEvent event) {
+    if (!mounted) {
+      return;
+    }
+    final ModalRoute<dynamic>? route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) {
+      return;
+    }
+    if (!_skuScanArmed) {
+      return;
+    }
+    if (ref.read(hardwareSettingsProvider).scannerMode ==
+            ScannerMode.hidKeyboard &&
+        _skuFocusNode.hasFocus) {
+      return;
+    }
+    _skuScanArmed = false;
+    _applySkuScan(event.code);
+  }
+
+  void _applySkuScan(String rawValue, {BarcodeFormat? format}) {
+    if (format != null && !isRetailBarcodeFormat(format)) {
+      _showSkuScanMessage('不支持的条码格式：${format.name}');
+      return;
+    }
+    final String value = rawValue.trim();
+    if (value.isEmpty) {
+      _showSkuScanMessage('扫描结果为空，请重新扫描');
+      return;
+    }
+    _skuController.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
+  void _showSkuScanMessage(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   String? _validatePrice(String? value) {
