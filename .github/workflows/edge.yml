@@ -59,7 +59,7 @@ jobs:
           echo "flutter_version=$version" >> "$GITHUB_OUTPUT"
           app_version="0.1.0"
           if [ -f apps/pos_app/pubspec.yaml ]; then
-            parsed_version="$(python3 -c 'import pathlib, re; text = pathlib.Path("apps/pos_app/pubspec.yaml").read_text(encoding="utf-8"); match = re.search(r"^version:\s*([0-9]+\.[0-9]+\.[0-9]+)", text, re.MULTILINE); print(match.group(1) if match else "")')"
+            parsed_version="$(python3 -c 'import pathlib, re; text = pathlib.Path("apps/pos_app/pubspec.yaml").read_text(encoding="utf-8"); match = re.search(r"^version:\s*([0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9]+)?)", text, re.MULTILINE); print(match.group(1) if match else "")')"
             if [ -n "$parsed_version" ]; then
               app_version="$parsed_version"
             fi
