@@ -6,6 +6,7 @@ import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/products/data/product_repository_provider.dart';
 import 'package:pos_app/features/products/products_page.dart';
+import 'package:pos_app/features/scanner/barcode_scan_capability.dart';
 
 void main() {
   late SqliteEventStore store;
@@ -141,5 +142,62 @@ void main() {
     expect(find.text('请输入商品名称'), findsOneWidget);
     expect(find.text('请输入初始售价'), findsOneWidget);
     expect(store.count(), 0);
+  });
+
+  testWidgets('Android 平台新建与编辑商品页显示扫码入口，手动输入保存回归', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          productRepositoryProvider.overrideWith((Ref ref) async => repository),
+          barcodeScanPlatformProvider.overrideWithValue(
+            const BarcodeScanPlatform(isAndroid: true),
+          ),
+        ],
+        child: const MaterialApp(home: ProductsPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('product-create-fab')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('product-sku-scan-button')),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+      'SKU-MANUAL',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-name-field')),
+      '手动商品',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-category-field')),
+      '饮料',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-unit-field')),
+      '瓶',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-price-field')),
+      '2.5',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('手动商品'), findsOneWidget);
+
+    final String productId = repository.listProducts().single.productId;
+    await tester.tap(find.byKey(ValueKey<String>('product-tile-$productId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('product-edit')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('product-sku-scan-button')),
+      findsOneWidget,
+    );
   });
 }
