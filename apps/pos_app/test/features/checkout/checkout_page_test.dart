@@ -9,6 +9,9 @@ import 'package:pos_app/features/checkout/data/checkout_repository.dart';
 import 'package:pos_app/features/checkout/data/checkout_repository_provider.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/products/data/product_repository_provider.dart';
+import 'package:pos_app/features/products/product_editor_page.dart';
+import 'package:pos_app/features/scanner/barcode_scan_capability.dart';
 import 'package:pos_app/features/shifts/data/shift_repository.dart';
 import 'package:pos_app/features/shifts/data/shift_repository_provider.dart';
 
@@ -51,7 +54,10 @@ void main() {
     store.database.dispose();
   });
 
-  Future<void> pumpCheckout(WidgetTester tester) async {
+  Future<void> pumpCheckout(
+    WidgetTester tester, {
+    BarcodeScanPlatform platform = const BarcodeScanPlatform(),
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -61,6 +67,10 @@ void main() {
           shiftRepositoryProvider.overrideWith(
             (Ref ref) async => shiftRepository,
           ),
+          productRepositoryProvider.overrideWith(
+            (Ref ref) async => productRepository,
+          ),
+          barcodeScanPlatformProvider.overrideWithValue(platform),
         ],
         child: const MaterialApp(home: CheckoutPage()),
       ),
@@ -253,5 +263,32 @@ void main() {
           .data,
       '¥3.50',
     );
+  });
+
+  testWidgets('未找到条码的「快捷添加商品」入口打开 initialSku 新建表单', (
+    WidgetTester tester,
+  ) async {
+    await pumpCheckout(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('checkout-barcode-field')),
+      '555569050077',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-barcode-add')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('未找到条码 555569050077 对应的商品'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-quick-add-action')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProductEditorPage), findsOneWidget);
+    final TextFormField skuField = tester.widget<TextFormField>(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+    );
+    expect(skuField.controller!.text, '555569050077');
   });
 }
