@@ -537,6 +537,16 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       if (!mounted || created == null) {
         return;
       }
+      await _run(
+        () => ref.read(checkoutControllerProvider.notifier).addProduct(created),
+        successMessage: '已添加商品：${created.name}',
+      );
+      if (!mounted) {
+        return;
+      }
+      _barcodeController.clear();
+      setState(() => _scannerOpen = false);
+      _barcodeFocusNode.requestFocus();
     } finally {
       _quickAddInFlight = false;
     }
