@@ -36,8 +36,10 @@ cd apps/pos_app && flutter test integration_test/j09_barcode_sample_test.dart -d
   （调 `app.main()` + `pumpAndSettle()`）、`pumpUntilVisible(finder, timeout: 30s)`、
   `tapByText`、`enterText` 等稳定等待助手。
 - `helpers/journey_driver.dart` — 跨旅程复用步骤（建店、建品、收银、断言金额）与
-  编号截图：`IntegrationTestWidgetsFlutterBinding.instance.takeScreenshot('<journey>-<NN>')`
-  存到 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`（失败也留）。
+  编号截图：`JourneyDriver.step` 每步自动截（失败也留）。Android 用
+  `IntegrationTestWidgetsFlutterBinding.instance.takeScreenshot('<journey>-<NN>')`
+  写设备应用文件目录（workflow `adb pull` 回 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`）；
+  Windows 等桌面端用 `captureImage()`（RepaintBoundary）直接写该目录。
 - `j01_first_launch_store_test.dart` — J1：首次启动 → 设置页创建店铺 → 店铺身份展示。
 - `j02_product_catalog_test.dart` — J2：新建商品 → 商品详情 → 改价 → 停用/启用。
 - `j03_checkout_test.dart` — J3：加购 → 改数量 → 改价 → 挂单 → 取单 → 结账 → 支付成功。
@@ -52,6 +54,6 @@ cd apps/pos_app && flutter test integration_test/j09_barcode_sample_test.dart -d
 ## 约定
 
 - 每例独立可单跑：`setUp` 调 `resetLedger()` 清空真实账本；无网络、无随机数据依赖。
-- 截图目录由 `E2E_ARTIFACT_DIR` 环境变量指定（workflow 的 `env:` 定义）；未设置时
-  缺省为 `e2e-artifacts`。
+- 截图目录由 `E2E_ARTIFACT_DIR` 环境变量指定（workflow 的 `env:` 定义，运行步骤里为绝对路径）；未设置时
+  缺省为 `e2e-artifacts`。Android 设备端截图写应用文件目录，由 workflow 用 `adb pull` 拉回。
 - 摄像头真扫码不作为 E2E 的验收项：用模拟条码数据代替（在扫描结果入口注入条码样本）；其它依赖实体硬件的能力（如蓝牙、打印机）如实标「未验证」，不得假装覆盖。

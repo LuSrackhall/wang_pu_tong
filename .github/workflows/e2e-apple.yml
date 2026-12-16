@@ -66,8 +66,9 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          mkdir -p "$GITHUB_WORKSPACE/$E2E_ARTIFACT_DIR"
-          flutter test integration_test -d ${{ matrix.device }} --reporter expanded 2>&1 | tee "$GITHUB_WORKSPACE/$E2E_ARTIFACT_DIR/apple-${{ matrix.device }}-e2e.log"
+          export E2E_ARTIFACT_DIR="$GITHUB_WORKSPACE/e2e-artifacts"
+          mkdir -p "$E2E_ARTIFACT_DIR"
+          flutter test integration_test -d ${{ matrix.device }} --reporter expanded 2>&1 | tee "$E2E_ARTIFACT_DIR/apple-${{ matrix.device }}-e2e.log"
 
       - name: Upload E2E artifacts
         if: always()

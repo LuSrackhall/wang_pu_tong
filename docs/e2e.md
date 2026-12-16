@@ -112,6 +112,7 @@
 
 - 上传步骤均为 `actions/upload-artifact@v4` 且 `if: always()`：失败 run 也保留 artifact。
 - 固定 E2E artifact 内容：`e2e-artifacts/android-e2e.log`、`e2e-artifacts/windows-e2e.log`、`e2e-artifacts/screenshots/<journey>/<NN>.png`（`E2E_ARTIFACT_DIR: e2e-artifacts`）。
+- 固定 E2E 截图：Android 的测试进程在设备内，截图写应用文件目录（`files/e2e-artifacts/screenshots/<journey>/<NN>.png`），workflow 在测试后用 `adb exec-out run-as dev.wangputong.pos_app tar` 拉回 `e2e-artifacts/screenshots/**`；Windows 等桌面端没有 integration_test 的 captureScreenshot 原生实现，用 `captureImage()` 的 RepaintBoundary 渲染截图直接写 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`。
 - LLM artifact 内容：`e2e-artifacts/llm/<run_id>/trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`、`logs/`、`run-meta.json`。
 
 ## 失败复现步骤
@@ -128,7 +129,7 @@
 1. 在 `apps/pos_app/integration_test/` 新增 `jNN_<journey>_test.dart`（按 J1~J9 之后顺延编号）。
 2. 用 `helpers/e2e_harness.dart` 的 `initE2EBinding()`、`resetLedger()`、`launchApp(tester)`、`pumpUntilVisible(finder, timeout: 30s)`、`tapByText`、`enterText`；跨旅程步骤用 `helpers/journey_driver.dart`。不 override 任何 provider，走真实 App 依赖图、真实 SQLite 账本。
 3. `setUp` 调 `resetLedger()`：每例独立、可单独跑；无网络、无真实时钟依赖、无随机；固定测试数据。
-4. 每步调用 `IntegrationTestWidgetsFlutterBinding.instance.takeScreenshot('<journey>-<NN>')`，截图存 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`（Android 端；失败也留）。
+4. 每步用 `JourneyDriver.step` 的内置截图（或 `JourneyDriver.screenshot()`）：Android 走 `IntegrationTestWidgetsFlutterBinding.instance.takeScreenshot('<journey>-<NN>')`（先 `convertFlutterSurfaceToImage()`）；Windows 等桌面端走 `captureImage()`（RepaintBoundary）。截图存 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`（失败也留）。
 5. 需要扫码的用例用模拟条码样本：`helpers/barcode_samples.dart` 的 `injectBarcodeSample(tester, barcode)` 在扫描结果入口注入条码样本，不依赖摄像头。
 6. 更新 `apps/pos_app/integration_test/README.md` 与上表旅程清单；本地单跑命令 `cd apps/pos_app && flutter test integration_test -d emulator-5554`，正式运行走 CI 的 `E2E / Android`。
 7. 开 PR 跑 `E2E / Android` required check；故意改坏核心流程的 mutant PR 必须失败并被 required check 阻止（证明是真门禁）。

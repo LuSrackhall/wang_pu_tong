@@ -42,7 +42,14 @@ jobs:
           script: |
             set -o pipefail
             mkdir -p "$GITHUB_WORKSPACE/$E2E_ARTIFACT_DIR"
-            cd apps/pos_app && flutter test integration_test --reporter expanded 2>&1 | tee "$GITHUB_WORKSPACE/$E2E_ARTIFACT_DIR/android-e2e.log"
+            cd apps/pos_app
+            set +e
+            flutter test integration_test --reporter expanded 2>&1 | tee "$GITHUB_WORKSPACE/$E2E_ARTIFACT_DIR/android-e2e.log"
+            TEST_EXIT=$?
+            set -e
+            # 设备端截图写在应用文件目录（设备内可写），拉回宿主 artifact 目录。
+            adb exec-out run-as dev.wangputong.pos_app tar -cf - -C /data/user/0/dev.wangputong.pos_app/files e2e-artifacts/screenshots 2>/dev/null | tar -xf - -C "$GITHUB_WORKSPACE" || true
+            exit $TEST_EXIT
 
       - name: Upload E2E artifacts
         if: always()

@@ -4,12 +4,15 @@
 // 每步截图落到 E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png。
 
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ledger_core/ledger_core.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'e2e_harness.dart';
 
@@ -24,6 +27,19 @@ String e2eArtifactDir() {
     return fromDefine;
   }
   return 'e2e-artifacts';
+}
+
+/// 截图输出目录。
+///
+/// Android/iOS 的测试进程跑在设备内，宿主路径不可见、相对路径落在只读的根
+/// 文件系统上，写到应用可写目录（Android workflow 用 adb pull 取回）；桌面端
+/// 直接写 E2E_ARTIFACT_DIR。
+Future<Directory> _screenshotDirectory(String journey) async {
+  if (Platform.isAndroid || Platform.isIOS) {
+    final Directory support = await getApplicationSupportDirectory();
+    return Directory('${support.path}/e2e-artifacts/screenshots/$journey');
+  }
+  return Directory('${e2eArtifactDir()}/screenshots/$journey');
 }
 
 /// 跨旅程复用的步骤驱动器：管理编号截图与每步的统一收尾。
@@ -41,23 +57,47 @@ class JourneyDriver {
   /// 截当前屏到 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`。
   ///
   /// 截图名固定为 `<journey>-<NN>`；Android 首次截图前先做
-  /// convertFlutterSurfaceToImage()。
+  /// convertFlutterSurfaceToImage()。截图失败只打印警告，不影响用例结果。
   Future<void> screenshot() async {
     _screenshotSequence += 1;
     final String number = _screenshotSequence.toString().padLeft(2, '0');
-    final IntegrationTestWidgetsFlutterBinding binding =
-        IntegrationTestWidgetsFlutterBinding.instance;
-    if (Platform.isAndroid && !_surfaceConverted) {
-      await binding.convertFlutterSurfaceToImage();
-      await tester.pumpAndSettle();
-      _surfaceConverted = true;
+    try {
+      final List<int> bytes = await _captureBytes(number);
+      final Directory directory = await _screenshotDirectory(journey);
+      await directory.create(recursive: true);
+      await File('${directory.path}/$number.png').writeAsBytes(bytes);
+    } on Object catch (error, stackTrace) {
+      debugPrint('E2E 截图失败（$journey-$number）：$error\n$stackTrace');
     }
-    final List<int> bytes = await binding.takeScreenshot('$journey-$number');
-    final Directory directory = Directory(
-      '${e2eArtifactDir()}/screenshots/$journey',
+  }
+
+  Future<List<int>> _captureBytes(String number) async {
+    if (Platform.isAndroid) {
+      final IntegrationTestWidgetsFlutterBinding binding =
+          IntegrationTestWidgetsFlutterBinding.instance;
+      if (!_surfaceConverted) {
+        await binding.convertFlutterSurfaceToImage();
+        await tester.pumpAndSettle();
+        _surfaceConverted = true;
+      }
+      return binding.takeScreenshot('$journey-$number');
+    }
+    // Windows/macOS/Linux 桌面端没有 integration_test 的 captureScreenshot 原生
+    // 实现（MissingPluginException），改用 Flutter 渲染层的 RepaintBoundary 截图。
+    final ui.Image image = await captureImage(
+      tester.element(find.byType(MaterialApp).first),
     );
-    await directory.create(recursive: true);
-    await File('${directory.path}/$number.png').writeAsBytes(bytes);
+    try {
+      final ByteData? png = await image.toByteData(
+        format: ui.ImageByteFormat.png,
+      );
+      if (png == null) {
+        throw StateError('截图编码失败：toByteData 返回 null');
+      }
+      return png.buffer.asUint8List();
+    } finally {
+      image.dispose();
+    }
   }
 
   /// 执行一步并在成功/失败时都留下本步截图（失败也留）。
