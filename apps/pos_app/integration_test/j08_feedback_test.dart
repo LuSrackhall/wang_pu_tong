@@ -9,6 +9,8 @@
 // 「我的反馈」入口与空状态。真实发送/导出与在线提交按 docs/e2e.md
 // 「未验证清单」标注，不在此假装覆盖。
 
+import 'dart:io';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,9 +91,27 @@ void main() {
       );
     });
 
-    await driver.step('Android 上导出反馈包不可用并给出提示', () async {
-      await revealByKey(tester, 'feedback-save-unavailable');
-      expect(find.textContaining('导出反馈包仅桌面端支持'), findsOneWidget);
+    await driver.step('导出反馈包入口随平台能力显示', () async {
+      final bool desktop =
+          Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+      if (desktop) {
+        await revealByKey(tester, 'feedback-save');
+        expect(
+          find.byKey(const ValueKey<String>('feedback-save')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('feedback-save-unavailable')),
+          findsNothing,
+        );
+      } else {
+        await revealByKey(tester, 'feedback-save-unavailable');
+        expect(find.textContaining('导出反馈包仅桌面端支持'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('feedback-save')),
+          findsNothing,
+        );
+      }
       // 未配置在线中继时不展示「在线提交」。
       expect(
         find.byKey(const ValueKey<String>('feedback-submit-online')),

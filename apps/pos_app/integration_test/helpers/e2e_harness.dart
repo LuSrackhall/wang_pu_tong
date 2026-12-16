@@ -101,13 +101,17 @@ Future<void> pumpUntilGone(
 }
 
 /// 当前页第一个纵向滚动容器（跳过 TabBarView 这类横向 Scrollable）。
+///
+/// 多行 TextField（maxLines > 1）的 EditableText 内部也有一个 AxisDirection.down
+/// 的 Scrollable；要跳过它，否则滚动输入框时列表纹丝不动。
 Finder firstVerticalScrollable() {
-  return find
-      .byWidgetPredicate(
-        (Widget widget) =>
-            widget is Scrollable && widget.axisDirection == AxisDirection.down,
-      )
-      .first;
+  return find.byElementPredicate((Element element) {
+    final Widget widget = element.widget;
+    if (widget is! Scrollable || widget.axisDirection != AxisDirection.down) {
+      return false;
+    }
+    return element.findAncestorWidgetOfExactType<EditableText>() == null;
+  }).first;
 }
 
 /// 等控件可点/可输入：先等它出现，必要时滚动列表，再把它滚进视口。
