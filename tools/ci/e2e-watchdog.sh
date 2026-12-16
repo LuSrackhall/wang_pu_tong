@@ -65,7 +65,7 @@ while kill -0 "$child" 2>/dev/null; do
   if [ "$size" -gt "$last_size" ]; then
     last_size="$size"
     last_change="$now"
-    if grep -qE '\[E\]|Some tests failed|EXCEPTION CAUGHT|Flutter 框架错误' "$log_file"; then
+    if grep -qE '\[E\]|Some tests failed|EXCEPTION CAUGHT|Flutter 框架错误|未捕获错误|未捕获的平台错误' "$log_file"; then
       echo "::error title=E2E watchdog::日志出现失败标记，立即终止（${log_file}）" >&2
       kill_tree
       exit 124

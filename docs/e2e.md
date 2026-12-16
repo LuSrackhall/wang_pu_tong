@@ -24,6 +24,7 @@
 | `tools/e2e_llm/` | LLM 用户视角 E2E 的 CLI 编排与底层工具（run_e2e.dart 编排 CLI、e2e_tool.dart 供 CLI 调用的 observe/act、vm_service_client.dart、semantics.dart、prompt.dart、report_writer.dart、followup.dart、goals/） |
 | `tools/ci/e2e-watchdog.sh` | 固定 E2E `flutter test` 的输出看门狗：总时限/静默/失败标记即 kill 并非零退出 |
 | `tools/ci/e2e-android-run.sh` | `E2E / Android` 的 emulator-runner script 入口（单脚本执行，规避 action 逐行 `sh -c` 不保留 `cd`） |
+| `tools/ci/e2e-windows-run.sh` | `E2E / Windows` 的桌面执行脚本：逐文件 `flutter test <file> -d windows`（绕开 flutter/flutter#135673 多文件 desktop 启动失败） |
 | `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` | LLM → 固定 E2E 回路的 PR 模板 |
 | `docs/e2e/loop-records.md` | LLM → 固定 E2E 回路记录表 |
 | `docs/e2e/apple-harmonyos-async.md` | Apple（macOS/iOS）与 HarmonyOS 异步 E2E 说明 |
@@ -51,9 +52,9 @@
 - 权限：`permissions: contents: read`（顶层）。
 - 超时：job `timeout-minutes: 30`；`Run E2E tests on Windows` step `timeout-minutes: 15`（`tools/ci/e2e-watchdog.sh`：总 900s / 静默 300s / 失败标记即杀 → 退出 124）。
 - 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
-- 运行环境：`windows-latest` + Flutter 桌面工具链（`flutter config --enable-windows-desktop`）→ `flutter test integration_test -d windows --reporter expanded`。
+- 运行环境：`windows-latest` + Flutter 桌面工具链（`flutter config --enable-windows-desktop`）→ `tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`（flutter/flutter#135673：desktop 一次跑多个 integration_test 文件从第二个起 `Unable to start the app on the device`，必须逐文件单独调用）。
 - 与 `E2E / Android` 同为主门禁：全量 PR 触发（不设 path filter）、required check、失败阻止合并；不得 `continue-on-error`。
-- 执行：`flutter test integration_test -d windows --reporter expanded` 经 `tools/ci/e2e-watchdog.sh` 包裹，输出 `e2e-artifacts/windows-e2e.log`；`actions/upload-artifact@v4`（`if: always()`）上传 `e2e-artifacts/**`（保留 14 天）。
+- 执行：`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`，经 `tools/ci/e2e-watchdog.sh` 包裹，输出 `e2e-artifacts/windows-e2e.log`；`actions/upload-artifact@v4`（`if: always()`）上传 `e2e-artifacts/**`（保留 14 天）。
 - 独立 workflow：不修改 `.github/workflows/ci.yml`，不改变既有 CI 的触发与节奏。
 
 ## Apple（macOS/iOS）与 HarmonyOS 异步 E2E（非 required、不阻塞）
@@ -120,7 +121,7 @@
 
 ## Fail-fast 与 CI 等待纪律
 
-- 固定 E2E 四个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：step 自身 `timeout-minutes: 15`；watchdog 在总时 900 秒、日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`）时立即 kill 测试进程并退出 124（非零），不再用 45 分钟 job timeout 兜底。
+- 固定 E2E 四个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：step 自身 `timeout-minutes: 15`；watchdog 在总时 900 秒、日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 45 分钟 job timeout 兜底。
 - CI 等待纪律：等待 E2E 结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`）；一看到失败或 watchdog 终止，立即读取日志（或下载 artifact）并派人处理，不能等 job timeout 自动取消才知道。
 
 ## 失败复现步骤

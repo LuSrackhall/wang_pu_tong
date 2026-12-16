@@ -29,6 +29,8 @@ cd apps/pos_app && flutter test integration_test/j08_feedback_test.dart -d emula
 cd apps/pos_app && flutter test integration_test/j09_barcode_sample_test.dart -d emulator-5554
 ```
 
+Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文件（flutter/flutter#135673：第一个文件后 `Unable to start the app on the device`）——`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`。
+
 ## 目录
 
 - `helpers/e2e_harness.dart` — `initE2EBinding()`（`IntegrationTestWidgetsFlutterBinding.ensureInitialized()`）、

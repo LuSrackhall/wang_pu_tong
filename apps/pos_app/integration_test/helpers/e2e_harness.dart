@@ -9,8 +9,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:ledger_core/ledger_core.dart';
+import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pos_app/main.dart' as app;
+import 'package:sqlite3/sqlite3.dart' show Database;
 
 /// 账本数据库文件名：与 lib/app/ledger/ledger_providers.dart 的路径一致。
 const String ledgerDatabaseFileName = 'wang_pu_tong_ledger.db';
@@ -20,9 +23,14 @@ IntegrationTestWidgetsFlutterBinding initE2EBinding() {
   return IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 }
 
-/// 删除应用支持目录下的真实账本数据库及 WAL/SHM 伴随文件。
+/// 删除应用支持目录下的真实账本数据库及 WAL/SHM 伴随文件，
+/// 再在空账本里预置一个 device_id。
 ///
-/// 每个用例前调用，保证从「首次启动」的空账本开始。
+/// 每个用例前调用，保证从「首次启动」的空账本开始。device_id 必须预置：
+/// App 启动时 HubSyncBootstrap 的同步控制器会经 storeConfigRepositoryProvider
+/// 读账本，它要求 device_id 已存在，否则抛
+/// 「账本缺少 device_id，无法加载店铺配置」的 StateError（真实首次启动由
+/// CheckoutRepository 打开时再补写，但启动期 provider 的先后顺序会先读到空值）。
 Future<void> resetLedger() async {
   final Directory directory = await getApplicationSupportDirectory();
   for (final String suffix in <String>['', '-wal', '-shm']) {
@@ -30,6 +38,14 @@ Future<void> resetLedger() async {
     if (await file.exists()) {
       await file.delete();
     }
+  }
+  final Database database = openLedgerDatabase(
+    '${directory.path}/$ledgerDatabaseFileName',
+  );
+  try {
+    SqliteEventStore(database).setMeta('device_id', newEventId());
+  } finally {
+    database.dispose();
   }
 }
 

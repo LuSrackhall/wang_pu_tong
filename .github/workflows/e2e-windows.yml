@@ -69,7 +69,7 @@ jobs:
           set +e
           bash "$GITHUB_WORKSPACE/tools/ci/e2e-watchdog.sh" \
             "$E2E_ARTIFACT_DIR/windows-e2e.log" 900 300 -- \
-            flutter test integration_test -d windows --reporter expanded
+            bash "$GITHUB_WORKSPACE/tools/ci/e2e-windows-run.sh"
           test_exit=$?
           set -e
           cat "$E2E_ARTIFACT_DIR/windows-e2e.log" || true
