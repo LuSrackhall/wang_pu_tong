@@ -9,7 +9,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ledger_core/ledger_core.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pos_app/main.dart' as app;
