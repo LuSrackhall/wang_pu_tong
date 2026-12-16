@@ -3,8 +3,6 @@
 //
 // 走真实 App（app.main()）与真实 SQLite 账本，不 override 任何 provider。
 
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers/barcode_samples.dart';

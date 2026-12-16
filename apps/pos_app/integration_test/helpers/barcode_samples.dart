@@ -4,6 +4,7 @@
 // 扫描结果入口：收银页的条码输入框（checkout-barcode-field）+
 // checkout-barcode-add，走与真扫码相同的 CheckoutController.addByBarcode 业务路径。
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
