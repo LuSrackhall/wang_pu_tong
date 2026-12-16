@@ -16,9 +16,7 @@ void main() {
     await resetLedger();
   });
 
-  testWidgets('J9 模拟条码：扫描结果入口注入条码样本 → 条码加购 → 结账', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('J9 模拟条码：扫描结果入口注入条码样本 → 条码加购 → 结账', (WidgetTester tester) async {
     final JourneyDriver driver = JourneyDriver(tester, journey: 'j09');
 
     await driver.step('启动 App', () async {

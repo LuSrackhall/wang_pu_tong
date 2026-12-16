@@ -66,9 +66,7 @@ void main() {
       await tapByKey(tester, 'feedback-package-preview');
       await revealByKey(tester, 'feedback-package-preview-text');
       final SelectableText preview = tester.widget<SelectableText>(
-        find.byKey(
-          const ValueKey<String>('feedback-package-preview-text'),
-        ),
+        find.byKey(const ValueKey<String>('feedback-package-preview-text')),
       );
       expect(preview.data, contains('反馈内容'));
       expect(preview.data, contains(_description));

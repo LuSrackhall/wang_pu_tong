@@ -45,10 +45,7 @@ void main() {
       expect(find.textContaining('店铺：'), findsWidgets);
       await revealByKey(tester, 'pairing-qr');
       expect(find.text('我的配对二维码'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey<String>('pairing-qr')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey<String>('pairing-qr')), findsOneWidget);
       await revealFinder(tester, find.textContaining('有效期至'));
       expect(find.textContaining('有效期至'), findsOneWidget);
     });

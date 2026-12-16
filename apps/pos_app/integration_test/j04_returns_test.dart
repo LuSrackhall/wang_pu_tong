@@ -56,10 +56,7 @@ void main() {
 
     await driver.step('进入退货与冲正列表', () async {
       await tapByKey(tester, 'checkout-returns');
-      await pumpUntilVisible(
-        tester,
-        findKeyStartingWith('returns-sale-tile-'),
-      );
+      await pumpUntilVisible(tester, findKeyStartingWith('returns-sale-tile-'));
       expect(find.textContaining(_productName), findsWidgets);
     });
 

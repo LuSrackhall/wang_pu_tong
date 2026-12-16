@@ -64,7 +64,9 @@ void main() {
       expect(
         tester
             .widget<Text>(
-              find.byKey(ValueKey<String>('stock-quantity-${_productIdOf(tester)}')),
+              find.byKey(
+                ValueKey<String>('stock-quantity-${_productIdOf(tester)}'),
+              ),
             )
             .data,
         '10 瓶',
