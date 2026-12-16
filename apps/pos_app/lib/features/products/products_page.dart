@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
+import '../backup/data/backup_file_service.dart';
+import '../product_package/domain/product_package_template.dart';
+import '../product_package/product_package_export_page.dart';
+import '../product_package/product_package_import_page.dart';
 import 'application/product_catalog_controller.dart';
 import 'data/product_repository_provider.dart';
 import 'product_detail_page.dart';
@@ -28,6 +32,27 @@ class ProductsPage extends ConsumerWidget {
             tooltip: '刷新',
             onPressed: () => ref.invalidate(productCatalogProvider),
             icon: const Icon(Icons.refresh),
+          ),
+          PopupMenuButton<_ProductPackageAction>(
+            key: const ValueKey<String>('product-package-menu'),
+            tooltip: '商品档案包',
+            onSelected: (_ProductPackageAction action) =>
+                _onPackageAction(context, ref, action),
+            itemBuilder: (BuildContext context) =>
+                <PopupMenuEntry<_ProductPackageAction>>[
+                  const PopupMenuItem<_ProductPackageAction>(
+                    value: _ProductPackageAction.downloadTemplate,
+                    child: Text('下载商品档案包模板'),
+                  ),
+                  const PopupMenuItem<_ProductPackageAction>(
+                    value: _ProductPackageAction.importPackage,
+                    child: Text('导入商品档案包'),
+                  ),
+                  const PopupMenuItem<_ProductPackageAction>(
+                    value: _ProductPackageAction.exportPackage,
+                    child: Text('导出商品档案包'),
+                  ),
+                ],
           ),
         ],
       ),
@@ -108,6 +133,41 @@ class ProductsPage extends ConsumerWidget {
     );
   }
 
+  Future<void> _onPackageAction(
+    BuildContext context,
+    WidgetRef ref,
+    _ProductPackageAction action,
+  ) async {
+    switch (action) {
+      case _ProductPackageAction.downloadTemplate:
+        await _downloadTemplate(context, ref);
+      case _ProductPackageAction.importPackage:
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => const ProductPackageImportPage(),
+          ),
+        );
+      case _ProductPackageAction.exportPackage:
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => const ProductPackageExportPage(),
+          ),
+        );
+    }
+  }
+
+  Future<void> _downloadTemplate(BuildContext context, WidgetRef ref) async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      final String path = await saveProductPackageTemplate(
+        ref.read(backupFileServiceProvider),
+      );
+      messenger.showSnackBar(SnackBar(content: Text('模板已保存：$path')));
+    } catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text('下载模板失败：$error')));
+    }
+  }
+
   Future<void> _openDetail(BuildContext context, String productId) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
@@ -116,6 +176,9 @@ class ProductsPage extends ConsumerWidget {
     );
   }
 }
+
+/// 商品页 AppBar 的「商品档案包」菜单项。
+enum _ProductPackageAction { downloadTemplate, importPackage, exportPackage }
 
 class _ProductsEmptyView extends StatelessWidget {
   const _ProductsEmptyView();
