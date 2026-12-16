@@ -60,7 +60,7 @@ void main() {
     );
   });
 
-  Widget _app(Widget home, {required BackupFileService fileService}) {
+  Widget app(Widget home, {required BackupFileService fileService}) {
     return ProviderScope(
       overrides: [
         eventStoreProvider.overrideWith((Ref ref) async => store),
@@ -71,7 +71,7 @@ void main() {
     );
   }
 
-  Future<void> _openPackageMenu(WidgetTester tester) async {
+  Future<void> openPackageMenu(WidgetTester tester) async {
     await tester.tap(
       find.byKey(const ValueKey<String>('product-package-menu')),
     );
@@ -80,11 +80,11 @@ void main() {
 
   testWidgets('商品页 AppBar 菜单提供商品档案包三项入口', (WidgetTester tester) async {
     await tester.pumpWidget(
-      _app(const ProductsPage(), fileService: _FakeBackupFileService()),
+      app(const ProductsPage(), fileService: _FakeBackupFileService()),
     );
     await tester.pumpAndSettle();
 
-    await _openPackageMenu(tester);
+    await openPackageMenu(tester);
 
     expect(find.text('下载商品档案包模板'), findsOneWidget);
     expect(find.text('导入商品档案包'), findsOneWidget);
@@ -94,11 +94,11 @@ void main() {
   testWidgets('下载模板入口保存模板文件并提示路径', (WidgetTester tester) async {
     final fileService = _FakeBackupFileService();
     await tester.pumpWidget(
-      _app(const ProductsPage(), fileService: fileService),
+      app(const ProductsPage(), fileService: fileService),
     );
     await tester.pumpAndSettle();
 
-    await _openPackageMenu(tester);
+    await openPackageMenu(tester);
     await tester.tap(find.text('下载商品档案包模板'));
     await tester.pumpAndSettle();
 
@@ -108,11 +108,11 @@ void main() {
 
   testWidgets('导入入口打开导入页', (WidgetTester tester) async {
     await tester.pumpWidget(
-      _app(const ProductsPage(), fileService: _FakeBackupFileService()),
+      app(const ProductsPage(), fileService: _FakeBackupFileService()),
     );
     await tester.pumpAndSettle();
 
-    await _openPackageMenu(tester);
+    await openPackageMenu(tester);
     await tester.tap(find.text('导入商品档案包'));
     await tester.pumpAndSettle();
 
@@ -121,11 +121,11 @@ void main() {
 
   testWidgets('导出入口打开导出页', (WidgetTester tester) async {
     await tester.pumpWidget(
-      _app(const ProductsPage(), fileService: _FakeBackupFileService()),
+      app(const ProductsPage(), fileService: _FakeBackupFileService()),
     );
     await tester.pumpAndSettle();
 
-    await _openPackageMenu(tester);
+    await openPackageMenu(tester);
     await tester.tap(find.text('导出商品档案包'));
     await tester.pumpAndSettle();
 
@@ -138,7 +138,7 @@ void main() {
       importContent: _csvWithMixedRows,
     );
     await tester.pumpWidget(
-      _app(const ProductPackageImportPage(), fileService: fileService),
+      app(const ProductPackageImportPage(), fileService: fileService),
     );
     await tester.pumpAndSettle();
 
@@ -174,7 +174,7 @@ void main() {
       importContent: _csvWithMixedRows,
     );
     await tester.pumpWidget(
-      _app(const ProductPackageImportPage(), fileService: fileService),
+      app(const ProductPackageImportPage(), fileService: fileService),
     );
     await tester.pumpAndSettle();
 
@@ -201,7 +201,7 @@ void main() {
     );
     final fileService = _FakeBackupFileService();
     await tester.pumpWidget(
-      _app(const ProductPackageExportPage(), fileService: fileService),
+      app(const ProductPackageExportPage(), fileService: fileService),
     );
     await tester.pumpAndSettle();
 
