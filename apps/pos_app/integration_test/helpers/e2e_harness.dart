@@ -82,7 +82,10 @@ Future<void> pumpUntilVisible(
       return;
     }
     if (i == 0 || i == 1 || i == 2 || i % 50 == 0) {
-      debugPrint('[E2E-DIAG] pumpUntilVisible i=$i finder=$finder');
+      debugPrint(
+        '[E2E-DIAG] pumpUntilVisible i=$i count=${finder.evaluate().length} '
+        'insets=${tester.view.viewInsets.bottom}',
+      );
     }
   }
   fail('pumpUntilVisible 超时（${timeout.inSeconds} 秒）：$finder');
@@ -132,7 +135,7 @@ Future<void> _ensureBuilt(WidgetTester tester, Finder finder) async {
   final int afterWaitCount = finder.evaluate().length;
   debugPrint(
     '[E2E-DIAG] _ensureBuilt start=$startCount afterWait=$afterWaitCount '
-    'finder=$finder',
+    'insets=${tester.view.viewInsets.bottom} dpr=${tester.view.devicePixelRatio}',
   );
   if (finder.evaluate().isEmpty) {
     final Finder scrollable = firstVerticalScrollable();
