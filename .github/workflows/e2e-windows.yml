@@ -1,0 +1,84 @@
+name: E2E / Windows
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  E2E_ARTIFACT_DIR: e2e-artifacts
+
+jobs:
+  e2e-windows:
+    name: E2E / Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Detect Flutter version
+        id: detect-flutter
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=""
+          if [ -f .fvmrc ]; then
+            parsed="$(python3 -c 'import json, pathlib; data = json.loads(pathlib.Path(".fvmrc").read_text(encoding="utf-8")); print(data.get("flutter", "") if isinstance(data, dict) else "")')"
+            if [ -n "$parsed" ]; then
+              version="$parsed"
+            fi
+          fi
+          if [ -z "$version" ]; then
+            echo "::error title=Flutter version::.fvmrc is missing a flutter version"
+            exit 1
+          fi
+          echo "flutter_version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ steps.detect-flutter.outputs.flutter_version }}
+          cache: true
+          pub-cache: true
+
+      - name: Install dependencies
+        working-directory: apps/pos_app
+        run: flutter pub get
+
+      - name: Enable Windows desktop
+        run: flutter config --enable-windows-desktop
+
+      - name: Run E2E tests on Windows
+        timeout-minutes: 15
+        working-directory: apps/pos_app
+        shell: bash
+        run: |
+          export E2E_ARTIFACT_DIR="$GITHUB_WORKSPACE/e2e-artifacts"
+          mkdir -p "$E2E_ARTIFACT_DIR"
+          set +e
+          bash "$GITHUB_WORKSPACE/tools/ci/e2e-watchdog.sh" \
+            "$E2E_ARTIFACT_DIR/windows-e2e.log" 900 300 -- \
+            bash "$GITHUB_WORKSPACE/tools/ci/e2e-windows-run.sh"
+          test_exit=$?
+          set -e
+          cat "$E2E_ARTIFACT_DIR/windows-e2e.log" || true
+          exit "$test_exit"
+
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: e2e-artifacts/**
+          retention-days: 14

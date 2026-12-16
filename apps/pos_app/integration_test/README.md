@@ -1,0 +1,61 @@
+# 固定 E2E 套件（apps/pos_app/integration_test）
+
+Flutter `integration_test` 驱动的固定 E2E：**真实 App + 真实 SQLite 账本**
+（`getApplicationSupportDirectory()/wang_pu_tong_ledger.db`），不 override 任何
+provider、不用内存 mock。
+
+真正运行在 GitHub Actions 的 `E2E / Android`（ubuntu-latest + KVM + Android
+模拟器）。本机没有 Android SDK/AVD 时无法执行。
+
+## 本地单跑
+
+先启动 Android 模拟器（`emulator-5554`），然后：
+
+```bash
+cd apps/pos_app && flutter test integration_test -d emulator-5554
+```
+
+只跑某一条旅程：
+
+```bash
+cd apps/pos_app && flutter test integration_test/j01_first_launch_store_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j02_product_catalog_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j03_checkout_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j04_returns_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j05_stock_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j06_shift_report_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j07_pairing_sync_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j08_feedback_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j09_barcode_sample_test.dart -d emulator-5554
+```
+
+Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文件（flutter/flutter#135673：第一个文件后 `Unable to start the app on the device`）——`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`。
+
+## 目录
+
+- `helpers/e2e_harness.dart` — `initE2EBinding()`（`IntegrationTestWidgetsFlutterBinding.ensureInitialized()`）、
+  `resetLedger()`（每例前删 `wang_pu_tong_ledger.db` 及 `-wal`/`-shm`）、`launchApp(tester)`
+  （调 `app.main()` + `pumpAndSettle()`）、`pumpUntilVisible(finder, timeout: 30s)`、
+  `tapByText`、`enterText` 等稳定等待助手。
+- `helpers/journey_driver.dart` — 跨旅程复用步骤（建店、建品、收银、断言金额）与
+  编号截图：`JourneyDriver.step` 每步自动截（失败也留）。Android 用
+  `IntegrationTestWidgetsFlutterBinding.instance.takeScreenshot('<journey>-<NN>')`
+  写设备应用文件目录（workflow `adb pull` 回 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`）；
+  Windows 等桌面端用 `captureImage()`（RepaintBoundary）直接写该目录。
+- `j01_first_launch_store_test.dart` — J1：首次启动 → 设置页创建店铺 → 店铺身份展示。
+- `j02_product_catalog_test.dart` — J2：新建商品 → 商品详情 → 改价 → 停用/启用。
+- `j03_checkout_test.dart` — J3：加购 → 改数量 → 改价 → 挂单 → 取单 → 结账 → 支付成功。
+- `j04_returns_test.dart` — J4：结账 → 退货入口 → 选单 → 填写原因/授权人/PIN → 退款成功 → 退货记录。
+- `j05_stock_test.dart` — J5：入库 → 出库 → 盘点 → 商品库存详情与流水。
+- `j06_shift_report_test.dart` — J6：开班 → 现金销售 → 关班（应有/实收/差异）→ 日结/班结报表。
+- `j07_pairing_sync_test.dart` — J7：设备配对页（身份/二维码/配对码校验/空列表）→ 同步状态空状态与跳转。
+- `j08_feedback_test.dart` — J8：意见反馈编写（编号/类型/描述/预览/诊断开关）→ 我的反馈空状态。
+- `j09_barcode_sample_test.dart` — J9：模拟条码样本在扫描结果入口注入 → 条码加购 → 结账（摄像头真扫码不作为验收项）。
+- `helpers/barcode_samples.dart` — 模拟条码样本与 `injectBarcodeSample(tester, barcode)` 扫描结果入口注入入口。
+
+## 约定
+
+- 每例独立可单跑：`setUp` 调 `resetLedger()` 清空真实账本；无网络、无随机数据依赖。
+- 截图目录由 `E2E_ARTIFACT_DIR` 环境变量指定（workflow 的 `env:` 定义，运行步骤里为绝对路径）；未设置时
+  缺省为 `e2e-artifacts`。Android 设备端截图写应用文件目录，由 workflow 用 `adb pull` 拉回。
+- 摄像头真扫码不作为 E2E 的验收项：用模拟条码数据代替（在扫描结果入口注入条码样本）；其它依赖实体硬件的能力（如蓝牙、打印机）如实标「未验证」，不得假装覆盖。

@@ -1,0 +1,45 @@
+// CLI 驱动的 LLM 用户视角 E2E 提示词。
+//
+// 只给「角色 + 目标」与工具用法，不写固定步骤：由 agent CLI（claude -p / codex exec）
+// 自己通过 Bash/Read 读语义树与截图，并用 e2e_tool.dart 做动作。
+
+String buildCliPrompt({
+  required String goal,
+  required int maxSteps,
+  required int maxMinutes,
+  required String outputDir,
+  String toolCommand = 'dart run tools/e2e_llm/e2e_tool.dart',
+}) {
+  return '''
+你是第一次接触「旺铺通」离线收银系统的普通用户，正在一台 Android 手机上真实使用这个 App。
+你的目标：$goal
+
+你在仓库根目录的终端里，可以用 Bash 运行下面的工具来观察界面和执行动作（每次只做一个动作）：
+
+1) 观察当前界面（每次行动前先做）：
+   $toolCommand observe
+   它会打印当前界面的语义树摘要，并给出一张截图文件的绝对路径——用 Read 工具查看该 PNG 截图。
+
+2) 执行一个动作（用 act，每 act 一次计 1 步）：
+   $toolCommand act tap --node <语义节点 id> --thought "<你的简短思考>"
+   $toolCommand act tap --x <数> --y <数> --thought "..."
+   $toolCommand act input --node <语义节点 id> --text "<文字>" [--submit] --thought "..."
+   $toolCommand act scroll --direction up|down --distance <像素> [--node <id>] --thought "..."
+   $toolCommand act back --thought "..."
+   $toolCommand act wait --seconds <数> --thought "..."
+   $toolCommand act done --summary "<一句话结论>" --thought "..."
+
+规则：
+- 先 observe 读语义树和截图，再自己决定下一步——没有固定步骤，不要背脚本；可以尝试新场景和边界。
+- 每 act 一次计 1 步，预算：max_steps=$maxSteps，max_minutes=$maxMinutes。工具提示预算用尽时立即停止。
+- 只能通过上面的工具操作 App；不要修改仓库里的文件，不要执行 git 命令。
+- 走查结束后用 Write 工具把最终报告写到 $outputDir/report.agent.json，必须是 JSON 对象：
+  {"summary":"一句话结论",
+   "suggested_paths":[{"title":"","why":"","steps":"","repro":""}],
+   "obsolete_cases":[{"title":"","why":"","steps":"","repro":""}],
+   "gaps":[{"title":"","why":"","steps":"","repro":""}]}
+  - suggested_paths：建议固化的路径；obsolete_cases：过期应删的用例；gaps：应修的缺口。
+  - 每项必须含 title/why/steps/repro 四个字符串；没有发现就给空数组。
+  - report.agent.json 是必须产物。写完即结束本次走查。
+''';
+}

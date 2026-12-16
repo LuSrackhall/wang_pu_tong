@@ -1,0 +1,170 @@
+# E2E 体系
+
+本文是旺铺通 E2E 体系的唯一说明：两层 E2E 的定位、架构、workflow 的触发/权限/超时、artifact 命名与保留期、失败复现步骤、新增固定用例步骤，以及「未验证清单」。
+
+## 两层 E2E 定位
+
+- **固定 E2E（deterministic，门禁）**：固定脚本、可重复的端到端回归，覆盖核心用户旅程；`E2E / Android` 与 `E2E / Windows` 是 main 分支保护的 required status checks。套件位于 `apps/pos_app/integration_test/`，用 Flutter `integration_test` 驱动真实 App + 真实存储（真实 on-device SQLite 账本），不使用 mock。
+- **LLM 用户视角 E2E（探索式）**：在 runner 里用 Claude Code CLI（`claude -p`，首选）/ Codex CLI（`codex exec`）作为 agent，自己通过 Bash/Read 读界面语义树 + 截图，自主决定每一步点击/输入，站在用户角度走完整流程；不是固定脚本回放，不在 Dart 里自写 LLM 调度循环。产出轨迹 + 截图 + 报告 artifact，可审计。`E2E / LLM 用户视角` 非必需检查。
+- **LLM → 固定 E2E 回路**：LLM 走查报告固定列「建议固化的路径 / 过期应删的用例 / 应修的缺口」，发现以 `apps/pos_app/integration_test/**` 的新增/修改/删减 PR 走 review 合入，并记入 [loop-records.md](./e2e/loop-records.md)。
+- **平台分层（沿用 ADR-0005）**：Android（ubuntu-latest 模拟器）和 Windows 是主门禁（同步、阻塞合并）；Apple（macOS/iOS）与 HarmonyOS 异步跑（workflow_run、按 commit SHA 追踪、非 required、不阻塞）。异步不等于不管。
+- 所有 E2E 只在 GitHub hosted runner 上运行，不依赖本机。
+
+## 架构与目录契约
+
+| 路径 | 作用 |
+| --- | --- |
+| `.github/workflows/e2e-android.yml` | 固定 E2E 主门禁 workflow（名称 `E2E / Android`） |
+| `.github/workflows/e2e-windows.yml` | 固定 E2E 主门禁 workflow（名称 `E2E / Windows`） |
+| `.github/workflows/e2e-apple.yml` | Apple（macOS/iOS）异步 E2E workflow（名称 `E2E / Apple`，workflow_run，非 required） |
+| `.github/workflows/e2e-harmonyos.yml` | HarmonyOS 异步 E2E workflow（名称 `E2E / HarmonyOS`，workflow_run，非 required） |
+| `.github/workflows/e2e-llm.yml` | LLM 用户视角 E2E workflow（名称 `E2E / LLM 用户视角`） |
+| `.github/actions/e2e-android-env/action.yml` | Android 模拟器公共环境 composite action（Android 两条 workflow 共用） |
+| `apps/pos_app/integration_test/` | 固定 E2E 套件：J1~J9 旅程 + helpers + README |
+| `tools/e2e_llm/` | LLM 用户视角 E2E 的 CLI 编排与底层工具（run_e2e.dart 编排 CLI、e2e_tool.dart 供 CLI 调用的 observe/act、vm_service_client.dart、semantics.dart、prompt.dart、report_writer.dart、followup.dart、goals/） |
+| `tools/ci/e2e-watchdog.sh` | 固定 E2E `flutter test` 的输出看门狗：总时限/静默/失败标记即 kill 并非零退出 |
+| `tools/ci/e2e-android-run.sh` | `E2E / Android` 的 emulator-runner script 入口（单脚本执行，规避 action 逐行 `sh -c` 不保留 `cd`） |
+| `tools/ci/e2e-windows-run.sh` | `E2E / Windows` 的桌面执行脚本：逐文件 `flutter test <file> -d windows`（绕开 flutter/flutter#135673 多文件 desktop 启动失败） |
+| `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` | LLM → 固定 E2E 回路的 PR 模板 |
+| `docs/e2e/loop-records.md` | LLM → 固定 E2E 回路记录表 |
+| `docs/e2e/apple-harmonyos-async.md` | Apple（macOS/iOS）与 HarmonyOS 异步 E2E 说明 |
+
+公共环境 action（`.github/actions/e2e-android-env/action.yml`）集中定义 Android 模拟器公共环境：`actions/setup-java@v4`（temurin 17）、按 `.fvmrc` 读取 Flutter 版本并 `subosito/flutter-action@v2`、`flutter pub get`、KVM udev 规则（`/etc/udev/rules.d/99-kvm4all.rules`）。模拟器参数统一为 `api-level: 34`、`arch: x86_64`、`target: google_apis`、`profile: pixel_6`、`emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim`；两条 workflow 复用同一套参数，不各自重复定义。
+
+## E2E / Android（固定 E2E 主门禁）
+
+- 文件：`.github/workflows/e2e-android.yml`；工作流名称与 job 名称：`E2E / Android`。
+- 触发：`pull_request`（branches: [main]）、`push`（branches: [main]）、`workflow_dispatch`。
+- 权限：`permissions: contents: read`（顶层）。
+- 超时：job `timeout-minutes: 30`；`Run E2E tests on Android emulator` step `timeout-minutes: 15`（`tools/ci/e2e-watchdog.sh`：总 900s / 静默 300s / 失败标记即杀 → 退出 124）。
+- 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
+- 运行环境：`ubuntu-latest` + 开启 KVM + `reactivecircus/android-emulator-runner@v2`（api-level 34、arch x86_64、target google_apis、profile pixel_6）。
+- 步骤：`actions/checkout@v4` → `./.github/actions/e2e-android-env` → `reactivecircus/android-emulator-runner@v2` → `actions/upload-artifact@v4`（`if: always()`）。
+- 执行：emulator-runner 的 `script` 入口是 `tools/ci/e2e-android-run.sh`：在 `apps/pos_app` 下 `flutter test integration_test --reporter expanded`（`tools/ci/e2e-watchdog.sh` 包裹，输出 `e2e-artifacts/android-e2e.log`）。
+- PR 不设 path filter，全量 PR 触发，保证 required check 每次上报、不会 pending。
+- 把 `E2E / Android` 加入 main 分支保护的 required status checks（与 `CI / Ubuntu`、`CI / Windows` 并列）。
+- 独立 workflow：不修改 `.github/workflows/ci.yml`，不改变既有 CI 的触发与节奏，不降低现有 CI 门禁。
+
+## E2E / Windows（固定 E2E 主门禁）
+
+- 文件：`.github/workflows/e2e-windows.yml`；工作流名称与 job 名称：`E2E / Windows`。
+- 触发：`pull_request`（branches: [main]）、`push`（branches: [main]）、`workflow_dispatch`。
+- 权限：`permissions: contents: read`（顶层）。
+- 超时：job `timeout-minutes: 30`；`Run E2E tests on Windows` step `timeout-minutes: 15`（`tools/ci/e2e-watchdog.sh`：总 900s / 静默 300s / 失败标记即杀 → 退出 124）。
+- 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
+- 运行环境：`windows-latest` + Flutter 桌面工具链（`flutter config --enable-windows-desktop`）→ `tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`（flutter/flutter#135673：desktop 一次跑多个 integration_test 文件从第二个起 `Unable to start the app on the device`，必须逐文件单独调用）。
+- 与 `E2E / Android` 同为主门禁：全量 PR 触发（不设 path filter）、required check、失败阻止合并；不得 `continue-on-error`。
+- 执行：`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`，经 `tools/ci/e2e-watchdog.sh` 包裹，输出 `e2e-artifacts/windows-e2e.log`；`actions/upload-artifact@v4`（`if: always()`）上传 `e2e-artifacts/**`（保留 14 天）。
+- 独立 workflow：不修改 `.github/workflows/ci.yml`，不改变既有 CI 的触发与节奏。
+
+## Apple（macOS/iOS）与 HarmonyOS 异步 E2E（非 required、不阻塞）
+
+- 文件：`.github/workflows/e2e-apple.yml`（名称 `E2E / Apple`）、`.github/workflows/e2e-harmonyos.yml`（名称 `E2E / HarmonyOS`）。
+- 触发：`workflow_run`（`E2E / Android` 完成后、branches: [main]）+ `workflow_dispatch`；只在 `E2E / Android` 成功后运行。
+- 按 commit SHA 追踪：`concurrency.group` 含 `github.event.workflow_run.head_sha`，`cancel-in-progress: false`；checkout 用 `ref: ${{ github.event.workflow_run.head_sha || github.sha }}`。
+- 非 required、不阻塞合并；异步不等于不管：失败要记录并排期修复。
+- Apple：`macos-latest`，`flutter config --enable-macos-desktop`，macOS 桌面 + iOS 模拟器 integration_test。
+- HarmonyOS：`ubuntu-latest`，HarmonyOS 命令行工具 + Flutter-OH，`flutter test integration_test` 异步 E2E。
+- 超时：job `timeout-minutes: 30`；`Run Apple E2E` / `Run HarmonyOS E2E` step `timeout-minutes: 15`，同样走 `tools/ci/e2e-watchdog.sh`。
+- 产物：`e2e-apple-<run_id>-<run_attempt>`、`e2e-harmonyos-<run_id>-<run_attempt>`，`e2e-artifacts/**`，14 天。
+
+固定 E2E 套件位于 `apps/pos_app/integration_test/`，核心用户旅程：
+
+| 旅程 | 测试文件 | 内容 |
+| --- | --- | --- |
+| J1 | `j01_first_launch_store_test.dart` | 首次启动 → 设置页创建店铺 → 店铺身份展示 |
+| J2 | `j02_product_catalog_test.dart` | 商品建档（手输 SKU/条码、分类、单位、初始价）→ 改价 → 停用 |
+| J3 | `j03_checkout_test.dart` | 收银：加购 → 改数量 → 改价 → 挂单 → 取单 → 结账 → 支付成功 |
+| J4 | `j04_returns_test.dart` | 按原单退货 → 原因 → 确认 |
+| J5 | `j05_stock_test.dart` | 入库 → 出库 → 盘点 |
+| J6 | `j06_shift_report_test.dart` | 班次开班/交接/日结 → 报表 |
+| J7 | `j07_pairing_sync_test.dart` | 设置 → 配对/同步状态 |
+| J8 | `j08_feedback_test.dart` | 反馈页 → 反馈历史 |
+| J9 | `j09_barcode_sample_test.dart` | 模拟条码样本在扫描结果入口注入 → 条码加购 → 结账（摄像头真扫码不作为验收项） |
+
+## E2E / LLM 用户视角（探索式）
+
+- 文件：`.github/workflows/e2e-llm.yml`；工作流名称：`E2E / LLM 用户视角`。
+- 触发：`workflow_dispatch`（inputs：`goal` 默认「新店开张：从首次启动到第一笔收银」、`max_steps` 默认 30、`max_minutes` 默认 20、`agent_cli` 默认 `claude`）+ `schedule`：`cron: '17 18 * * *'`（UTC，次日 02:17 CST，nightly）。
+- 权限：`permissions: contents: read`（顶层，不授予写权限）。
+- 超时：`timeout-minutes: 45`。
+- 并发：concurrency group `e2e-llm-${{ github.ref }}`，`cancel-in-progress: true`。
+- agent CLI：`npm install -g @anthropic-ai/claude-code@<固定版本>` 与 `@openai/codex@<固定版本>`（版本固定在 workflow 顶层 `env`）；用非交互模式跑 `claude -p`（首选）或 `codex exec`，由 CLI 自己用 Bash 调 `tools/e2e_llm/e2e_tool.dart` 读语义树/截图、做点击/文本注入。
+- 编排：`dart run tools/e2e_llm/run_e2e.dart --goal ... --max-steps ... --max-minutes ... --agent-cli ... --output-dir e2e-artifacts/llm/${{ github.run_id }}`——只负责启动 `flutter run --machine` 拿 VM Service、写 `e2e_tool` 状态文件、调 agent CLI、汇总报告（不自写 LLM 循环）。
+- 模型访问：`LLM_E2E_API_KEY` 只从 GitHub Secrets 注入（`${{ secrets.LLM_E2E_API_KEY }}`），`LLM_E2E_BASE_URL` / `LLM_E2E_MODEL` 为 repository vars，运行时映射成 CLI 的 provider 环境变量（Claude：`ANTHROPIC_API_KEY`/`ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL`；Codex：`OPENAI_API_KEY`/`OPENAI_BASE_URL`/`OPENAI_MODEL`）；任何日志不打印 key。
+- 预算：默认 `max_steps=30`、`max_minutes=20`；`e2e_tool.dart` 每次 observe/act 前检查，到限立即提示并停写 partial report。
+- 观察/动作：`e2e_tool.dart observe` 读语义树（`ext.flutter.accessibility.getSemanticsTree`）+ `adb screencap` 截图；`e2e_tool.dart act <tap|input|scroll|back|wait|done>` 执行单个动作并追加 `trajectory.jsonl`。
+- 产物：`trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`（CLI 最终报告）、`logs/`、`run-meta.json`（run_id、sha、model、agent_cli、goal、start/end、steps_used）。
+- `report.md` 必须含三节固定标题：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`；`report.json` 同三数组，每项含 title/why/steps/repro。
+- 末尾把 report 摘要写入 `$GITHUB_STEP_SUMMARY`（含上述三个固定小节标题）。
+
+## 模拟条码数据（摄像头真扫码的替代）
+
+- 摄像头真扫码不作为 E2E 的验收项：用模拟条码数据代替（在扫描结果入口注入条码样本）。
+- 固定条码样本与注入入口：`apps/pos_app/integration_test/helpers/barcode_samples.dart` 的 `kMockBarcodeSample` / `injectBarcodeSample(tester, barcode)`；在收银页的扫描结果入口（`checkout-barcode-field` + `checkout-barcode-add`）注入条码样本，走与真扫码相同的 `CheckoutController.addByBarcode` 业务路径。
+- 固定 E2E 用例：`j09_barcode_sample_test.dart`（J9）。
+
+## Artifact 命名与保留期
+
+| Workflow | Artifact 名 | 路径 | 保留期 |
+| --- | --- | --- | --- |
+| E2E / Android | `e2e-android-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
+| E2E / Windows | `e2e-windows-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
+| E2E / Apple | `e2e-apple-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
+| E2E / HarmonyOS | `e2e-harmonyos-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
+| E2E / LLM 用户视角 | `e2e-llm-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/llm/**` | 14 天 |
+
+- 上传步骤均为 `actions/upload-artifact@v4` 且 `if: always()`：失败 run 也保留 artifact。
+- 固定 E2E artifact 内容：`e2e-artifacts/android-e2e.log`、`e2e-artifacts/windows-e2e.log`、`e2e-artifacts/screenshots/<journey>/<NN>.png`（`E2E_ARTIFACT_DIR: e2e-artifacts`）。
+- 固定 E2E 截图：Android 的测试进程在设备内，截图写应用文件目录（`files/e2e-artifacts/screenshots/<journey>/<NN>.png`），workflow 在测试后用 `adb exec-out run-as dev.wangputong.pos_app tar` 拉回 `e2e-artifacts/screenshots/**`；Windows 等桌面端没有 integration_test 的 captureScreenshot 原生实现，用 `captureImage()` 的 RepaintBoundary 渲染截图直接写 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`。
+- LLM artifact 内容：`e2e-artifacts/llm/<run_id>/trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`、`logs/`、`run-meta.json`。
+
+## Fail-fast 与 CI 等待纪律
+
+- 固定 E2E 四个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：step 自身 `timeout-minutes: 15`；watchdog 在总时 900 秒、日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 45 分钟 job timeout 兜底。
+- CI 等待纪律：等待 E2E 结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`）；一看到失败或 watchdog 终止，立即读取日志（或下载 artifact）并派人处理，不能等 job timeout 自动取消才知道。
+
+## 失败复现步骤
+
+1. 打开失败的 run：PR 的 `E2E / Android` 或 `E2E / Windows` 检查 → Details，或 `gh run list --workflow e2e-android.yml`。
+2. 在该 run 页面下载 artifact `e2e-android-<run_id>-<run_attempt>`（Windows 为 `e2e-windows-<run_id>-<run_attempt>`，LLM run 为 `e2e-llm-<run_id>-<run_attempt>`），解压 `e2e-artifacts/`。
+3. 固定 E2E：看 `e2e-artifacts/android-e2e.log` / `e2e-artifacts/windows-e2e.log` 的失败用例与堆栈（`--reporter expanded`），对照 `e2e-artifacts/screenshots/<journey>/<NN>.png` 的失败现场。
+4. LLM 用户视角：看 `e2e-artifacts/llm/<run_id>/trajectory.jsonl` 的最后一步、`screenshots/step-NNN.png`、`observations/step-NNN.txt`、`report.md` / `report.json` / `report.agent.json`；`run-meta.json` 记录 run_id、sha、model、agent_cli、goal、start/end、steps_used；`logs/run.log` 是 CLI 的流式输出（已脱敏）。
+5. 复现：同一 run 用 GitHub 的 **Re-run all jobs**（或 `gh run rerun <run-id> --failed`）重跑；需要新 run 时对 PR 分支触发 `e2e-android.yml`（推同一 commit），或 `gh workflow run e2e-llm.yml -f goal='...' -f max_steps=30 -f max_minutes=20`。复现均在 GitHub hosted runner 上进行，不要在本机搭环境。
+6. 记录：run URL、失败用例/阶段名、日志行与截图文件名。
+
+## 新增固定用例步骤
+
+1. 在 `apps/pos_app/integration_test/` 新增 `jNN_<journey>_test.dart`（按 J1~J9 之后顺延编号）。
+2. 用 `helpers/e2e_harness.dart` 的 `initE2EBinding()`、`resetLedger()`、`launchApp(tester)`、`pumpUntilVisible(finder, timeout: 30s)`、`tapByText`、`enterText`；跨旅程步骤用 `helpers/journey_driver.dart`。不 override 任何 provider，走真实 App 依赖图、真实 SQLite 账本。
+3. `setUp` 调 `resetLedger()`：每例独立、可单独跑；无网络、无真实时钟依赖、无随机；固定测试数据。
+4. 每步用 `JourneyDriver.step` 的内置截图（或 `JourneyDriver.screenshot()`）：Android 走 `IntegrationTestWidgetsFlutterBinding.instance.takeScreenshot('<journey>-<NN>')`（先 `convertFlutterSurfaceToImage()`）；Windows 等桌面端走 `captureImage()`（RepaintBoundary）。截图存 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`（失败也留）。
+5. 需要扫码的用例用模拟条码样本：`helpers/barcode_samples.dart` 的 `injectBarcodeSample(tester, barcode)` 在扫描结果入口注入条码样本，不依赖摄像头。
+6. 更新 `apps/pos_app/integration_test/README.md` 与上表旅程清单；本地单跑命令 `cd apps/pos_app && flutter test integration_test -d emulator-5554`，正式运行走 CI 的 `E2E / Android`。
+7. 开 PR 跑 `E2E / Android` required check；故意改坏核心流程的 mutant PR 必须失败并被 required check 阻止（证明是真门禁）。
+
+## LLM → 固定 E2E 回路
+
+回路只做一件事：把 LLM 走查的发现变成 `apps/pos_app/integration_test/**` 的新增/修改/删减，并以人工 PR 走 review 合入。LLM 本身永远不写主分支。
+
+1. 下载 LLM run 的 artifact `e2e-llm-<run_id>-<run_attempt>`，取出 `report.md` 与 `report.json`（三节固定标题：`## 建议固化的路径` / `## 过期应删的用例` / `## 应修的缺口`）。
+2. 维护者按「建议固化的路径」取舍，生成待办清单：
+
+   ```bash
+   dart run tools/e2e_llm/followup.dart <report.json> \
+     --run-url https://github.com/<owner>/<repo>/actions/runs/<run_id>
+   ```
+
+   输出 `e2e-followup-<run_id>.md`（默认与 `report.json` 同目录，`--out` 可改）。脚本只读 `report.json`（并读同目录 `run-meta.json` 的 run_id / sha），不改仓库、不开 PR；`--run-url` 缺省时按 `GITHUB_SERVER_URL` / `GITHUB_REPOSITORY` / `GITHUB_RUN_ID` 拼，拼不出就留空待人工补。清单里「应修的缺口」不进回路 PR，先单独修复或开 issue。
+3. 新分支 `e2e/llm-<run_id>`，只改 `apps/pos_app/integration_test/**`（不动 `lib/**`、不动 workflow）；用 `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` 开 PR，必填「来源 run 链接、分类（新增/修改/删减）、对应报告段落」。
+4. `E2E / Android` 通过 + review 后合入，并往 [loop-records.md](./e2e/loop-records.md) 的固定表（`日期 | LLM run | 分类 | PR | 评审 | 结论`）追加一行，结论填「合入」。
+5. 权限只读：LLM 结论不能直接改主分支（`permissions: contents: read`），PR 只能由人发起、走 review。
+
+一条完整记录要同时具备：LLM run 链接、PR 链接、评审结论、`E2E / Android` 通过。缺任一项时结论记「待办」，补齐后再改成「合入」。
+
+## 未验证清单
+
+- 摄像头真扫码不作为 E2E 的验收项：用模拟条码数据代替（在扫描结果入口注入条码样本）。
+- 其它依赖实体硬件的能力（如蓝牙、打印机）：未验证（模拟器无对应硬件）
+
+模拟器测不了的硬件能力如实标「未验证」，不得假装覆盖；本清单是覆盖范围的边界。

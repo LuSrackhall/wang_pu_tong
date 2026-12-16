@@ -1,0 +1,52 @@
+name: E2E / Android
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  E2E_ARTIFACT_DIR: e2e-artifacts
+
+jobs:
+  e2e-android:
+    name: E2E / Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare Android emulator environment
+        id: e2e_android_env
+        uses: ./.github/actions/e2e-android-env
+
+      - name: Run E2E tests on Android emulator
+        timeout-minutes: 15
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ steps.e2e_android_env.outputs.api_level }}
+          arch: ${{ steps.e2e_android_env.outputs.arch }}
+          target: ${{ steps.e2e_android_env.outputs.target }}
+          profile: ${{ steps.e2e_android_env.outputs.profile }}
+          disable-animations: true
+          emulator-options: ${{ steps.e2e_android_env.outputs.emulator_options }}
+          script: |
+            bash "$GITHUB_WORKSPACE/tools/ci/e2e-android-run.sh"
+
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-android-${{ github.run_id }}-${{ github.run_attempt }}
+          path: e2e-artifacts/**
+          retention-days: 14

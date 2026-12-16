@@ -1,0 +1,86 @@
+name: E2E / Apple
+
+on:
+  workflow_run:
+    workflows: ["E2E / Android"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-apple-${{ github.event.workflow_run.head_sha || github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  E2E_ARTIFACT_DIR: e2e-artifacts
+  # workflow_run 事件中 github.sha 是默认分支的最新提交，必须使用触发 E2E / Android 的 head_sha。
+  HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  e2e-apple:
+    name: E2E / Apple
+    # 异步非阻塞：E2E / Android 成功后单独运行，不属于 required check
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: macos
+          - device: ios
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.41.9"
+          cache: true
+          pub-cache: true
+
+      - name: Install dependencies
+        working-directory: apps/pos_app
+        run: flutter pub get
+
+      - name: Enable macOS desktop
+        if: matrix.device == 'macos'
+        run: flutter config --enable-macos-desktop
+
+      - name: Boot iOS simulator
+        if: matrix.device == 'ios'
+        shell: bash
+        run: |
+          xcrun simctl boot "iPhone 16" || true
+          xcrun simctl list devices | grep -i booted || true
+
+      - name: Run Apple E2E
+        timeout-minutes: 15
+        working-directory: apps/pos_app
+        shell: bash
+        run: |
+          export E2E_ARTIFACT_DIR="$GITHUB_WORKSPACE/e2e-artifacts"
+          mkdir -p "$E2E_ARTIFACT_DIR"
+          set +e
+          bash "$GITHUB_WORKSPACE/tools/ci/e2e-watchdog.sh" \
+            "$E2E_ARTIFACT_DIR/apple-${{ matrix.device }}-e2e.log" 900 300 -- \
+            flutter test integration_test -d ${{ matrix.device }} --reporter expanded
+          test_exit=$?
+          set -e
+          cat "$E2E_ARTIFACT_DIR/apple-${{ matrix.device }}-e2e.log" || true
+          exit "$test_exit"
+
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-apple-${{ github.run_id }}-${{ github.run_attempt }}
+          path: e2e-artifacts/**
+          retention-days: 14
