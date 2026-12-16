@@ -1,0 +1,109 @@
+name: E2E / LLM 用户视角
+
+on:
+  workflow_dispatch:
+    inputs:
+      goal:
+        description: LLM 走查目标（自然语言，不给固定步骤）
+        required: false
+        default: 新店开张：从首次启动到第一笔收银
+      max_steps:
+        description: 最大步数
+        required: false
+        default: "30"
+      max_minutes:
+        description: 最大时长（分钟）
+        required: false
+        default: "20"
+      agent_cli:
+        description: agent CLI（claude 或 codex）
+        required: false
+        default: claude
+  schedule:
+    - cron: '17 18 * * *'
+
+concurrency:
+  group: e2e-llm-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  E2E_ARTIFACT_DIR: e2e-artifacts
+  # 固定 CLI 版本，避免上游漂移导致走查结果不可复现。
+  CLAUDE_CODE_CLI_VERSION: "2.1.348"
+  CODEX_CLI_VERSION: "0.178.0"
+
+jobs:
+  llm-e2e:
+    name: E2E / LLM 用户视角
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare Android emulator environment
+        id: e2e_android_env
+        uses: ./.github/actions/e2e-android-env
+
+      - name: Install agent CLI
+        run: |
+          set -euo pipefail
+          npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_CLI_VERSION}"
+          npm install -g "@openai/codex@${CODEX_CLI_VERSION}"
+          claude --version
+          codex --version
+
+      - name: Run LLM user-perspective E2E
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # 模型 key 只来自 GitHub Secrets；provider/base URL/model 来自 repository vars。
+          LLM_E2E_API_KEY: ${{ secrets.LLM_E2E_API_KEY }}
+          LLM_E2E_BASE_URL: ${{ vars.LLM_E2E_BASE_URL }}
+          LLM_E2E_MODEL: ${{ vars.LLM_E2E_MODEL }}
+          LLM_E2E_AGENT_CLI: ${{ inputs.agent_cli || 'claude' }}
+          E2E_GOAL: ${{ inputs.goal || '新店开张：从首次启动到第一笔收银' }}
+          E2E_MAX_STEPS: ${{ inputs.max_steps || '30' }}
+          E2E_MAX_MINUTES: ${{ inputs.max_minutes || '20' }}
+        with:
+          api-level: ${{ steps.e2e_android_env.outputs.api_level }}
+          arch: ${{ steps.e2e_android_env.outputs.arch }}
+          target: ${{ steps.e2e_android_env.outputs.target }}
+          profile: ${{ steps.e2e_android_env.outputs.profile }}
+          disable-animations: true
+          emulator-options: ${{ steps.e2e_android_env.outputs.emulator_options }}
+          script: |
+            set -o pipefail
+            OUT_DIR="$E2E_ARTIFACT_DIR/llm/${GITHUB_RUN_ID}"
+            mkdir -p "$OUT_DIR/logs"
+            dart run tools/e2e_llm/run_e2e.dart \
+              --goal "$E2E_GOAL" \
+              --max-steps "$E2E_MAX_STEPS" \
+              --max-minutes "$E2E_MAX_MINUTES" \
+              --agent-cli "$LLM_E2E_AGENT_CLI" \
+              --output-dir "$OUT_DIR" \
+              --device emulator-5554 2>&1 | tee "$OUT_DIR/logs/run.stdout.log"
+
+      - name: Append report to job summary
+        if: always()
+        run: |
+          report="$E2E_ARTIFACT_DIR/llm/${GITHUB_RUN_ID}/report.md"
+          if [ -f "$report" ]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## E2E / LLM 用户视角"
+              echo ""
+              echo "未生成 report.md（查看 artifact 中的日志）。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload LLM E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-llm-${{ github.run_id }}-${{ github.run_attempt }}
+          path: e2e-artifacts/llm/**
+          retention-days: 14

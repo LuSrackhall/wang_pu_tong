@@ -1,0 +1,88 @@
+# tools/e2e_llm — LLM 用户视角 E2E（CLI 驱动）
+
+`E2E / LLM 用户视角` workflow 的编排与底层工具：在 GitHub Actions 的 Android 模拟器上
+启动真实 App，由 **Claude Code CLI（`claude -p`，首选）或 Codex CLI（`codex exec`）**
+自己读界面语义树 + 截图，自主决定每一步点击/输入并走完整流程。
+**不是固定脚本回放**：没有写死的步骤，只有「角色 + 目标」。也**不在 Dart 里自写 LLM 调度循环**：
+CLI 是 agent，Dart 只提供它用 Bash 调用的底层工具。
+
+只用 `dart:io`（WebSocket + HttpClient），无第三方依赖。
+
+## 文件
+
+| 文件 | 作用 |
+| --- | --- |
+| `run_e2e.dart` | 编排入口：启动 `flutter run --machine` → VM Service → 写状态文件 → 调 agent CLI → 汇总 report.md/report.json/run-meta.json |
+| `e2e_tool.dart` | 供 CLI 用 Bash 调用的底层工具：`observe`（截图+读语义树）、`act tap/input/scroll/back/wait/done`（注入动作 + 追加 trajectory） |
+| `vm_service_client.dart` | 极简 VM Service JSON-RPC 客户端（WebSocket）与 evaluate 库查找 |
+| `semantics.dart` | 语义树归一化：合成 transform 的绝对中心坐标 + 给 LLM 的文本摘要 |
+| `prompt.dart` | CLI 提示词（角色 + 目标 + 工具用法 + 预算 + report.agent.json 约定） |
+| `report_writer.dart` | report.md（三个固定小节）、report.json、run-meta.json |
+| `followup.dart` | 回路工具：把 `report.json` 渲染成 `e2e-followup-<run_id>.md` 待办清单（只读，不开 PR） |
+| `goals/*.md` | 4 个走查目标：new-store-first-sale / returns / stock-shift-report / blank-slate-explore |
+
+## 运行
+
+```bash
+dart run tools/e2e_llm/run_e2e.dart \
+  --goal "新店开张：从首次启动到第一笔收银" \
+  --max-steps 30 --max-minutes 20 \
+  --agent-cli claude \
+  --output-dir e2e-artifacts/llm/<run_id> \
+  --device emulator-5554
+```
+
+- 需要 emulator 已启动、`adb` 在 PATH、且已安装 agent CLI（GitHub Actions 的
+  `E2E / LLM 用户视角` 负责装固定版本的 `@anthropic-ai/claude-code` / `@openai/codex`）。
+- `run_e2e.dart` 自己 `flutter run --machine -d <device>`（在 `--app-dir`，默认 `apps/pos_app`），
+  从 `app.debugPort` 事件取 `wsUri` 连 VM Service；也可用 `--vm-uri ws://...` 接已有实例。
+- 环境变量：`LLM_E2E_API_KEY`（只来自 GitHub Secrets）、`LLM_E2E_BASE_URL`、`LLM_E2E_MODEL`
+  （repository vars），`LLM_E2E_AGENT_CLI`（`claude`/`codex`）。`run_e2e.dart` 把它们映射成
+  CLI 的 provider 环境变量（Claude：`ANTHROPIC_*`；Codex：`OPENAI_*`）。**日志不打印 key**
+  （`AgentLogger.redact` 兜底）。
+- `--goal` 可传自然语言文本，也可以传 `goals/*.md` 文件路径。
+
+## CLI 与工具的契约
+
+`run_e2e.dart` 把 VM Service 地址、isolate/library、输出目录与预算写到状态文件，并把路径
+经 `E2E_LLM_STATE_FILE` 环境变量传给 CLI。CLI 的提示词要求它：
+
+1. 先 `dart run tools/e2e_llm/e2e_tool.dart observe` 读语义树 + 截图（用 Read 看 PNG）。
+2. 再 `dart run tools/e2e_llm/e2e_tool.dart act <tap|input|scroll|back|wait|done> ...` 执行单个动作；
+   每 act 一次计 1 步，`e2e_tool.dart` 在超预算时提示并停。
+3. 走查结束用 Write 写 `report.agent.json`（三固定小节 + summary）。
+
+`e2e_tool.dart` 复用 `vm_service_client.dart` + `semantics.dart` 读语义树、用
+`WidgetsBinding.instance.handlePointerEvent` 注入点击/滚动、用 `flutter/textinput` 频道注入文本。
+
+## 产物（`--output-dir`）
+
+- `trajectory.jsonl` — 每一步的 thought / action / result / screenshot
+- `screenshots/step-NNN.png` — 每一步的截图
+- `observations/step-NNN.json|txt` — 每一步的语义树（原始节点 JSON + 摘要文本）
+- `report.agent.json` — CLI 写下的最终报告（三数组 + summary）
+- `report.md` — 三固定小节：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`（+ `## 未验证`）
+- `report.json` — 同三数组（每项 title/why/steps/repro）+ summary + unverified
+- `run-meta.json` — run_id、sha、model、agent_cli、goal、start/end、steps_used、outcome
+- `logs/run.log` — 脱敏后的运行日志（无 key）
+
+## 未验证
+
+摄像头真扫码不作为 E2E 的验收项：用模拟条码数据代替（在扫描结果入口注入条码样本）；
+蓝牙、打印机等实体硬件：未验证（模拟器无对应硬件）。报告固定列出「未验证」项。
+
+## 回路：followup.dart
+
+走查结束后，用 `followup.dart` 把 `report.json` 渲染成维护者可取舍的清单：
+
+```bash
+dart run tools/e2e_llm/followup.dart e2e-artifacts/llm/<run_id>/report.json \
+  --run-url https://github.com/<owner>/<repo>/actions/runs/<run_id>
+```
+
+- 输出 `e2e-followup-<run_id>.md`（默认与 `report.json` 同目录，`--out` 可改）。
+- 只读 `report.json` 与同目录 `run-meta.json`（取 run_id / sha）；不改仓库、不开 PR。
+- `--run-url` 缺省时按 `GITHUB_SERVER_URL` / `GITHUB_REPOSITORY` / `GITHUB_RUN_ID` 拼，拼不出就留空待人工补。
+- 「建议固化的路径」标为「新增」候选、「过期应删的用例」标为「删减」候选；「应修的缺口」不进回路 PR，先单独修复或开 issue。
+- 后续流程（分支、PR 模板、loop-records）见 `docs/e2e.md` 的「LLM → 固定 E2E 回路」。
+- 离线自检：`dart run tools/e2e_llm/self_check.dart` 覆盖 report 渲染与 followup 生成。

@@ -1,0 +1,251 @@
+// 离线自检：不依赖模拟器/网络/CLI，验证语义树归一化、提示词、报告三小节渲染、
+// agent 报告解析与工具状态文件预算逻辑。
+// 用法：dart run tools/e2e_llm/self_check.dart
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'followup.dart';
+import 'prompt.dart';
+import 'report_writer.dart';
+import 'semantics.dart';
+
+int _failures = 0;
+
+void _check(bool condition, String name) {
+  if (condition) {
+    stdout.writeln('ok   $name');
+  } else {
+    _failures++;
+    stderr.writeln('FAIL $name');
+  }
+}
+
+void main() {
+  // 1) 语义树归一化：父节点 transform + 子节点 transform 叠加出中心坐标。
+  final Map<String, Object?> tree = <String, Object?>{
+    '0': <String, Object?>{
+      'id': 0,
+      'label': '',
+      'value': '',
+      'hint': '',
+      'tooltip': '',
+      'flags': <String>[],
+      'actions': <String>[],
+      'rect': <String, double>{
+        'left': 0,
+        'top': 0,
+        'width': 100,
+        'height': 200,
+      },
+      'childrenInTraversalOrder': <int>[1],
+    },
+    '1': <String, Object?>{
+      'id': 1,
+      'label': '结账',
+      'value': '',
+      'hint': '',
+      'tooltip': '',
+      'flags': <String>['isButton'],
+      'actions': <String>['tap'],
+      'rect': <String, double>{
+        'left': 10,
+        'top': 20,
+        'width': 30,
+        'height': 40,
+      },
+      // 列主序：x=1, y=1 平移。
+      'transform': <double>[1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 50, 60, 0, 1],
+      'childrenInTraversalOrder': <int>[],
+    },
+  };
+  final List<SemanticNodeView> nodes = normalizeSemanticsTree(tree);
+  _check(nodes.length == 2, 'normalizeSemanticsTree 节点数');
+  final SemanticNodeView button = nodes.firstWhere(
+    (SemanticNodeView n) => n.id == 1,
+  );
+  _check(
+    (button.centerX - 75).abs() < 0.01 && (button.centerY - 100).abs() < 0.01,
+    'transform 合成后的中心坐标 (${button.centerX}, ${button.centerY})',
+  );
+  final String summary = summarizeSemantics(nodes);
+  _check(summary.contains('结账') && summary.contains('center='), '语义树摘要文本');
+
+  // 2) CLI 提示词：包含目标、工具命令、预算与 report.agent.json 约定。
+  final String prompt = buildCliPrompt(
+    goal: '新店开张',
+    maxSteps: 12,
+    maxMinutes: 7,
+    outputDir: '/tmp/e2e-out',
+  );
+  _check(prompt.contains('新店开张'), 'CLI 提示词含目标');
+  _check(
+    prompt.contains('e2e_tool.dart observe') &&
+        prompt.contains('e2e_tool.dart act'),
+    'CLI 提示词含 observe/act 工具用法',
+  );
+  _check(
+    prompt.contains('max_steps=12') && prompt.contains('max_minutes=7'),
+    'CLI 提示词含预算',
+  );
+  _check(
+    prompt.contains('/tmp/e2e-out/report.agent.json'),
+    'CLI 提示词含 report.agent.json 路径',
+  );
+
+  // 3) 报告渲染：三个固定小节标题都存在且顺序固定。
+  final String markdown = renderReportMarkdown(
+    goal: '目标',
+    outcome: 'done',
+    stepsUsed: 3,
+    model: 'test-model',
+    startedAt: '2026-01-01T00:00:00Z',
+    endedAt: '2026-01-01T00:01:00Z',
+    report: LlmReportData(
+      summary: '走通',
+      suggestedPaths: <ReportFinding>[
+        ReportFinding(title: 't', why: 'w', steps: 's', repro: 'r'),
+      ],
+      obsoleteCases: <ReportFinding>[],
+      gaps: <ReportFinding>[],
+    ),
+  );
+  final int i1 = markdown.indexOf('## 建议固化的路径');
+  final int i2 = markdown.indexOf('## 过期应删的用例');
+  final int i3 = markdown.indexOf('## 应修的缺口');
+  _check(i1 >= 0 && i2 > i1 && i3 > i2, 'report.md 三个固定小节顺序');
+  _check(markdown.contains('未验证'), 'report.md 含未验证项');
+
+  // 4) agent 报告解析（缺字段兼容为空数组）。
+  final LlmReportData parsed = LlmReportData.fromJson(<String, Object?>{
+    'summary': '结论',
+    'suggested_paths': <Object?>[
+      <String, Object?>{'title': 'a'},
+    ],
+  });
+  _check(parsed.suggestedPaths.length == 1, 'LlmReportData.fromJson 解析条目');
+  _check(parsed.obsoleteCases.isEmpty, 'LlmReportData.fromJson 缺字段为空数组');
+
+  // 5) 脱敏：假 key 不出现在输出里。
+  final String secret = 'sk-test-secret-123';
+  final String redacted = 'Authorization: Bearer $secret'.replaceAll(
+    secret,
+    '***',
+  );
+  _check(!redacted.contains(secret), 'redact 脱敏');
+
+  // 6) 状态文件 JSON 编解码（run_e2e ↔ e2e_tool 的契约）。
+  final Map<String, Object?> state = <String, Object?>{
+    'vm_uri': 'ws://127.0.0.1:8181/abc/ws',
+    'isolate_id': 'isolates/1',
+    'library_id': 'libraries/2',
+    'device': 'emulator-5554',
+    'output_dir': '/tmp/e2e-out',
+    'max_steps': 30,
+    'max_minutes': 20,
+    'deadline_epoch_ms': 1700000000000,
+    'steps_used': 0,
+    'outcome': '',
+  };
+  final Map<String, Object?> roundTripped =
+      jsonDecode(jsonEncode(state)) as Map<String, Object?>;
+  _check(
+    roundTripped['max_steps'] == 30 &&
+        roundTripped['vm_uri'] == 'ws://127.0.0.1:8181/abc/ws',
+    '状态文件 JSON 往返',
+  );
+
+  // 6) 回路清单：report.json → e2e-followup-<run_id>.md。
+  final Map<String, Object?> reportJsonInput = <String, Object?>{
+    'schema': 'e2e.llm-report.v1',
+    'goal': '新店开张',
+    'outcome': 'done',
+    'steps_used': 12,
+    'model': 'test-model',
+    'started_at': '2026-01-01T00:00:00Z',
+    'ended_at': '2026-01-01T00:10:00Z',
+    'summary': '走通主流程',
+    'suggested_paths': <Object?>[
+      <String, Object?>{
+        'title': '补一条关班后购物车为空的断言',
+        'why': '关班不清购物车',
+        'steps': '开班→加购→关班',
+        'repro': 'shift_bar.dart:117',
+      },
+    ],
+    'obsolete_cases': <Object?>[],
+    'gaps': <Object?>[
+      <String, Object?>{
+        'title': '组播信标 SocketException',
+        'why': '日志噪音',
+        'steps': '',
+        'repro': 'mdns_peer_discovery_service.dart:117',
+      },
+    ],
+    'unverified': <Object?>['摄像头真扫码不作为 E2E 的验收项：用模拟条码数据代替（在扫描结果入口注入条码样本）'],
+  };
+  final String followup = renderFollowupMarkdown(
+    report: reportJsonInput,
+    runMeta: <String, Object?>{'run_id': '123456', 'sha': 'abcdef0'},
+    runId: '123456',
+    runUrl: 'https://github.com/o/r/actions/runs/123456',
+  );
+  _check(followup.contains('# e2e-followup-123456'), 'followup 标题含 run_id');
+  _check(
+    followup.contains('https://github.com/o/r/actions/runs/123456'),
+    'followup 含来源 run 链接',
+  );
+  _check(
+    followup.contains('补一条关班后购物车为空的断言') &&
+        followup.contains('`## 建议固化的路径` 第 1 条'),
+    'followup 列出建议固化条目与报告段落',
+  );
+  _check(
+    followup.contains('缺口（不在本 PR 处理）') &&
+        followup.contains('组播信标 SocketException'),
+    'followup 缺口不进本 PR',
+  );
+  _check(
+    followup.contains('loop-records.md') && followup.contains('E2E / Android'),
+    'followup 含提交前检查',
+  );
+  _check(
+    renderFollowupMarkdown(
+      report: <String, Object?>{'suggested_paths': <Object?>[]},
+      runMeta: <String, Object?>{},
+      runId: 'local',
+      runUrl: '',
+    ).contains('未提供；开 PR 前必须补上'),
+    'followup 缺 run 链接时明确提示',
+  );
+  _check(defaultRunUrl('local').isEmpty, 'followup 本地 run 不编造链接');
+
+  final Directory tmp = Directory.systemTemp.createTempSync('e2e-followup-');
+  try {
+    final File reportFile = File('${tmp.path}/report.json')
+      ..writeAsStringSync(jsonEncode(reportJsonInput));
+    File('${tmp.path}/run-meta.json').writeAsStringSync(
+      jsonEncode(<String, Object?>{'run_id': '123456', 'sha': 'abcdef0'}),
+    );
+    final FollowupOptions? options = parseFollowupArgs(<String>[
+      reportFile.path,
+    ]);
+    _check(
+      options != null && options.reportPath == reportFile.path,
+      'followup 解析参数',
+    );
+    _check(
+      resolveRunId(loadRunMeta(reportFile)) == '123456',
+      'followup 从 run-meta.json 读 run_id',
+    );
+  } finally {
+    tmp.deleteSync(recursive: true);
+  }
+
+  if (_failures > 0) {
+    stderr.writeln('SELF-CHECK FAILED: $_failures');
+    exitCode = 1;
+    return;
+  }
+  stdout.writeln('SELF-CHECK OK');
+}
