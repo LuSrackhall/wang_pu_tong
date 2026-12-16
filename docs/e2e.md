@@ -7,8 +7,8 @@
 - **固定 E2E（deterministic，门禁）**：固定脚本、可重复的端到端回归，覆盖核心用户旅程；`E2E / Android` 与 `E2E / Windows` 是 main 分支保护的 required status checks。套件位于 `apps/pos_app/integration_test/`，用 Flutter `integration_test` 驱动真实 App + 真实存储（真实 on-device SQLite 账本），不使用 mock。
 - **LLM 用户视角 E2E（探索式）**：在 runner 里用 Claude Code CLI（`claude -p`，首选）/ Codex CLI（`codex exec`）作为 agent，自己通过 Bash/Read 读界面语义树 + 截图，自主决定每一步点击/输入，站在用户角度走完整流程；不是固定脚本回放，不在 Dart 里自写 LLM 调度循环。产出轨迹 + 截图 + 报告 artifact，可审计。`E2E / LLM 用户视角` 非必需检查。
 - **LLM → 固定 E2E 回路**：LLM 走查报告固定列「建议固化的路径 / 过期应删的用例 / 应修的缺口」，发现以 `apps/pos_app/integration_test/**` 的新增/修改/删减 PR 走 review 合入，并记入 [loop-records.md](./e2e/loop-records.md)。
-- **平台分层（沿用 ADR-0005）**：Android（ubuntu-latest 模拟器）和 Windows 是主门禁（同步、阻塞合并）；Apple（macOS/iOS）与 HarmonyOS 异步跑（workflow_run、按 commit SHA 追踪、非 required、不阻塞）。异步不等于不管。
-- 所有 E2E 只在 GitHub hosted runner 上运行，不依赖本机。
+- **平台分层（沿用 ADR-0005）**：Android（ubuntu-latest 模拟器）和 Windows 是主门禁（同步、阻塞合并）；Apple（macOS/iOS）异步跑（workflow_run、按 commit SHA 追踪、非 required、不阻塞）。HarmonyOS 无 GitHub-hosted 设备/模拟器，不做 GitHub-hosted E2E，平台功能验收按 ADR-0004 走真机验收。异步不等于不管。
+- 所有自动化 E2E 只在 GitHub hosted runner 上运行，不依赖本机（HarmonyOS 的 UI 验收按 ADR-0004 真机验收，不在 CI 中）。
 
 ## 架构与目录契约
 
@@ -17,7 +17,6 @@
 | `.github/workflows/e2e-android.yml` | 固定 E2E 主门禁 workflow（名称 `E2E / Android`） |
 | `.github/workflows/e2e-windows.yml` | 固定 E2E 主门禁 workflow（名称 `E2E / Windows`） |
 | `.github/workflows/e2e-apple.yml` | Apple（macOS/iOS）异步 E2E workflow（名称 `E2E / Apple`，workflow_run，非 required） |
-| `.github/workflows/e2e-harmonyos.yml` | HarmonyOS 异步 E2E workflow（名称 `E2E / HarmonyOS`，workflow_run，非 required） |
 | `.github/workflows/e2e-llm.yml` | LLM 用户视角 E2E workflow（名称 `E2E / LLM 用户视角`） |
 | `.github/actions/e2e-android-env/action.yml` | Android 模拟器公共环境 composite action（Android 两条 workflow 共用） |
 | `apps/pos_app/integration_test/` | 固定 E2E 套件：J1~J9 旅程 + helpers + README |
@@ -27,7 +26,7 @@
 | `tools/ci/e2e-windows-run.sh` | `E2E / Windows` 的桌面执行脚本：逐文件 `flutter test <file> -d windows`（绕开 flutter/flutter#135673 多文件 desktop 启动失败） |
 | `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` | LLM → 固定 E2E 回路的 PR 模板 |
 | `docs/e2e/loop-records.md` | LLM → 固定 E2E 回路记录表 |
-| `docs/e2e/apple-harmonyos-async.md` | Apple（macOS/iOS）与 HarmonyOS 异步 E2E 说明 |
+| `docs/e2e/apple-harmonyos-async.md` | Apple（macOS/iOS）异步 E2E 与 HarmonyOS 真机验收说明 |
 
 公共环境 action（`.github/actions/e2e-android-env/action.yml`）集中定义 Android 模拟器公共环境：`actions/setup-java@v4`（temurin 17）、按 `.fvmrc` 读取 Flutter 版本并 `subosito/flutter-action@v2`、`flutter pub get`、KVM udev 规则（`/etc/udev/rules.d/99-kvm4all.rules`）。模拟器参数统一为 `api-level: 34`、`arch: x86_64`、`target: google_apis`、`profile: pixel_6`、`emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim`；两条 workflow 复用同一套参数，不各自重复定义。
 
@@ -57,16 +56,23 @@
 - 执行：`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`，经 `tools/ci/e2e-watchdog.sh` 包裹，输出 `e2e-artifacts/windows-e2e.log`；`actions/upload-artifact@v4`（`if: always()`）上传 `e2e-artifacts/**`（保留 14 天）。
 - 独立 workflow：不修改 `.github/workflows/ci.yml`，不改变既有 CI 的触发与节奏。
 
-## Apple（macOS/iOS）与 HarmonyOS 异步 E2E（非 required、不阻塞）
+## Apple（macOS/iOS）异步 E2E（非 required、不阻塞）
 
-- 文件：`.github/workflows/e2e-apple.yml`（名称 `E2E / Apple`）、`.github/workflows/e2e-harmonyos.yml`（名称 `E2E / HarmonyOS`）。
+- 文件：`.github/workflows/e2e-apple.yml`（名称 `E2E / Apple`）。
 - 触发：`workflow_run`（`E2E / Android` 完成后、branches: [main]）+ `workflow_dispatch`；只在 `E2E / Android` 成功后运行。
 - 按 commit SHA 追踪：`concurrency.group` 含 `github.event.workflow_run.head_sha`，`cancel-in-progress: false`；checkout 用 `ref: ${{ github.event.workflow_run.head_sha || github.sha }}`。
 - 非 required、不阻塞合并；异步不等于不管：失败要记录并排期修复。
 - Apple：`macos-latest`，`flutter config --enable-macos-desktop`，macOS 桌面 + iOS 模拟器 integration_test。
-- HarmonyOS：`ubuntu-latest`，HarmonyOS 命令行工具 + Flutter-OH，`flutter test integration_test` 异步 E2E。
-- 超时：job `timeout-minutes: 30`；`Run Apple E2E` / `Run HarmonyOS E2E` step `timeout-minutes: 15`，同样走 `tools/ci/e2e-watchdog.sh`。
-- 产物：`e2e-apple-<run_id>-<run_attempt>`、`e2e-harmonyos-<run_id>-<run_attempt>`，`e2e-artifacts/**`，14 天。
+- 超时：job `timeout-minutes: 30`；`Run Apple E2E` step `timeout-minutes: 15`，同样走 `tools/ci/e2e-watchdog.sh`。
+- 产物：`e2e-apple-<run_id>-<run_attempt>`，`e2e-artifacts/**`，14 天。
+
+## HarmonyOS（真机验收，不做 GitHub-hosted E2E）
+
+2026-12-16 更正：GitHub-hosted `ubuntu-latest` runner 没有 HarmonyOS 设备/模拟器，`flutter test integration_test -d ohos` 必报 `No supported devices found with name or id matching 'ohos'`（run 49769200765）。原 `.github/workflows/e2e-harmonyos.yml` 已删除，不再随 `E2E / Android` 触发，不再产生持续失败噪音。
+
+- 原设计预期：HarmonyOS 的平台功能验收按 ADR-0004 的验收计划走**真机验收**（真机运行、扫码、外设），不在 GitHub hosted runner 上跑 UI E2E。
+- 可自动化的 HarmonyOS 验证只有构建级：`build-harmony.yml`（`Build HarmonyOS`）在 ubuntu-latest 构建 `ohos-arm64` HAP；构建通过不代表真机可用（见 ADR-0005）。
+- 详见 [apple-harmonyos-async.md](./e2e/apple-harmonyos-async.md)。
 
 固定 E2E 套件位于 `apps/pos_app/integration_test/`，核心用户旅程：
 
@@ -111,7 +117,6 @@
 | E2E / Android | `e2e-android-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
 | E2E / Windows | `e2e-windows-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
 | E2E / Apple | `e2e-apple-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
-| E2E / HarmonyOS | `e2e-harmonyos-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
 | E2E / LLM 用户视角 | `e2e-llm-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/llm/**` | 14 天 |
 
 - 上传步骤均为 `actions/upload-artifact@v4` 且 `if: always()`：失败 run 也保留 artifact。
@@ -121,7 +126,7 @@
 
 ## Fail-fast 与 CI 等待纪律
 
-- 固定 E2E 四个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：step 自身 `timeout-minutes: 15`；watchdog 在总时 900 秒、日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 45 分钟 job timeout 兜底。
+- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：step 自身 `timeout-minutes: 15`；watchdog 在总时 900 秒、日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 45 分钟 job timeout 兜底。
 - CI 等待纪律：等待 E2E 结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`）；一看到失败或 watchdog 终止，立即读取日志（或下载 artifact）并派人处理，不能等 job timeout 自动取消才知道。
 
 ## 失败复现步骤
@@ -165,6 +170,7 @@
 ## 未验证清单
 
 - 摄像头真扫码不作为 E2E 的验收项：用模拟条码数据代替（在扫描结果入口注入条码样本）。
+- HarmonyOS 的 UI 验收：无 GitHub-hosted 设备/模拟器，按 ADR-0004 走真机验收（真机运行、扫码、外设）。
 - 其它依赖实体硬件的能力（如蓝牙、打印机）：未验证（模拟器无对应硬件）
 
 模拟器测不了的硬件能力如实标「未验证」，不得假装覆盖；本清单是覆盖范围的边界。

@@ -49,3 +49,7 @@
 - [hvigorw 命令行构建官方文档](https://developer.huawei.com/consumer/cn/doc/doccenter-deveco-studio/ide-hmos-hvigor-commandline)
 - [CPF-Flutter/flutter_flutter（GitCode）](https://gitcode.com/CPF-Flutter/flutter_flutter)
 - [ErBWs/setup-ohos](https://github.com/ErBWs/setup-ohos)
+
+## 修订记录
+
+- 2026-12-16：GitHub-hosted ubuntu runner 无 HarmonyOS 设备/模拟器，无法运行 HarmonyOS UI E2E（`flutter test integration_test -d ohos` 必报 `No supported devices found with name or id matching 'ohos'`，run 49769200765）。原 `e2e-harmonyos.yml` 已删除；HarmonyOS 的 UI 验收按 ADR-0004 的验收计划走真机验收，`build-harmony.yml` 的构建级验证不变。

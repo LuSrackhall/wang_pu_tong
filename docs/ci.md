@@ -17,10 +17,9 @@
 | E2E / Android | `.github/workflows/e2e-android.yml` | `pull_request`（main）、`push`（main）、手动 | Ubuntu + KVM + Android 模拟器（x86_64）跑固定 E2E 套件 `flutter test integration_test`，核心用户旅程主门禁 | 是 |
 | E2E / Windows | `.github/workflows/e2e-windows.yml` | `pull_request`（main）、`push`（main）、手动 | windows-latest 的 Flutter 桌面 integration_test，核心用户旅程主门禁 | 是 |
 | E2E / Apple | `.github/workflows/e2e-apple.yml` | `workflow_run`（E2E / Android 完成后）、手动 | Apple（macOS/iOS）异步 E2E（workflow_run、按 commit SHA 追踪、非 required、不阻塞） | 否 |
-| E2E / HarmonyOS | `.github/workflows/e2e-harmonyos.yml` | `workflow_run`（E2E / Android 完成后）、手动 | HarmonyOS 异步 E2E（workflow_run、按 commit SHA 追踪、非 required、不阻塞） | 否 |
 | E2E / LLM 用户视角 | `.github/workflows/e2e-llm.yml` | 每日 02:17（CST）定时、手动 | Android 模拟器 + Claude Code / Codex CLI 用户视角探索 E2E，上传轨迹/截图/报告 artifact | 否 |
 
-E2E 各工作流为独立 workflow，不改 `.github/workflows/ci.yml`，不改变既有 CI 的触发与节奏，不降低现有 CI 门禁；平台分层沿用 ADR-0005：Android/Windows 主门禁（同步、阻塞合并），Apple/HarmonyOS 异步（workflow_run、按 commit SHA 追踪、非 required、不阻塞）。详见 [e2e.md](./e2e.md)。
+E2E 各工作流为独立 workflow，不改 `.github/workflows/ci.yml`，不改变既有 CI 的触发与节奏，不降低现有 CI 门禁；平台分层沿用 ADR-0005：Android/Windows 主门禁（同步、阻塞合并），Apple 异步（workflow_run、按 commit SHA 追踪、非 required、不阻塞）；HarmonyOS 无 GitHub-hosted 设备/模拟器，不做 GitHub-hosted E2E，平台功能验收按 ADR-0004 走真机验收。详见 [e2e.md](./e2e.md)。
 
 ## 平台构建分层
 
@@ -42,7 +41,8 @@ E2E 各工作流为独立 workflow，不改 `.github/workflows/ci.yml`，不改�
 - `sim-nightly.yml` 使用 GitHub Actions 定时调度（UTC 18:00，即次日 02:00 CST），也可手动触发。
 - `e2e-android.yml` 在 PR 与 main push 时全量触发（不设 path filter，保证 required check 每次上报），也可手动触发；同一 PR/分支的旧运行由 `concurrency` 自动取消。
 - `e2e-windows.yml` 与 `e2e-android.yml` 同为主门禁：PR 与 main push 全量触发（不设 path filter）、required check、失败阻止合并；`windows-latest` 上跑 Flutter 桌面 integration_test，不得 `continue-on-error`。
-- `e2e-apple.yml` 与 `e2e-harmonyos.yml` 通过 `workflow_run` 监听 `E2E / Android` 完成事件，只在成功后、且分支为 main 时启动；按 `head_sha` 追踪（concurrency 含 head_sha，不取消历史版本），非 required、不阻塞（异步不等于不管）。
+- `e2e-apple.yml` 通过 `workflow_run` 监听 `E2E / Android` 完成事件，只在成功后、且分支为 main 时启动；按 `head_sha` 追踪（concurrency 含 head_sha，不取消历史版本），非 required、不阻塞（异步不等于不管）。
+- HarmonyOS 不做 GitHub-hosted E2E：GitHub-hosted ubuntu runner 无 HarmonyOS 设备/模拟器（`flutter test integration_test -d ohos` 必报 `No supported devices found`），原 `e2e-harmonyos.yml` 已删除；HarmonyOS 平台功能验收按 ADR-0004 走真机验收，可自动化的只有 `build-harmony.yml` 的构建级验证。
 - `e2e-llm.yml` 由 `workflow_dispatch`（可填 goal、max_steps、max_minutes、agent_cli）与每日 UTC 18:17（次日 02:17 CST）的 `schedule` 触发；runner 安装固定版本的 Claude Code / Codex CLI 作为 agent。
 - E2E 等待纪律：等待 E2E 检查结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`），一看到失败立即读取日志并派人处理，不能等 job timeout 自动取消才知道。E2E 的 `flutter test` step 有 `timeout-minutes: 15` + `tools/ci/e2e-watchdog.sh` 输出 watchdog（总 900s / 静默 300s → 非零退出 124）。
 
@@ -122,7 +122,7 @@ env-bootstrap 完成后无需修改工作流，真实构建会自动接管。
 
 ## 验证
 
-- `gh workflow list` 应列出 CI、Release Please、Edge、Release、Build Apple、Build HarmonyOS、Attach Platform Artifacts、Sim Nightly、E2E / Android、E2E / Windows、E2E / Apple、E2E / HarmonyOS、E2E / LLM 用户视角 十三个工作流且状态为 `active`。
+- `gh workflow list` 应列出 CI、Release Please、Edge、Release、Build Apple、Build HarmonyOS、Attach Platform Artifacts、Sim Nightly、E2E / Android、E2E / Windows、E2E / Apple、E2E / LLM 用户视角 十二个工作流且状态为 `active`。
 - 新建 PR 后，`ci.yml` 的 `CI / Ubuntu` 与 `CI / Windows` 以及 `e2e-android.yml` 的 `E2E / Android`、`e2e-windows.yml` 的 `E2E / Windows` 应出现在 PR 检查列表并运行。
 - 手动验证：`gh workflow run ci.yml`，再用 `gh run watch` 观察结果。
 - 修改工作流后，建议在本地用 `actionlint` 做语法与表达式检查（可选，不强制）。
