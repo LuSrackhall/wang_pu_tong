@@ -81,6 +81,9 @@ Future<void> pumpUntilVisible(
     if (finder.evaluate().isNotEmpty) {
       return;
     }
+    if (i == 0 || i == 1 || i == 2 || i % 50 == 0) {
+      debugPrint('[E2E-DIAG] pumpUntilVisible i=$i finder=$finder');
+    }
   }
   fail('pumpUntilVisible 超时（${timeout.inSeconds} 秒）：$finder');
 }
@@ -122,16 +125,32 @@ Finder firstVerticalScrollable() {
 /// 扫描（不依赖 tester.drag：拖拽起点落在 TextField 内部 Scrollable 上时
 /// 手势会被它抢走，列表纹丝不动），找到后用 `ensureVisible` 对齐视口。
 Future<void> _ensureBuilt(WidgetTester tester, Finder finder) async {
+  final int startCount = finder.evaluate().length;
   for (int i = 0; i < 20 && finder.evaluate().isEmpty; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+  final int afterWaitCount = finder.evaluate().length;
+  debugPrint(
+    '[E2E-DIAG] _ensureBuilt start=$startCount afterWait=$afterWaitCount '
+    'finder=$finder',
+  );
   if (finder.evaluate().isEmpty) {
     final Finder scrollable = firstVerticalScrollable();
+    debugPrint('[E2E-DIAG] scrollable matches=${scrollable.evaluate().length}');
     if (scrollable.evaluate().isNotEmpty) {
       final ScrollableState state = tester.state<ScrollableState>(scrollable);
       final ScrollPosition position = state.position;
+      debugPrint(
+        '[E2E-DIAG] before jump: vp=${position.viewportDimension} '
+        'min=${position.minScrollExtent} max=${position.maxScrollExtent} '
+        'pixels=${position.pixels}',
+      );
       position.jumpTo(position.minScrollExtent);
       await tester.pump();
+      debugPrint(
+        '[E2E-DIAG] after min jump: pixels=${position.pixels} '
+        'max=${position.maxScrollExtent} found=${finder.evaluate().length}',
+      );
       for (
         int i = 0;
         i < 40 &&
@@ -144,10 +163,21 @@ Future<void> _ensureBuilt(WidgetTester tester, Finder finder) async {
           math.min(position.pixels + step, position.maxScrollExtent),
         );
         await tester.pump();
+        debugPrint(
+          '[E2E-DIAG] step $i pixels=${position.pixels} '
+          'max=${position.maxScrollExtent} found=${finder.evaluate().length}',
+        );
       }
       await tester.pumpAndSettle();
+      debugPrint(
+        '[E2E-DIAG] after settle: pixels=${position.pixels} '
+        'found=${finder.evaluate().length}',
+      );
     }
   }
+  debugPrint(
+    '[E2E-DIAG] before pumpUntilVisible count=${finder.evaluate().length}',
+  );
   await pumpUntilVisible(tester, finder);
   try {
     await tester.ensureVisible(finder.first);
