@@ -29,7 +29,7 @@ cd apps/pos_app && flutter test integration_test/j08_feedback_test.dart -d emula
 cd apps/pos_app && flutter test integration_test/j09_barcode_sample_test.dart -d emulator-5554
 ```
 
-Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文件（flutter/flutter#135673：第一个文件后 `Unable to start the app on the device`）——`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`。
+Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文件（flutter/flutter#135673：第一个文件后 `Unable to start the app on the device`）——`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`。macOS 桌面端（`E2E / Apple`）同理，走 `tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d macos --reporter expanded`。
 
 ## 目录
 
@@ -41,7 +41,9 @@ Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文
   编号截图：`JourneyDriver.step` 每步自动截（失败也留）。Android 用
   `IntegrationTestWidgetsFlutterBinding.instance.takeScreenshot('<journey>-<NN>')`
   写设备应用文件目录（workflow `adb pull` 回 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`）；
-  Windows 等桌面端用 `captureImage()`（RepaintBoundary）直接写该目录。
+  Windows 等其它桌面端用 `captureImage()`（RepaintBoundary）直接写该目录；macOS 的 App
+  Sandbox 写不了 `E2E_ARTIFACT_DIR`（Operation not permitted），也写应用容器
+  `getApplicationSupportDirectory()/e2e-artifacts/screenshots/...`，由 `e2e-apple-run.sh` 拷回。
 - `j01_first_launch_store_test.dart` — J1：首次启动 → 设置页创建店铺 → 店铺身份展示。
 - `j02_product_catalog_test.dart` — J2：新建商品 → 商品详情 → 改价 → 停用/启用。
 - `j03_checkout_test.dart` — J3：加购 → 改数量 → 改价 → 挂单 → 取单 → 结账 → 支付成功。

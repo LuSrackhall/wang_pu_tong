@@ -1,6 +1,6 @@
 # Apple（macOS/iOS）异步 E2E 与 HarmonyOS 真机验收
 
-状态：Apple 已配置（workflow_run 异步、非 required、不阻塞），首次实跑待 GitHub runner；HarmonyOS 更正为真机验收（2026-12-16）。
+状态：Apple 已配置（workflow_run 异步、非 required、不阻塞），2026-12-16 首次实跑（run 49769200970）暴露的 macOS/iOS 问题已修复；HarmonyOS 更正为真机验收（2026-12-16）。
 
 按 ADR-0005 的平台分层：Android（ubuntu-latest 模拟器）与 Windows 是主门禁（同步、阻塞合并）；Apple（macOS/iOS）异步跑（workflow_run、按 commit SHA 追踪、非 required、不阻塞）。异步不等于不管。
 
@@ -8,6 +8,8 @@
 
 - `.github/workflows/e2e-apple.yml`（名称 `E2E / Apple`）：`macos-latest` 上跑 macOS 桌面与 iOS 模拟器的 integration_test。
 - iOS 模拟器不写死设备名：`xcrun simctl list devices available --json` 动态选可用 iPhone 模拟器并 `xcrun simctl boot <UDID>`，`flutter test integration_test -d <UDID>` 用其 UDID（2026-12-16 run 49769200970 写死 `iPhone 16` 报 `Invalid device or device pair: iPhone 16`）。
+- macOS 首轮实跑（2026-12-16 run 49769200970 job 153323324307，exit 124）三项已修复：`Failed to foreground app; open returned 1` 是 flutter/flutter#176850（macOS 26 的 `open` 竞态）已知告警，仅打印、j03 照常 `00:31 +1` 通过，不是 GUI 限制；`E2E 截图失败 ... PathAccessException: Creation failed ... Operation not permitted, errno = 1` 是 macOS App Sandbox 拦写 `E2E_ARTIFACT_DIR`，截图改写应用容器 `getApplicationSupportDirectory()/e2e-artifacts/screenshots` 并由 `tools/ci/e2e-apple-run.sh` 拷回；j06 的 `Error waiting for a debug connection ... Unable to start the app on the device` 是多文件 desktop 的 flutter/flutter#135673（同 Windows），改 `tools/ci/e2e-apple-run.sh` 逐文件跑。
+- 执行：`tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d "$E2E_DEVICE" --reporter expanded`（macOS 桌面同 flutter/flutter#135673）。
 - 触发：`workflow_run`（`E2E / Android` 完成后，branches: [main]）+ `workflow_dispatch`；只在 `E2E / Android` 成功后运行。
 - 按 commit SHA 追踪：concurrency 组含 `github.event.workflow_run.head_sha`，`cancel-in-progress: false`；checkout 用 `ref: ${{ github.event.workflow_run.head_sha || github.sha }}`。
 - 非 required、不阻塞合并（不进 branch protection）；失败要记录并排期修复（异步不等于不管）。

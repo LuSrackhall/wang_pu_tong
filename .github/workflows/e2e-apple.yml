@@ -91,7 +91,7 @@ jobs:
           set +e
           bash "$GITHUB_WORKSPACE/tools/ci/e2e-watchdog.sh" \
             "$E2E_ARTIFACT_DIR/apple-${{ matrix.device }}-e2e.log" 900 300 -- \
-            flutter test integration_test -d "$E2E_DEVICE" --reporter expanded
+            bash "$GITHUB_WORKSPACE/tools/ci/e2e-apple-run.sh"
           test_exit=$?
           set -e
           cat "$E2E_ARTIFACT_DIR/apple-${{ matrix.device }}-e2e.log" || true

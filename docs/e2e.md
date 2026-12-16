@@ -24,6 +24,7 @@
 | `tools/ci/e2e-watchdog.sh` | 固定 E2E `flutter test` 的输出看门狗：总时限/静默/失败标记即 kill 并非零退出 |
 | `tools/ci/e2e-android-run.sh` | `E2E / Android` 的 emulator-runner script 入口（单脚本执行，规避 action 逐行 `sh -c` 不保留 `cd`） |
 | `tools/ci/e2e-windows-run.sh` | `E2E / Windows` 的桌面执行脚本：逐文件 `flutter test <file> -d windows`（绕开 flutter/flutter#135673 多文件 desktop 启动失败） |
+| `tools/ci/e2e-apple-run.sh` | `E2E / Apple` 的 Apple 执行脚本：逐文件 `flutter test <file> -d $E2E_DEVICE`（macOS 同 flutter/flutter#135673），并从应用容器拷回 macOS/iOS 截图 |
 | `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` | LLM → 固定 E2E 回路的 PR 模板 |
 | `docs/e2e/loop-records.md` | LLM → 固定 E2E 回路记录表 |
 | `docs/e2e/apple-harmonyos-async.md` | Apple（macOS/iOS）异步 E2E 与 HarmonyOS 真机验收说明 |
@@ -64,6 +65,9 @@
 - 非 required、不阻塞合并；异步不等于不管：失败要记录并排期修复。
 - Apple：`macos-latest`，`flutter config --enable-macos-desktop`，macOS 桌面 + iOS 模拟器 integration_test。
 - iOS 模拟器不写死设备名：`xcrun simctl list devices available --json` 动态选可用 iPhone 模拟器并 `xcrun simctl boot <UDID>`，`flutter test integration_test -d <UDID>` 用其 UDID（2026-12-16 run 49769200970 写死 `iPhone 16` 报 `Invalid device or device pair: iPhone 16`）。
+- 执行：`tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d "$E2E_DEVICE" --reporter expanded`（macOS 桌面同 flutter/flutter#135673：多文件一次跑从第二个文件起 `Unable to start the app on the device`，必须逐文件单独调用）。
+- macOS 的 App Sandbox 写不了 `E2E_ARTIFACT_DIR`（`PathAccessException ... Operation not permitted, errno = 1`）：macOS 截图改写入 `getApplicationSupportDirectory()/e2e-artifacts/screenshots/<journey>/<NN>.png` 应用容器，由 `e2e-apple-run.sh` 拷回 `e2e-artifacts/screenshots/**`；iOS 模拟器从 `xcrun simctl get_app_container <UDID> dev.wangputong.posApp data` 的 `Library/Application Support/e2e-artifacts/screenshots` 拷回。
+- `Failed to foreground app; open returned 1` 是 flutter/flutter#176850（macOS 26 的 `open` 竞态）的已知告警，不是失败原因：同 run 的 j03 照常 00:31 +1 通过（macOS runner 有 GUI，不是 GUI 限制）。
 - 超时：job `timeout-minutes: 30`；`Run Apple E2E` step `timeout-minutes: 15`，同样走 `tools/ci/e2e-watchdog.sh`。
 - 产物：`e2e-apple-<run_id>-<run_attempt>`，`e2e-artifacts/**`，14 天。
 
@@ -122,7 +126,7 @@
 
 - 上传步骤均为 `actions/upload-artifact@v4` 且 `if: always()`：失败 run 也保留 artifact。
 - 固定 E2E artifact 内容：`e2e-artifacts/android-e2e.log`、`e2e-artifacts/windows-e2e.log`、`e2e-artifacts/screenshots/<journey>/<NN>.png`（`E2E_ARTIFACT_DIR: e2e-artifacts`）。
-- 固定 E2E 截图：Android 的测试进程在设备内，截图写应用文件目录（`files/e2e-artifacts/screenshots/<journey>/<NN>.png`），workflow 在测试后用 `adb exec-out run-as dev.wangputong.pos_app tar` 拉回 `e2e-artifacts/screenshots/**`；Windows 等桌面端没有 integration_test 的 captureScreenshot 原生实现，用 `captureImage()` 的 RepaintBoundary 渲染截图直接写 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`。
+- 固定 E2E 截图：Android 的测试进程在设备内，截图写应用文件目录（`files/e2e-artifacts/screenshots/<journey>/<NN>.png`），workflow 在测试后用 `adb exec-out run-as dev.wangputong.pos_app tar` 拉回 `e2e-artifacts/screenshots/**`；macOS 的 App 有 App Sandbox，写不了 `E2E_ARTIFACT_DIR`（`Operation not permitted`），截图写应用容器 `getApplicationSupportDirectory()/e2e-artifacts/screenshots/<journey>/<NN>.png`，由 `tools/ci/e2e-apple-run.sh` 拷回；Windows 等其它桌面端没有 integration_test 的 captureScreenshot 原生实现，用 `captureImage()` 的 RepaintBoundary 渲染截图直接写 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`。
 - LLM artifact 内容：`e2e-artifacts/llm/<run_id>/trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`、`logs/`、`run-meta.json`。
 
 ## Fail-fast 与 CI 等待纪律
