@@ -22,10 +22,16 @@ import 'product_formatters.dart';
 ///
 /// 改价是独立敏感操作，需在商品详情页填写操作人后执行。
 class ProductEditorPage extends ConsumerStatefulWidget {
-  const ProductEditorPage({super.key, this.product, this.barcodeScanBuilder});
+  const ProductEditorPage({
+    super.key,
+    this.product,
+    this.barcodeScanBuilder,
+    this.initialSku,
+  });
 
   final ProductRecord? product;
   final BarcodeScanWidgetBuilder? barcodeScanBuilder;
+  final String? initialSku;
 
   @override
   ConsumerState<ProductEditorPage> createState() => _ProductEditorPageState();
@@ -50,7 +56,9 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
   void initState() {
     super.initState();
     final product = widget.product;
-    _skuController = TextEditingController(text: product?.sku ?? '');
+    _skuController = TextEditingController(
+      text: product?.sku ?? widget.initialSku?.trim() ?? '',
+    );
     _nameController = TextEditingController(text: product?.name ?? '');
     _categoryController = TextEditingController(text: product?.category ?? '');
     _unitController = TextEditingController(text: product?.unit ?? '件');
@@ -360,6 +368,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     setState(() => _submitting = true);
     try {
       final controller = ref.read(productCatalogProvider.notifier);
+      final ProductRecord? created;
       if (_isEditing) {
         await controller.updateProduct(
           productId: widget.product!.productId,
@@ -368,8 +377,9 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
           category: _categoryController.text,
           unit: _unitController.text,
         );
+        created = null;
       } else {
-        await controller.createProduct(
+        created = await controller.createProduct(
           sku: _skuController.text,
           name: _nameController.text,
           category: _categoryController.text,
@@ -380,7 +390,15 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
       if (!mounted) {
         return;
       }
-      Navigator.of(context).pop();
+      Navigator.of(context).pop(created);
+    } on ProductValidationException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _submitting = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
     } on Object catch (error) {
       if (!mounted) {
         return;
