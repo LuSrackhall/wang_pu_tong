@@ -32,10 +32,12 @@ String e2eArtifactDir() {
 /// 截图输出目录。
 ///
 /// Android/iOS 的测试进程跑在设备内，宿主路径不可见、相对路径落在只读的根
-/// 文件系统上，写到应用可写目录（Android workflow 用 adb pull 取回）；桌面端
-/// 直接写 E2E_ARTIFACT_DIR。
+/// 文件系统上，写到应用可写目录（Android workflow 用 adb pull 取回）；macOS
+/// 的 App 开了 App Sandbox（com.apple.security.app-sandbox），也写不了
+/// E2E_ARTIFACT_DIR（Operation not permitted），同样写到应用容器里
+/// （e2e-apple-run.sh 从容器目录拷回）；其它桌面端直接写 E2E_ARTIFACT_DIR。
 Future<Directory> _screenshotDirectory(String journey) async {
-  if (Platform.isAndroid || Platform.isIOS) {
+  if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
     final Directory support = await getApplicationSupportDirectory();
     return Directory('${support.path}/e2e-artifacts/screenshots/$journey');
   }

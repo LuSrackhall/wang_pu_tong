@@ -55,23 +55,43 @@ jobs:
         run: flutter config --enable-macos-desktop
 
       - name: Boot iOS simulator
+        id: boot-ios-simulator
         if: matrix.device == 'ios'
         shell: bash
         run: |
-          xcrun simctl boot "iPhone 16" || true
+          set -euo pipefail
+          udid="$(xcrun simctl list devices available --json | python3 -c '
+          import json
+          import sys
+
+          data = json.load(sys.stdin)
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for device in devices:
+                  if device.get("isAvailable") and device.get("name", "").startswith("iPhone"):
+                      print(device["udid"])
+                      raise SystemExit(0)
+          raise SystemExit("no available iPhone simulator found")
+          ')"
+          echo "ios_simulator_udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
           xcrun simctl list devices | grep -i booted || true
 
       - name: Run Apple E2E
         timeout-minutes: 15
         working-directory: apps/pos_app
         shell: bash
+        env:
+          E2E_DEVICE: ${{ matrix.device == 'ios' && steps.boot-ios-simulator.outputs.ios_simulator_udid || matrix.device }}
         run: |
           export E2E_ARTIFACT_DIR="$GITHUB_WORKSPACE/e2e-artifacts"
           mkdir -p "$E2E_ARTIFACT_DIR"
           set +e
           bash "$GITHUB_WORKSPACE/tools/ci/e2e-watchdog.sh" \
             "$E2E_ARTIFACT_DIR/apple-${{ matrix.device }}-e2e.log" 900 300 -- \
-            flutter test integration_test -d ${{ matrix.device }} --reporter expanded
+            bash "$GITHUB_WORKSPACE/tools/ci/e2e-apple-run.sh"
           test_exit=$?
           set -e
           cat "$E2E_ARTIFACT_DIR/apple-${{ matrix.device }}-e2e.log" || true
