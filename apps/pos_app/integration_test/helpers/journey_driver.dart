@@ -1,0 +1,187 @@
+// 固定 E2E 的跨旅程复用步骤：建店、建品、收银、断言金额。
+//
+// 所有步骤都走真实 App UI 与真实 SQLite 账本，不 override 任何 provider；
+// 每步截图落到 E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png。
+
+import 'dart:io';
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:ledger_core/ledger_core.dart';
+
+import 'e2e_harness.dart';
+
+/// E2E 产物根目录：优先 E2E_ARTIFACT_DIR 环境变量，缺省为 e2e-artifacts。
+String e2eArtifactDir() {
+  final String fromEnvironment = Platform.environment['E2E_ARTIFACT_DIR'] ?? '';
+  if (fromEnvironment.isNotEmpty) {
+    return fromEnvironment;
+  }
+  const String fromDefine = String.fromEnvironment('E2E_ARTIFACT_DIR');
+  if (fromDefine.isNotEmpty) {
+    return fromDefine;
+  }
+  return 'e2e-artifacts';
+}
+
+/// 跨旅程复用的步骤驱动器：管理编号截图与每步的统一收尾。
+class JourneyDriver {
+  JourneyDriver(this.tester, {required this.journey});
+
+  final WidgetTester tester;
+
+  /// 旅程标识，也是 screenshots 下的子目录名，如 j01 / j03。
+  final String journey;
+
+  int _screenshotSequence = 0;
+  bool _surfaceConverted = false;
+
+  /// 截当前屏到 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`。
+  ///
+  /// 截图名固定为 `<journey>-<NN>`；Android 首次截图前先做
+  /// convertFlutterSurfaceToImage()。
+  Future<void> screenshot() async {
+    _screenshotSequence += 1;
+    final String number = _screenshotSequence.toString().padLeft(2, '0');
+    final IntegrationTestWidgetsFlutterBinding binding =
+        IntegrationTestWidgetsFlutterBinding.instance;
+    if (Platform.isAndroid && !_surfaceConverted) {
+      await binding.convertFlutterSurfaceToImage();
+      await tester.pumpAndSettle();
+      _surfaceConverted = true;
+    }
+    final List<int> bytes = await binding.takeScreenshot('$journey-$number');
+    final Directory directory = Directory(
+      '${e2eArtifactDir()}/screenshots/$journey',
+    );
+    await directory.create(recursive: true);
+    await File('${directory.path}/$number.png').writeAsBytes(bytes);
+  }
+
+  /// 执行一步并在成功/失败时都留下本步截图（失败也留）。
+  Future<T> step<T>(String name, Future<T> Function() action) async {
+    try {
+      return await action();
+    } finally {
+      await screenshot();
+    }
+  }
+}
+
+/// 读设置页「店铺身份」卡片的店铺 ID 文本（去掉 `店铺 ID：` 前缀）。
+String storeIdentityValue(WidgetTester tester) {
+  final Text value = tester.widget<Text>(
+    find.byKey(const ValueKey<String>('store-identity-value')),
+  );
+  final String text = value.data ?? '';
+  expect(text, startsWith('店铺 ID：'));
+  return text.substring('店铺 ID：'.length).trim();
+}
+
+/// 建店：在设置页的「店铺身份」卡片点「创建店铺」，返回创建后的店铺 ID。
+Future<String> createStoreFromSettings(WidgetTester tester) async {
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('store-identity-value')),
+  );
+  final String before = storeIdentityValue(tester);
+  await tapByKey(tester, 'store-identity-create');
+  await pumpUntilVisible(tester, find.textContaining('已创建店铺'));
+  final String after = storeIdentityValue(tester);
+  expect(after, isNot(before));
+  expect(isValidEventId(after), isTrue);
+  return after;
+}
+
+/// 建品：在商品页走 UI 新建商品（SKU/条码、名称、分类、单位、初始售价）。
+Future<void> createProductViaUi(
+  WidgetTester tester, {
+  required String sku,
+  required String name,
+  String category = '',
+  String unit = '件',
+  required String price,
+}) async {
+  await tapByKey(tester, 'nav-products');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('product-create-fab')),
+  );
+  await tapByKey(tester, 'product-create-fab');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('product-sku-field')),
+  );
+  await enterTextByKey(tester, 'product-sku-field', sku);
+  await enterTextByKey(tester, 'product-name-field', name);
+  await enterTextByKey(tester, 'product-category-field', category);
+  await enterTextByKey(tester, 'product-unit-field', unit);
+  await enterTextByKey(tester, 'product-price-field', price);
+  await tapByKey(tester, 'product-save-button');
+  await pumpUntilVisible(tester, find.text(name));
+}
+
+/// 收银前开班：在收银页顶部班次条点「开班」并提交。
+Future<void> openShiftFromCheckout(
+  WidgetTester tester, {
+  String operatorId = '店员',
+  String openingCash = '0',
+}) async {
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('shift-open-button')),
+  );
+  await tapByKey(tester, 'shift-open-button');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('shift-open-operator')),
+  );
+  await enterTextByKey(tester, 'shift-open-operator', operatorId);
+  await enterTextByKey(tester, 'shift-open-cash', openingCash);
+  await tapByKey(tester, 'shift-open-submit');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('shift-current-label')),
+  );
+}
+
+/// 收银：在收银页按条码把商品加入购物车。
+Future<void> addProductToCartByBarcode(
+  WidgetTester tester,
+  String barcode,
+) async {
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('checkout-barcode-field')),
+  );
+  await enterTextByKey(tester, 'checkout-barcode-field', barcode);
+  await tapByKey(tester, 'checkout-barcode-add');
+  await pumpUntilVisible(tester, findKeyStartingWith('checkout-line-'));
+}
+
+/// 读出当前购物车第一行的 productId（用于拼 `checkout-*-<productId>` key）。
+String checkoutLineProductId(WidgetTester tester) {
+  final Finder lines = find.byWidgetPredicate((Widget widget) {
+    final Key? key = widget.key;
+    if (key is! ValueKey<String>) {
+      return false;
+    }
+    final String value = key.value;
+    return value.startsWith('checkout-line-') &&
+        !value.startsWith('checkout-line-total-');
+  });
+  expect(lines, findsOneWidget);
+  final ValueKey<String> key =
+      tester.widget(lines.first).key! as ValueKey<String>;
+  return key.value.substring('checkout-line-'.length);
+}
+
+/// 断言收银页合计金额文本（formatMoney 格式，如 ¥6.00）。
+void expectCheckoutTotal(WidgetTester tester, String expected) {
+  final Text total = tester.widget<Text>(
+    find.byKey(const ValueKey<String>('checkout-total')),
+  );
+  expect(total.data, expected);
+}

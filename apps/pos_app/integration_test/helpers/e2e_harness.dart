@@ -1,0 +1,161 @@
+// 固定 E2E 公共 harness：初始化测试绑定、重置真实 SQLite 账本、启动真实 App
+// 与稳定等待助手。不 override 任何 provider，走真实 App 依赖图。
+
+import 'dart:io';
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pos_app/main.dart' as app;
+
+/// 账本数据库文件名：与 lib/app/ledger/ledger_providers.dart 的路径一致。
+const String ledgerDatabaseFileName = 'wang_pu_tong_ledger.db';
+
+/// 初始化 IntegrationTestWidgetsFlutterBinding；每个测试文件 main() 开头调用一次。
+IntegrationTestWidgetsFlutterBinding initE2EBinding() {
+  return IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+}
+
+/// 删除应用支持目录下的真实账本数据库及 WAL/SHM 伴随文件。
+///
+/// 每个用例前调用，保证从「首次启动」的空账本开始。
+Future<void> resetLedger() async {
+  final Directory directory = await getApplicationSupportDirectory();
+  for (final String suffix in <String>['', '-wal', '-shm']) {
+    final File file = File('${directory.path}/$ledgerDatabaseFileName$suffix');
+    if (await file.exists()) {
+      await file.delete();
+    }
+  }
+}
+
+/// 启动真实 App：直接调用 app.main()，并等待首帧稳定。
+Future<void> launchApp(WidgetTester tester) async {
+  app.main();
+  await tester.pump();
+  await pumpUntilVisible(tester, find.byType(MaterialApp));
+  await tester.pumpAndSettle();
+}
+
+/// 轮询等待 [finder] 可见，默认最多 30 秒。
+Future<void> pumpUntilVisible(
+  WidgetTester tester,
+  Finder finder, {
+  Duration timeout = const Duration(seconds: 30),
+}) async {
+  final int attempts = timeout.inMilliseconds ~/ 100;
+  for (int i = 0; i < attempts; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+    if (finder.evaluate().isNotEmpty) {
+      return;
+    }
+  }
+  fail('pumpUntilVisible 超时（${timeout.inSeconds} 秒）：$finder');
+}
+
+/// 轮询等待 [finder] 从控件树消失，默认最多 30 秒。
+Future<void> pumpUntilGone(
+  WidgetTester tester,
+  Finder finder, {
+  Duration timeout = const Duration(seconds: 30),
+}) async {
+  final int attempts = timeout.inMilliseconds ~/ 100;
+  for (int i = 0; i < attempts; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+    if (finder.evaluate().isEmpty) {
+      return;
+    }
+  }
+  fail('pumpUntilGone 超时（${timeout.inSeconds} 秒）：$finder');
+}
+
+/// 当前页第一个纵向滚动容器（跳过 TabBarView 这类横向 Scrollable）。
+Finder firstVerticalScrollable() {
+  return find
+      .byWidgetPredicate(
+        (Widget widget) =>
+            widget is Scrollable && widget.axisDirection == AxisDirection.down,
+      )
+      .first;
+}
+
+/// 等控件可点/可输入：先等它出现，必要时滚动列表，再把它滚进视口。
+///
+/// 查找默认跳过 offstage，长列表里视口外的子项既不在控件树也可能被判定为
+/// offstage。这里先回到列表顶部再向下逐段找，保证目标在当前位置之上或之下都
+/// 能找到；找到后用 `ensureVisible` 对齐视口。
+Future<void> _ensureBuilt(WidgetTester tester, Finder finder) async {
+  for (int i = 0; i < 20 && finder.evaluate().isEmpty; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  final Finder scrollable = firstVerticalScrollable();
+  if (finder.evaluate().isEmpty && scrollable.evaluate().isNotEmpty) {
+    for (int i = 0; i < 10 && finder.evaluate().isEmpty; i++) {
+      await tester.drag(scrollable, const Offset(0, 400));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    for (int i = 0; i < 40 && finder.evaluate().isEmpty; i++) {
+      await tester.drag(scrollable, const Offset(0, -200));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pumpAndSettle();
+  }
+  await pumpUntilVisible(tester, finder);
+  try {
+    await tester.ensureVisible(finder.first);
+    await tester.pumpAndSettle();
+  } on Object {
+    // 不在可滚动容器里，无需滚动。
+  }
+}
+
+/// 把 [finder] 命中的控件滚进视口（不点击），用于断言前的可见性准备。
+Future<void> revealFinder(WidgetTester tester, Finder finder) {
+  return _ensureBuilt(tester, finder);
+}
+
+/// 按 `ValueKey<String>` 把控件滚进视口（不点击）。
+Future<void> revealByKey(WidgetTester tester, String key) {
+  return _ensureBuilt(tester, find.byKey(ValueKey<String>(key)));
+}
+
+/// 按 `ValueKey<String>` 点击并等待界面稳定。
+Future<void> tapByKey(WidgetTester tester, String key) async {
+  final Finder finder = find.byKey(ValueKey<String>(key));
+  await _ensureBuilt(tester, finder);
+  await pumpUntilVisible(tester, finder);
+  await tester.tap(finder.first);
+  await tester.pumpAndSettle();
+}
+
+/// 按文本点击（多个命中时取第一个）。
+Future<void> tapByText(WidgetTester tester, String text) async {
+  final Finder finder = find.text(text);
+  await _ensureBuilt(tester, finder);
+  await pumpUntilVisible(tester, finder);
+  await tester.tap(finder.first);
+  await tester.pumpAndSettle();
+}
+
+/// 向输入框填字并等待一帧。
+Future<void> enterText(WidgetTester tester, Finder finder, String text) async {
+  await _ensureBuilt(tester, finder);
+  await pumpUntilVisible(tester, finder);
+  await tester.enterText(finder, text);
+  await tester.pump();
+}
+
+/// 按 `ValueKey<String>` 向输入框填字。
+Future<void> enterTextByKey(WidgetTester tester, String key, String text) {
+  return enterText(tester, find.byKey(ValueKey<String>(key)), text);
+}
+
+/// 匹配 key 以 [prefix] 开头的控件（用于带动态 productId 的 key）。
+Finder findKeyStartingWith(String prefix) {
+  return find.byWidgetPredicate((Widget widget) {
+    final Key? key = widget.key;
+    return key is ValueKey<String> && key.value.startsWith(prefix);
+  });
+}
