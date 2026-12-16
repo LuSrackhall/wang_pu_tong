@@ -44,6 +44,7 @@ E2E 各工作流为独立 workflow，不改 `.github/workflows/ci.yml`，不改�
 - `e2e-windows.yml` 与 `e2e-android.yml` 同为主门禁：PR 与 main push 全量触发（不设 path filter）、required check、失败阻止合并；`windows-latest` 上跑 Flutter 桌面 integration_test，不得 `continue-on-error`。
 - `e2e-apple.yml` 与 `e2e-harmonyos.yml` 通过 `workflow_run` 监听 `E2E / Android` 完成事件，只在成功后、且分支为 main 时启动；按 `head_sha` 追踪（concurrency 含 head_sha，不取消历史版本），非 required、不阻塞（异步不等于不管）。
 - `e2e-llm.yml` 由 `workflow_dispatch`（可填 goal、max_steps、max_minutes、agent_cli）与每日 UTC 18:17（次日 02:17 CST）的 `schedule` 触发；runner 安装固定版本的 Claude Code / Codex CLI 作为 agent。
+- E2E 等待纪律：等待 E2E 检查结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`），一看到失败立即读取日志并派人处理，不能等 job timeout 自动取消才知道。E2E 的 `flutter test` step 有 `timeout-minutes: 15` + `tools/ci/e2e-watchdog.sh` 输出 watchdog（总 900s / 静默 300s → 非零退出 124）。
 
 ## 分支保护（main）
 

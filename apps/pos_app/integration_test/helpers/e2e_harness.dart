@@ -2,7 +2,9 @@
 // 与稳定等待助手。不 override 任何 provider，走真实 App 依赖图。
 
 import 'dart:io';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,8 +34,20 @@ Future<void> resetLedger() async {
 }
 
 /// 启动真实 App：直接调用 app.main()，并等待首帧稳定。
+///
+/// app.main() 的 AppErrorHandler 会覆盖 FlutterError.onError、ErrorWidget.builder
+/// 与 PlatformDispatcher.onError（生产行为）。测试里要在启动后还原 flutter_test
+/// 绑定安装的处理器，否则测试失败时 _pendingExceptionDetails 为空、binding 断言
+/// 失败，`flutter test` 会一直挂到超时而不是报错退出。
 Future<void> launchApp(WidgetTester tester) async {
+  final FlutterExceptionHandler? savedOnError = FlutterError.onError;
+  final ErrorWidgetBuilder savedErrorWidgetBuilder = ErrorWidget.builder;
+  final ui.ErrorCallback? savedPlatformOnError =
+      ui.PlatformDispatcher.instance.onError;
   app.main();
+  FlutterError.onError = savedOnError;
+  ErrorWidget.builder = savedErrorWidgetBuilder;
+  ui.PlatformDispatcher.instance.onError = savedPlatformOnError;
   await tester.pump();
   await pumpUntilVisible(tester, find.byType(MaterialApp));
   await tester.pumpAndSettle();

@@ -22,6 +22,8 @@
 | `.github/actions/e2e-android-env/action.yml` | Android 模拟器公共环境 composite action（Android 两条 workflow 共用） |
 | `apps/pos_app/integration_test/` | 固定 E2E 套件：J1~J9 旅程 + helpers + README |
 | `tools/e2e_llm/` | LLM 用户视角 E2E 的 CLI 编排与底层工具（run_e2e.dart 编排 CLI、e2e_tool.dart 供 CLI 调用的 observe/act、vm_service_client.dart、semantics.dart、prompt.dart、report_writer.dart、followup.dart、goals/） |
+| `tools/ci/e2e-watchdog.sh` | 固定 E2E `flutter test` 的输出看门狗：总时限/静默/失败标记即 kill 并非零退出 |
+| `tools/ci/e2e-android-run.sh` | `E2E / Android` 的 emulator-runner script 入口（单脚本执行，规避 action 逐行 `sh -c` 不保留 `cd`） |
 | `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` | LLM → 固定 E2E 回路的 PR 模板 |
 | `docs/e2e/loop-records.md` | LLM → 固定 E2E 回路记录表 |
 | `docs/e2e/apple-harmonyos-async.md` | Apple（macOS/iOS）与 HarmonyOS 异步 E2E 说明 |
@@ -33,11 +35,11 @@
 - 文件：`.github/workflows/e2e-android.yml`；工作流名称与 job 名称：`E2E / Android`。
 - 触发：`pull_request`（branches: [main]）、`push`（branches: [main]）、`workflow_dispatch`。
 - 权限：`permissions: contents: read`（顶层）。
-- 超时：`timeout-minutes: 45`。
+- 超时：job `timeout-minutes: 30`；`Run E2E tests on Android emulator` step `timeout-minutes: 15`（`tools/ci/e2e-watchdog.sh`：总 900s / 静默 300s / 失败标记即杀 → 退出 124）。
 - 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
 - 运行环境：`ubuntu-latest` + 开启 KVM + `reactivecircus/android-emulator-runner@v2`（api-level 34、arch x86_64、target google_apis、profile pixel_6）。
 - 步骤：`actions/checkout@v4` → `./.github/actions/e2e-android-env` → `reactivecircus/android-emulator-runner@v2` → `actions/upload-artifact@v4`（`if: always()`）。
-- 执行：`cd apps/pos_app && flutter test integration_test --reporter expanded`（输出 tee 到 `e2e-artifacts/android-e2e.log`）。
+- 执行：emulator-runner 的 `script` 入口是 `tools/ci/e2e-android-run.sh`：在 `apps/pos_app` 下 `flutter test integration_test --reporter expanded`（`tools/ci/e2e-watchdog.sh` 包裹，输出 `e2e-artifacts/android-e2e.log`）。
 - PR 不设 path filter，全量 PR 触发，保证 required check 每次上报、不会 pending。
 - 把 `E2E / Android` 加入 main 分支保护的 required status checks（与 `CI / Ubuntu`、`CI / Windows` 并列）。
 - 独立 workflow：不修改 `.github/workflows/ci.yml`，不改变既有 CI 的触发与节奏，不降低现有 CI 门禁。
@@ -47,11 +49,11 @@
 - 文件：`.github/workflows/e2e-windows.yml`；工作流名称与 job 名称：`E2E / Windows`。
 - 触发：`pull_request`（branches: [main]）、`push`（branches: [main]）、`workflow_dispatch`。
 - 权限：`permissions: contents: read`（顶层）。
-- 超时：`timeout-minutes: 45`。
+- 超时：job `timeout-minutes: 30`；`Run E2E tests on Windows` step `timeout-minutes: 15`（`tools/ci/e2e-watchdog.sh`：总 900s / 静默 300s / 失败标记即杀 → 退出 124）。
 - 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
 - 运行环境：`windows-latest` + Flutter 桌面工具链（`flutter config --enable-windows-desktop`）→ `flutter test integration_test -d windows --reporter expanded`。
 - 与 `E2E / Android` 同为主门禁：全量 PR 触发（不设 path filter）、required check、失败阻止合并；不得 `continue-on-error`。
-- 执行输出 tee 到 `e2e-artifacts/windows-e2e.log`；`actions/upload-artifact@v4`（`if: always()`）上传 `e2e-artifacts/**`（保留 14 天）。
+- 执行：`flutter test integration_test -d windows --reporter expanded` 经 `tools/ci/e2e-watchdog.sh` 包裹，输出 `e2e-artifacts/windows-e2e.log`；`actions/upload-artifact@v4`（`if: always()`）上传 `e2e-artifacts/**`（保留 14 天）。
 - 独立 workflow：不修改 `.github/workflows/ci.yml`，不改变既有 CI 的触发与节奏。
 
 ## Apple（macOS/iOS）与 HarmonyOS 异步 E2E（非 required、不阻塞）
@@ -62,6 +64,7 @@
 - 非 required、不阻塞合并；异步不等于不管：失败要记录并排期修复。
 - Apple：`macos-latest`，`flutter config --enable-macos-desktop`，macOS 桌面 + iOS 模拟器 integration_test。
 - HarmonyOS：`ubuntu-latest`，HarmonyOS 命令行工具 + Flutter-OH，`flutter test integration_test` 异步 E2E。
+- 超时：job `timeout-minutes: 30`；`Run Apple E2E` / `Run HarmonyOS E2E` step `timeout-minutes: 15`，同样走 `tools/ci/e2e-watchdog.sh`。
 - 产物：`e2e-apple-<run_id>-<run_attempt>`、`e2e-harmonyos-<run_id>-<run_attempt>`，`e2e-artifacts/**`，14 天。
 
 固定 E2E 套件位于 `apps/pos_app/integration_test/`，核心用户旅程：
@@ -114,6 +117,11 @@
 - 固定 E2E artifact 内容：`e2e-artifacts/android-e2e.log`、`e2e-artifacts/windows-e2e.log`、`e2e-artifacts/screenshots/<journey>/<NN>.png`（`E2E_ARTIFACT_DIR: e2e-artifacts`）。
 - 固定 E2E 截图：Android 的测试进程在设备内，截图写应用文件目录（`files/e2e-artifacts/screenshots/<journey>/<NN>.png`），workflow 在测试后用 `adb exec-out run-as dev.wangputong.pos_app tar` 拉回 `e2e-artifacts/screenshots/**`；Windows 等桌面端没有 integration_test 的 captureScreenshot 原生实现，用 `captureImage()` 的 RepaintBoundary 渲染截图直接写 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`。
 - LLM artifact 内容：`e2e-artifacts/llm/<run_id>/trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`、`logs/`、`run-meta.json`。
+
+## Fail-fast 与 CI 等待纪律
+
+- 固定 E2E 四个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：step 自身 `timeout-minutes: 15`；watchdog 在总时 900 秒、日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`）时立即 kill 测试进程并退出 124（非零），不再用 45 分钟 job timeout 兜底。
+- CI 等待纪律：等待 E2E 结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`）；一看到失败或 watchdog 终止，立即读取日志（或下载 artifact）并派人处理，不能等 job timeout 自动取消才知道。
 
 ## 失败复现步骤
 

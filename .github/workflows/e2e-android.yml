@@ -21,7 +21,7 @@ jobs:
   e2e-android:
     name: E2E / Android
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,6 +31,7 @@ jobs:
         uses: ./.github/actions/e2e-android-env
 
       - name: Run E2E tests on Android emulator
+        timeout-minutes: 15
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ steps.e2e_android_env.outputs.api_level }}
@@ -40,16 +41,7 @@ jobs:
           disable-animations: true
           emulator-options: ${{ steps.e2e_android_env.outputs.emulator_options }}
           script: |
-            set -o pipefail
-            mkdir -p "$GITHUB_WORKSPACE/$E2E_ARTIFACT_DIR"
-            cd apps/pos_app
-            set +e
-            flutter test integration_test --reporter expanded 2>&1 | tee "$GITHUB_WORKSPACE/$E2E_ARTIFACT_DIR/android-e2e.log"
-            TEST_EXIT=$?
-            set -e
-            # 设备端截图写在应用文件目录（设备内可写），拉回宿主 artifact 目录。
-            adb exec-out run-as dev.wangputong.pos_app tar -cf - -C /data/user/0/dev.wangputong.pos_app/files e2e-artifacts/screenshots 2>/dev/null | tar -xf - -C "$GITHUB_WORKSPACE" || true
-            exit $TEST_EXIT
+            bash "$GITHUB_WORKSPACE/tools/ci/e2e-android-run.sh"
 
       - name: Upload E2E artifacts
         if: always()

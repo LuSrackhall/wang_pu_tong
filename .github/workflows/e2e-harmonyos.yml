@@ -27,7 +27,7 @@ jobs:
     # 异步非阻塞：E2E / Android 成功后单独运行，不属于 required check
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -56,13 +56,20 @@ jobs:
         run: cd apps/pos_app && flutter pub get
 
       - name: Run HarmonyOS E2E
+        timeout-minutes: 15
         working-directory: apps/pos_app
         shell: bash
         run: |
-          set -o pipefail
           export E2E_ARTIFACT_DIR="$GITHUB_WORKSPACE/e2e-artifacts"
           mkdir -p "$E2E_ARTIFACT_DIR"
-          flutter test integration_test -d ohos --reporter expanded 2>&1 | tee "$E2E_ARTIFACT_DIR/harmonyos-e2e.log"
+          set +e
+          bash "$GITHUB_WORKSPACE/tools/ci/e2e-watchdog.sh" \
+            "$E2E_ARTIFACT_DIR/harmonyos-e2e.log" 900 300 -- \
+            flutter test integration_test -d ohos --reporter expanded
+          test_exit=$?
+          set -e
+          cat "$E2E_ARTIFACT_DIR/harmonyos-e2e.log" || true
+          exit "$test_exit"
 
       - name: Upload E2E artifacts
         if: always()

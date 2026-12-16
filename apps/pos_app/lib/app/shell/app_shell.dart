@@ -43,31 +43,63 @@ class AppShell extends StatelessWidget {
         ),
       ];
 
+  // NavigationRailDestination 不是 Widget、没有 key 参数；把与底部导航一致的
+  // nav-* key 挂到图标上，宽屏布局下测试也能按 key 定位（Windows 桌面走这一支）。
   static const List<NavigationRailDestination> _railDestinations =
       <NavigationRailDestination>[
         NavigationRailDestination(
-          icon: Icon(Icons.point_of_sale_outlined),
-          selectedIcon: Icon(Icons.point_of_sale),
+          icon: KeyedSubtree(
+            key: ValueKey<String>('nav-checkout'),
+            child: Icon(Icons.point_of_sale_outlined),
+          ),
+          selectedIcon: KeyedSubtree(
+            key: ValueKey<String>('nav-checkout'),
+            child: Icon(Icons.point_of_sale),
+          ),
           label: Text('收银'),
         ),
         NavigationRailDestination(
-          icon: Icon(Icons.inventory_2_outlined),
-          selectedIcon: Icon(Icons.inventory_2),
+          icon: KeyedSubtree(
+            key: ValueKey<String>('nav-products'),
+            child: Icon(Icons.inventory_2_outlined),
+          ),
+          selectedIcon: KeyedSubtree(
+            key: ValueKey<String>('nav-products'),
+            child: Icon(Icons.inventory_2),
+          ),
           label: Text('商品'),
         ),
         NavigationRailDestination(
-          icon: Icon(Icons.warehouse_outlined),
-          selectedIcon: Icon(Icons.warehouse),
+          icon: KeyedSubtree(
+            key: ValueKey<String>('nav-inventory'),
+            child: Icon(Icons.warehouse_outlined),
+          ),
+          selectedIcon: KeyedSubtree(
+            key: ValueKey<String>('nav-inventory'),
+            child: Icon(Icons.warehouse),
+          ),
           label: Text('库存'),
         ),
         NavigationRailDestination(
-          icon: Icon(Icons.bar_chart_outlined),
-          selectedIcon: Icon(Icons.bar_chart),
+          icon: KeyedSubtree(
+            key: ValueKey<String>('nav-reports'),
+            child: Icon(Icons.bar_chart_outlined),
+          ),
+          selectedIcon: KeyedSubtree(
+            key: ValueKey<String>('nav-reports'),
+            child: Icon(Icons.bar_chart),
+          ),
           label: Text('报表'),
         ),
         NavigationRailDestination(
-          icon: Icon(Icons.settings_outlined),
-          selectedIcon: Icon(Icons.settings),
+          icon: KeyedSubtree(
+            key: ValueKey<String>('nav-settings'),
+            child: Icon(Icons.settings_outlined),
+          ),
+          selectedIcon: KeyedSubtree(
+            key: ValueKey<String>('nav-settings'),
+            child: Icon(Icons.settings),
+          ),
           label: Text('设置'),
         ),
       ];
