@@ -7,6 +7,7 @@
 ## Apple（macOS/iOS）异步 E2E
 
 - `.github/workflows/e2e-apple.yml`（名称 `E2E / Apple`）：`macos-latest` 上跑 macOS 桌面与 iOS 模拟器的 integration_test。
+- iOS 模拟器不写死设备名：`xcrun simctl list devices available --json` 动态选可用 iPhone 模拟器并 `xcrun simctl boot <UDID>`，`flutter test integration_test -d <UDID>` 用其 UDID（2026-12-16 run 49769200970 写死 `iPhone 16` 报 `Invalid device or device pair: iPhone 16`）。
 - 触发：`workflow_run`（`E2E / Android` 完成后，branches: [main]）+ `workflow_dispatch`；只在 `E2E / Android` 成功后运行。
 - 按 commit SHA 追踪：concurrency 组含 `github.event.workflow_run.head_sha`，`cancel-in-progress: false`；checkout 用 `ref: ${{ github.event.workflow_run.head_sha || github.sha }}`。
 - 非 required、不阻塞合并（不进 branch protection）；失败要记录并排期修复（异步不等于不管）。
