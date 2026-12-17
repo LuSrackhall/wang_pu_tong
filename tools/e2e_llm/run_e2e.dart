@@ -406,8 +406,13 @@ Future<int> runE2E(AgentConfig config) async {
   final String sha = Platform.environment['GITHUB_SHA'] ?? '';
   final String modelName = model.isEmpty ? config.agentCli : model;
 
-  if (apiKey.isEmpty || baseUrl.isEmpty || model.isEmpty) {
-    logger.log('模型配置缺失，本次走查未执行（未打印任何凭据）');
+  final List<String> missingConfig = <String>[
+    if (apiKey.isEmpty) 'LLM_E2E_API_KEY',
+    if (baseUrl.isEmpty) 'LLM_E2E_BASE_URL',
+    if (model.isEmpty) 'LLM_E2E_MODEL',
+  ];
+  if (missingConfig.isNotEmpty) {
+    logger.log('模型配置缺失：${missingConfig.join('、')}（本次走查未执行，未打印任何凭据）');
     await writer.writeReport(
       goal: config.goal,
       outcome: '配置缺失，未执行',
@@ -416,8 +421,7 @@ Future<int> runE2E(AgentConfig config) async {
       startedAt: startedAt,
       endedAt: DateTime.now().toUtc().toIso8601String(),
       report: LlmReportData(
-        summary:
-            'LLM_E2E_API_KEY / LLM_E2E_BASE_URL / LLM_E2E_MODEL 未配置，未执行走查。',
+        summary: '模型配置缺失：${missingConfig.join('、')}，未执行走查。',
         suggestedPaths: <ReportFinding>[],
         obsoleteCases: <ReportFinding>[],
         gaps: <ReportFinding>[],

@@ -34,6 +34,8 @@ dart run tools/e2e_llm/run_e2e.dart \
 
 - 需要 emulator 已启动、`adb` 在 PATH、且已安装 agent CLI（GitHub Actions 的
   `E2E / LLM 用户视角` 负责装固定版本的 `@anthropic-ai/claude-code` / `@openai/codex`）。
+- `E2E / LLM 用户视角` workflow 通过 `tools/ci/e2e-llm-run.sh` 调本脚本，并在起模拟器前用
+  `tools/ci/e2e-llm-check-config.sh` 预检 `LLM_E2E_API_KEY` / `LLM_E2E_BASE_URL` / `LLM_E2E_MODEL`（缺项 fail-fast 指明缺项）。
 - `run_e2e.dart` 自己 `flutter run --machine -d <device>`（在 `--app-dir`，默认 `apps/pos_app`），
   从 `app.debugPort` 事件取 `wsUri` 连 VM Service；也可用 `--vm-uri ws://...` 接已有实例。
 - 环境变量：`LLM_E2E_API_KEY`（只来自 GitHub Secrets）、`LLM_E2E_BASE_URL`、`LLM_E2E_MODEL`
