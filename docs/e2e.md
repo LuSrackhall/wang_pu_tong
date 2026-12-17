@@ -74,7 +74,7 @@
 - 2026-12-17 复跑 49958197609 暴露的 macOS J7：`MdnsPeerDiscoveryService._announceNow` 的 `RawDatagramSocket.send` SocketException 由 dart:io 经 microtask 从 socket 流异步上报（try/catch 捕不到）→ `socket.listen` 增 onError 静默降级为仅 mDNS。
 - 2026-12-17 复跑 49963576342：macOS 全绿；iOS 又在 Xcode build done 后 300s 无输出（flutter/flutter#181771 的 flutter_tools iOS 模拟器 log stream 竞态）→ e2e-apple 的 Flutter 固定版本从 3.41.9 升到含 #193142 修复的 3.51.0-0.3.pre。
 - 3.51.0-0.3.pre 默认启用 Swift Package Manager，与现有 CocoaPods Podfile 冲突（`The sandbox is not in sync with the Podfile.lock`）→ e2e-apple 在 Install dependencies 后 `flutter config --no-enable-swift-package-manager` 关闭 SPM 继续走 CocoaPods。
-- 超时：job `timeout-minutes: 45`；`Run Apple E2E` step `timeout-minutes: 30`（`tools/ci/e2e-watchdog.sh`：总 1800s / 静默 300s / 失败标记即杀 → 退出 124）；逐文件重跑 9 个文件累计超过原 15 分钟（2026-12-17 run 49960844875 跑到 j08 耗尽 900s 被 kill），2026-12-17 上调。
+- 超时：job `timeout-minutes: 60`；`Run Apple E2E` step `timeout-minutes: 45`（`tools/ci/e2e-watchdog.sh`：总 2700s / 静默 300s / 失败标记即杀 → 退出 124）；逐文件重跑 9 个文件累计超原 15 分钟（run 49960844875 到 j08 耗尽 900s），且 iOS 30 分钟只跑到 j09 build（run 49971083652），2026-12-17 两次上调。
 - 产物：`e2e-apple-<run_id>-<run_attempt>`，`e2e-artifacts/**`，14 天。
 
 ## HarmonyOS（真机验收，不做 GitHub-hosted E2E）
@@ -139,7 +139,7 @@
 
 ## Fail-fast 与 CI 等待纪律
 
-- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android/Windows step 自身 `timeout-minutes: 15`、watchdog 总时 900 秒；Apple step `timeout-minutes: 30`、watchdog 总时 1800 秒（逐文件重跑 9 个文件超原 15 分钟，2026-12-17 上调）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
+- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android/Windows step 自身 `timeout-minutes: 15`、watchdog 总时 900 秒；Apple step `timeout-minutes: 45`、watchdog 总时 2700 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
 - CI 等待纪律：等待 E2E 结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`）；一看到失败或 watchdog 终止，立即读取日志（或下载 artifact）并派人处理，不能等 job timeout 自动取消才知道。
 
 ## 失败复现步骤
