@@ -118,32 +118,31 @@ Finder firstVerticalScrollable() {
 /// 等控件可点/可输入：先等它出现，必要时滚动列表，再把它滚进视口。
 ///
 /// 查找默认跳过 offstage，长列表里视口外的子项既不在控件树也可能被判定为
-/// offstage。这里把「轮询等待」和「滚动扫描」放在同一个循环里轮番做：输入
-/// 框聚焦后 Android 软键盘会异步改变 viewInsets，把 ListView 视口缩小、已
-/// 构建的字段裁出控件树——单次判空后只调 pumpUntilVisible 死等会漏掉这种
-/// 时序（return-authorized-by-field 30 秒超时复发）。
+/// offstage。输入框聚焦后 Android 软键盘会异步改变 viewInsets，把 ListView
+/// 视口缩小、已构建的字段裁出控件树：轮询等待和滚动扫描要在同一个循环里
+/// 轮番做，且 ensureVisible/pumpAndSettle 之后还要复检 finder 仍在——期间
+/// viewInsets 仍可变把刚对齐的字段再次裁掉，不在就回到循环继续找，不能
+/// 当成功直接返回（return-authorized-by-field 30 秒超时复发）。
 Future<void> _ensureBuilt(WidgetTester tester, Finder finder) async {
   for (int i = 0; i < 300; i++) {
     await tester.pump(const Duration(milliseconds: 100));
-    if (finder.evaluate().isNotEmpty) {
-      break;
-    }
-    if (i % 5 == 0) {
-      await _scrollToFinder(tester, finder);
-      if (finder.evaluate().isNotEmpty) {
-        break;
+    if (finder.evaluate().isEmpty) {
+      if (i % 5 == 0) {
+        await _scrollToFinder(tester, finder);
       }
+      continue;
+    }
+    try {
+      await tester.ensureVisible(finder.first);
+      await tester.pumpAndSettle();
+    } on Object {
+      // 不在可滚动容器里，无需滚动。
+    }
+    if (finder.evaluate().isNotEmpty) {
+      return;
     }
   }
-  if (finder.evaluate().isEmpty) {
-    fail('pumpUntilVisible 超时（30 秒）：$finder');
-  }
-  try {
-    await tester.ensureVisible(finder.first);
-    await tester.pumpAndSettle();
-  } on Object {
-    // 不在可滚动容器里，无需滚动。
-  }
+  fail('pumpUntilVisible 超时（30 秒）：$finder');
 }
 
 /// 把列表滚回顶部并按视口高度向下扫描，直到 [finder] 命中或扫到底。
@@ -184,7 +183,6 @@ Future<void> revealByKey(WidgetTester tester, String key) {
 Future<void> tapByKey(WidgetTester tester, String key) async {
   final Finder finder = find.byKey(ValueKey<String>(key));
   await _ensureBuilt(tester, finder);
-  await pumpUntilVisible(tester, finder);
   await tester.tap(finder.first);
   await tester.pumpAndSettle();
 }
@@ -193,7 +191,6 @@ Future<void> tapByKey(WidgetTester tester, String key) async {
 Future<void> tapByText(WidgetTester tester, String text) async {
   final Finder finder = find.text(text);
   await _ensureBuilt(tester, finder);
-  await pumpUntilVisible(tester, finder);
   await tester.tap(finder.first);
   await tester.pumpAndSettle();
 }
@@ -201,7 +198,6 @@ Future<void> tapByText(WidgetTester tester, String text) async {
 /// 向输入框填字并等待一帧。
 Future<void> enterText(WidgetTester tester, Finder finder, String text) async {
   await _ensureBuilt(tester, finder);
-  await pumpUntilVisible(tester, finder);
   await tester.enterText(finder, text);
   await tester.pump();
 }
