@@ -83,12 +83,11 @@ class _BarcodeScanViewState extends State<BarcodeScanView> {
       onDetectError: (Object error, StackTrace stackTrace) {
         widget.onError?.call(error);
       },
-      errorBuilder:
-          (BuildContext context, MobileScannerException error, Widget? child) {
-            final String message =
-                error.errorDetails?.message ?? error.errorCode.message;
-            return Center(child: Text('扫码失败：$message'));
-          },
+      errorBuilder: (BuildContext context, MobileScannerException error) {
+        final String message =
+            error.errorDetails?.message ?? error.errorCode.message;
+        return Center(child: Text('扫码失败：$message'));
+      },
     );
   }
 }

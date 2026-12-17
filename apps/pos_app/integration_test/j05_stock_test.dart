@@ -51,10 +51,7 @@ void main() {
 
     await driver.step('入库 10 瓶', () async {
       await tapByKey(tester, 'stock-movement-fab');
-      await pumpUntilVisible(
-        tester,
-        find.byKey(const ValueKey<String>('stock-submit-button')),
-      );
+      await revealByKey(tester, 'stock-submit-button');
       await tapByKey(tester, 'stock-direction-in');
       await enterTextByKey(tester, 'stock-qty-field', '10');
       await enterTextByKey(tester, 'stock-operator-field', '店员');
@@ -75,10 +72,7 @@ void main() {
 
     await driver.step('出库 3 瓶', () async {
       await tapByKey(tester, 'stock-movement-fab');
-      await pumpUntilVisible(
-        tester,
-        find.byKey(const ValueKey<String>('stock-submit-button')),
-      );
+      await revealByKey(tester, 'stock-submit-button');
       await tapByKey(tester, 'stock-direction-out');
       await enterTextByKey(tester, 'stock-qty-field', '3');
       await enterTextByKey(tester, 'stock-operator-field', '店员');
@@ -89,10 +83,7 @@ void main() {
 
     await driver.step('盘点为 5 瓶', () async {
       await tapByKey(tester, 'stock-movement-fab');
-      await pumpUntilVisible(
-        tester,
-        find.byKey(const ValueKey<String>('stock-submit-button')),
-      );
+      await revealByKey(tester, 'stock-submit-button');
       await tapByKey(tester, 'stock-direction-adjust');
       await enterTextByKey(tester, 'stock-qty-field', '5');
       await enterTextByKey(tester, 'stock-operator-field', '店员');

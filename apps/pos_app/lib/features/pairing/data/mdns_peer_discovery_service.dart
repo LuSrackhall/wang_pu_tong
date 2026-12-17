@@ -114,7 +114,15 @@ class MdnsPeerDiscoveryService implements PeerDiscoveryService {
         // 某些平台不允许加入组播组；仅能发送信标时仍然继续。
       }
       _socket = socket;
-      _socketSubscription = socket.listen(_handleSocketEvent);
+      _socketSubscription = socket.listen(
+        _handleSocketEvent,
+        onError: (Object error, StackTrace stackTrace) {
+          // RawDatagramSocket.send 的失败经 microtask 从流上报，try/catch
+          // 捕不到；无组播路由的环境静默降级为仅 mDNS。
+          _announceTimer?.cancel();
+          _announceTimer = null;
+        },
+      );
       _announceNow();
       _announceTimer = Timer.periodic(
         _announceInterval,

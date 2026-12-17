@@ -22,7 +22,7 @@ dependencies:
     path: ../../packages/ledger_core
   ledger_sqlite:
     path: ../../packages/ledger_sqlite
-  mobile_scanner: ^6.0.8
+  mobile_scanner: ^7.5.1
   multicast_dns: ^0.3.3+1
   path_provider: ^2.1.5
   qr_flutter: ^4.1.0
