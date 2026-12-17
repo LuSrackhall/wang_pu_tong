@@ -44,6 +44,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check LLM E2E configuration
+        env:
+          LLM_E2E_API_KEY: ${{ secrets.LLM_E2E_API_KEY }}
+          LLM_E2E_BASE_URL: ${{ vars.LLM_E2E_BASE_URL }}
+          LLM_E2E_MODEL: ${{ vars.LLM_E2E_MODEL }}
+        run: bash "$GITHUB_WORKSPACE/tools/ci/e2e-llm-check-config.sh"
+
       - name: Prepare Android emulator environment
         id: e2e_android_env
         uses: ./.github/actions/e2e-android-env
@@ -75,16 +82,7 @@ jobs:
           disable-animations: true
           emulator-options: ${{ steps.e2e_android_env.outputs.emulator_options }}
           script: |
-            set -o pipefail
-            OUT_DIR="$E2E_ARTIFACT_DIR/llm/${GITHUB_RUN_ID}"
-            mkdir -p "$OUT_DIR/logs"
-            dart run tools/e2e_llm/run_e2e.dart \
-              --goal "$E2E_GOAL" \
-              --max-steps "$E2E_MAX_STEPS" \
-              --max-minutes "$E2E_MAX_MINUTES" \
-              --agent-cli "$LLM_E2E_AGENT_CLI" \
-              --output-dir "$OUT_DIR" \
-              --device emulator-5554 2>&1 | tee "$OUT_DIR/logs/run.stdout.log"
+            bash "$GITHUB_WORKSPACE/tools/ci/e2e-llm-run.sh"
 
       - name: Append report to job summary
         if: always()

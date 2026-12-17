@@ -23,6 +23,8 @@
 | `tools/e2e_llm/` | LLM 用户视角 E2E 的 CLI 编排与底层工具（run_e2e.dart 编排 CLI、e2e_tool.dart 供 CLI 调用的 observe/act、vm_service_client.dart、semantics.dart、prompt.dart、report_writer.dart、followup.dart、goals/） |
 | `tools/ci/e2e-watchdog.sh` | 固定 E2E `flutter test` 的输出看门狗：总时限/静默/失败标记即 kill 并非零退出 |
 | `tools/ci/e2e-android-run.sh` | `E2E / Android` 的 emulator-runner script 入口（单脚本执行，规避 action 逐行 `sh -c` 不保留 `cd`） |
+| `tools/ci/e2e-llm-run.sh` | `E2E / LLM 用户视角` 的 emulator-runner script 入口：建 `e2e-artifacts/llm/<run_id>/logs` 并调 `tools/e2e_llm/run_e2e.dart`（单脚本执行，规避 action 逐行 `sh -c` 不保留变量） |
+| `tools/ci/e2e-llm-check-config.sh` | `E2E / LLM 用户视角` 的模型配置预检：缺 `LLM_E2E_API_KEY` / `LLM_E2E_BASE_URL` / `LLM_E2E_MODEL` 时 fail-fast 并指明缺项（不打印值） |
 | `tools/ci/e2e-windows-run.sh` | `E2E / Windows` 的桌面执行脚本：逐文件 `flutter test <file> -d windows`（绕开 flutter/flutter#135673 多文件 desktop 启动失败） |
 | `tools/ci/e2e-apple-run.sh` | `E2E / Apple` 的 Apple 执行脚本：逐文件 `flutter test <file> -d $E2E_DEVICE`（macOS 同 flutter/flutter#135673），并从应用容器拷回 macOS/iOS 截图 |
 | `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` | LLM → 固定 E2E 回路的 PR 模板 |
@@ -102,7 +104,9 @@
 - 并发：concurrency group `e2e-llm-${{ github.ref }}`，`cancel-in-progress: true`。
 - agent CLI：`npm install -g @anthropic-ai/claude-code@<固定版本>` 与 `@openai/codex@<固定版本>`（版本固定在 workflow 顶层 `env`）；用非交互模式跑 `claude -p`（首选）或 `codex exec`，由 CLI 自己用 Bash 调 `tools/e2e_llm/e2e_tool.dart` 读语义树/截图、做点击/文本注入。
 - 编排：`dart run tools/e2e_llm/run_e2e.dart --goal ... --max-steps ... --max-minutes ... --agent-cli ... --output-dir e2e-artifacts/llm/${{ github.run_id }}`——只负责启动 `flutter run --machine` 拿 VM Service、写 `e2e_tool` 状态文件、调 agent CLI、汇总报告（不自写 LLM 循环）。
+- 执行入口：emulator-runner 的 `script` 以 `bash "$GITHUB_WORKSPACE/tools/ci/e2e-llm-run.sh"` 单行调用 `tools/ci/e2e-llm-run.sh`（action 的 script 每行独立 `sh -c`，多行脚本的变量不跨行保留——上一版 `OUT_DIR=...` 的下一行 `mkdir -p "$OUT_DIR/logs"` 展开成 `mkdir -p /logs` 报 Permission denied）。
 - 模型访问：`LLM_E2E_API_KEY` 只从 GitHub Secrets 注入（`${{ secrets.LLM_E2E_API_KEY }}`），`LLM_E2E_BASE_URL` / `LLM_E2E_MODEL` 为 repository vars，运行时映射成 CLI 的 provider 环境变量（Claude：`ANTHROPIC_API_KEY`/`ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL`；Codex：`OPENAI_API_KEY`/`OPENAI_BASE_URL`/`OPENAI_MODEL`）；任何日志不打印 key。
+- 缺配置保护：workflow 在 checkout 后、起模拟器前显式预检 `LLM_E2E_API_KEY`（Secret）、`LLM_E2E_BASE_URL` / `LLM_E2E_MODEL`（Variables），缺任一项立即 `::error` 指明缺项并 exit 1（fail-fast，不静默、不打印值）。
 - 预算：默认 `max_steps=30`、`max_minutes=20`；`e2e_tool.dart` 每次 observe/act 前检查，到限立即提示并停写 partial report。
 - 观察/动作：`e2e_tool.dart observe` 读语义树（`ext.flutter.accessibility.getSemanticsTree`）+ `adb screencap` 截图；`e2e_tool.dart act <tap|input|scroll|back|wait|done>` 执行单个动作并追加 `trajectory.jsonl`。
 - 产物：`trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`（CLI 最终报告）、`logs/`、`run-meta.json`（run_id、sha、model、agent_cli、goal、start/end、steps_used）。
