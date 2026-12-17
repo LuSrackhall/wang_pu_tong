@@ -52,6 +52,10 @@ jobs:
         working-directory: apps/pos_app
         run: flutter pub get
 
+      - name: Disable Swift Package Manager
+        # 3.51 默认开 SPM，与项目现有 CocoaPods Podfile 冲突（pod install 后 Podfile.lock 不同步）。
+        run: flutter config --no-enable-swift-package-manager
+
       - name: Enable macOS desktop
         if: matrix.device == 'macos'
         run: flutter config --enable-macos-desktop
