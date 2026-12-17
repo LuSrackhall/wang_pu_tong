@@ -5,7 +5,7 @@
 ## 两层 E2E 定位
 
 - **固定 E2E（deterministic，门禁）**：固定脚本、可重复的端到端回归，覆盖核心用户旅程；`E2E / Android` 与 `E2E / Windows` 是 main 分支保护的 required status checks。套件位于 `apps/pos_app/integration_test/`，用 Flutter `integration_test` 驱动真实 App + 真实存储（真实 on-device SQLite 账本），不使用 mock。
-- **LLM 用户视角 E2E（探索式）**：在 runner 里用 Claude Code CLI（`claude -p`，首选）/ Codex CLI（`codex exec`）作为 agent，自己通过 Bash/Read 读界面语义树 + 截图，自主决定每一步点击/输入，站在用户角度走完整流程；不是固定脚本回放，不在 Dart 里自写 LLM 调度循环。产出轨迹 + 截图 + 报告 artifact，可审计。`E2E / LLM 用户视角` 非必需检查。
+- **LLM 用户视角 E2E（探索式）**：在 runner 里用 Claude Code CLI（`claude -p`，首选）/ Codex CLI（`codex exec`）作为 agent，自己通过 Bash/Read 读界面语义树 + 截图，自主决定每一步点击/输入，站在用户角度走完整流程；不是固定脚本回放，不在 Dart 里自写 LLM 调度循环。产出轨迹 + 截图 + 报告 artifact，可审计。`E2E / LLM 用户视角` 非必需检查。**平台范围**：LLM 用户视角 E2E 只覆盖移动端 Android（移动端主平台代表）与桌面端 Windows（桌面端主平台代表），每个形态只保留一个主平台代表；Apple（macOS/iOS）、HarmonyOS 不做 LLM 用户视角 E2E（LLM 走查按 token 计费、成本高）。固定 E2E 全平台覆盖不变（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005）；LLM → 固定 E2E 回路仍按全平台覆盖去落。
 - **LLM → 固定 E2E 回路**：LLM 走查报告固定列「建议固化的路径 / 过期应删的用例 / 应修的缺口」，发现以 `apps/pos_app/integration_test/**` 的新增/修改/删减 PR 走 review 合入，并记入 [loop-records.md](./e2e/loop-records.md)。
 - **平台分层（沿用 ADR-0005）**：Android（ubuntu-latest 模拟器）和 Windows 是主门禁（同步、阻塞合并）；Apple（macOS/iOS）异步跑（workflow_run、按 commit SHA 追踪、非 required、不阻塞）。HarmonyOS 无 GitHub-hosted 设备/模拟器，不做 GitHub-hosted E2E，平台功能验收按 ADR-0004 走真机验收。异步不等于不管。
 - 所有自动化 E2E 只在 GitHub hosted runner 上运行，不依赖本机（HarmonyOS 的 UI 验收按 ADR-0004 真机验收，不在 CI 中）。
@@ -20,10 +20,11 @@
 | `.github/workflows/e2e-llm.yml` | LLM 用户视角 E2E workflow（名称 `E2E / LLM 用户视角`） |
 | `.github/actions/e2e-android-env/action.yml` | Android 模拟器公共环境 composite action（Android 两条 workflow 共用） |
 | `apps/pos_app/integration_test/` | 固定 E2E 套件：J1~J9 旅程 + helpers + README |
-| `tools/e2e_llm/` | LLM 用户视角 E2E 的 CLI 编排与底层工具（run_e2e.dart 编排 CLI、e2e_tool.dart 供 CLI 调用的 observe/act、vm_service_client.dart、semantics.dart、prompt.dart、report_writer.dart、followup.dart、goals/） |
+| `tools/e2e_llm/` | LLM 用户视角 E2E 的 CLI 编排与底层工具（run_e2e.dart 编排 CLI、e2e_tool.dart 供 CLI 调用的 observe/act、vm_service_client.dart、semantics.dart、prompt.dart、report_writer.dart、followup.dart、goals/）；含 Windows 适配（PowerShell 屏幕截图、平台化 prompt、`--device windows`） |
 | `tools/ci/e2e-watchdog.sh` | 固定 E2E `flutter test` 的输出看门狗：总时限/静默/失败标记即 kill 并非零退出 |
 | `tools/ci/e2e-android-run.sh` | `E2E / Android` 的 emulator-runner script 入口（单脚本执行，规避 action 逐行 `sh -c` 不保留 `cd`） |
 | `tools/ci/e2e-llm-run.sh` | `E2E / LLM 用户视角` 的 emulator-runner script 入口：建 `e2e-artifacts/llm/<run_id>/logs` 并调 `tools/e2e_llm/run_e2e.dart`（单脚本执行，规避 action 逐行 `sh -c` 不保留变量） |
+| `tools/ci/e2e-llm-windows-run.sh` | `E2E / LLM 用户视角（Windows）` 的 Windows 执行入口：建 `e2e-artifacts/llm/<run_id>/logs` 并调 `tools/e2e_llm/run_e2e.dart --device windows`（与 `e2e-llm-run.sh` 同构） |
 | `tools/ci/e2e-llm-check-config.sh` | `E2E / LLM 用户视角` 的模型配置预检：缺 `LLM_E2E_API_KEY` / `LLM_E2E_BASE_URL` / `LLM_E2E_MODEL` 时 fail-fast 并指明缺项（不打印值） |
 | `tools/ci/e2e-windows-run.sh` | `E2E / Windows` 的桌面执行脚本：逐文件 `flutter test <file> -d windows`（绕开 flutter/flutter#135673 多文件 desktop 启动失败） |
 | `tools/ci/e2e-apple-run.sh` | `E2E / Apple` 的 Apple 执行脚本：逐文件 `flutter test <file> -d $E2E_DEVICE`（macOS 同 flutter/flutter#135673），并从应用容器拷回 macOS/iOS 截图 |
@@ -101,7 +102,10 @@
 
 ## E2E / LLM 用户视角（探索式）
 
-- 文件：`.github/workflows/e2e-llm.yml`；工作流名称：`E2E / LLM 用户视角`。
+- **平台范围**：LLM 用户视角 E2E 只覆盖移动端 Android（移动端主平台）+ 桌面端 Windows（桌面端主平台）；Apple（macOS/iOS）、HarmonyOS 不做 LLM 用户视角 E2E。
+- **平台分层**：固定 E2E 全平台覆盖（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005），不变。
+- **Windows 线**：同 workflow 的并列 job `llm-e2e-windows`（`windows-latest`），与 Android 的 `llm-e2e` job 同构（`workflow_dispatch` + `schedule`、语义树 + 截图 → agent CLI 走查 → 报告 artifact、同款 `max_steps` / `max_minutes` 预算与 `contents: read` 权限）。
+- 文件：`.github/workflows/e2e-llm.yml`；工作流名称：`E2E / LLM 用户视角`；job：`llm-e2e`（Android）与 `llm-e2e-windows`（Windows）。
 - 触发：`workflow_dispatch`（inputs：`goal` 默认「新店开张：从首次启动到第一笔收银」、`max_steps` 默认 30、`max_minutes` 默认 20、`agent_cli` 默认 `claude`）+ `schedule`：`cron: '17 18 * * *'`（UTC，次日 02:17 CST，nightly）。
 - 权限：`permissions: contents: read`（顶层，不授予写权限）。
 - 超时：`timeout-minutes: 45`。
@@ -112,7 +116,7 @@
 - 模型访问：`LLM_E2E_API_KEY` 只从 GitHub Secrets 注入（`${{ secrets.LLM_E2E_API_KEY }}`），`LLM_E2E_BASE_URL` / `LLM_E2E_MODEL` 为 repository vars，运行时映射成 CLI 的 provider 环境变量（Claude：`ANTHROPIC_API_KEY`/`ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL`；Codex：`OPENAI_API_KEY`/`OPENAI_BASE_URL`/`OPENAI_MODEL`）；任何日志不打印 key。
 - 缺配置保护：workflow 在 checkout 后、起模拟器前显式预检 `LLM_E2E_API_KEY`（Secret）、`LLM_E2E_BASE_URL` / `LLM_E2E_MODEL`（Variables），缺任一项立即 `::error` 指明缺项并 exit 1（fail-fast，不静默、不打印值）。
 - 预算：默认 `max_steps=30`、`max_minutes=20`；`e2e_tool.dart` 每次 observe/act 前检查，到限立即提示并停写 partial report。
-- 观察/动作：`e2e_tool.dart observe` 读语义树（`ext.flutter.accessibility.getSemanticsTree`）+ `adb screencap` 截图；`e2e_tool.dart act <tap|input|scroll|back|wait|done>` 执行单个动作并追加 `trajectory.jsonl`。
+- 观察/动作：`e2e_tool.dart observe` 读语义树（`ext.flutter.accessibility.getSemanticsTree`）+ 截图（Android 用 `adb screencap`，Windows 用 PowerShell 屏幕截图）；`e2e_tool.dart act <tap|input|scroll|back|wait|done>` 执行单个动作并追加 `trajectory.jsonl`。
 - 产物：`trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`（CLI 最终报告）、`logs/`、`run-meta.json`（run_id、sha、model、agent_cli、goal、start/end、steps_used）。
 - `report.md` 必须含三节固定标题：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`；`report.json` 同三数组，每项含 title/why/steps/repro。
 - 末尾把 report 摘要写入 `$GITHUB_STEP_SUMMARY`（含上述三个固定小节标题）。
@@ -131,6 +135,7 @@
 | E2E / Windows | `e2e-windows-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
 | E2E / Apple | `e2e-apple-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
 | E2E / LLM 用户视角 | `e2e-llm-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/llm/**` | 14 天 |
+| E2E / LLM 用户视角（Windows） | `e2e-llm-windows-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/llm/**` | 14 天 |
 
 - 上传步骤均为 `actions/upload-artifact@v4` 且 `if: always()`：失败 run 也保留 artifact。
 - 固定 E2E artifact 内容：`e2e-artifacts/android-e2e.log`、`e2e-artifacts/windows-e2e.log`、`e2e-artifacts/screenshots/<journey>/<NN>.png`（`E2E_ARTIFACT_DIR: e2e-artifacts`）。
