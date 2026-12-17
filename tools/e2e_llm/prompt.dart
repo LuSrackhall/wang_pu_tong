@@ -9,9 +9,10 @@ String buildCliPrompt({
   required int maxMinutes,
   required String outputDir,
   String toolCommand = 'dart run tools/e2e_llm/e2e_tool.dart',
+  String platformLabel = 'Android 手机',
 }) {
   return '''
-你是第一次接触「旺铺通」离线收银系统的普通用户，正在一台 Android 手机上真实使用这个 App。
+你是第一次接触「旺铺通」离线收银系统的普通用户，正在一台 $platformLabel上真实使用这个 App。
 你的目标：$goal
 
 你在仓库根目录的终端里，可以用 Bash 运行下面的工具来观察界面和执行动作（每次只做一个动作）：

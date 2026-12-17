@@ -105,3 +105,101 @@ jobs:
           name: e2e-llm-${{ github.run_id }}-${{ github.run_attempt }}
           path: e2e-artifacts/llm/**
           retention-days: 14
+
+  llm-e2e-windows:
+    name: E2E / LLM 用户视角（Windows）
+    runs-on: windows-latest
+    # 60 分钟为 Windows 首次构建宽限（F2）：Windows 首次构建比 Ubuntu 慢。
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check LLM E2E configuration
+        env:
+          LLM_E2E_API_KEY: ${{ secrets.LLM_E2E_API_KEY }}
+          LLM_E2E_BASE_URL: ${{ vars.LLM_E2E_BASE_URL }}
+          LLM_E2E_MODEL: ${{ vars.LLM_E2E_MODEL }}
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/tools/ci/e2e-llm-check-config.sh"
+
+      - name: Detect Flutter version
+        id: detect-flutter
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=""
+          if [ -f .fvmrc ]; then
+            parsed="$(python3 -c 'import json, pathlib; data = json.loads(pathlib.Path(".fvmrc").read_text(encoding="utf-8")); print(data.get("flutter", "") if isinstance(data, dict) else "")')"
+            if [ -n "$parsed" ]; then
+              version="$parsed"
+            fi
+          fi
+          if [ -z "$version" ]; then
+            echo "::error title=Flutter version::.fvmrc is missing a flutter version"
+            exit 1
+          fi
+          echo "flutter_version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ steps.detect-flutter.outputs.flutter_version }}
+          cache: true
+          pub-cache: true
+
+      - name: Install dependencies
+        working-directory: apps/pos_app
+        shell: bash
+        run: flutter pub get
+
+      - name: Enable Windows desktop
+        shell: bash
+        run: flutter config --enable-windows-desktop
+
+      - name: Install agent CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_CLI_VERSION}"
+          npm install -g "@openai/codex@${CODEX_CLI_VERSION}"
+          claude --version
+          codex --version
+
+      - name: Run LLM user-perspective E2E
+        timeout-minutes: 30
+        shell: bash
+        env:
+          # 模型 key 只来自 GitHub Secrets；provider/base URL/model 来自 repository vars。
+          LLM_E2E_API_KEY: ${{ secrets.LLM_E2E_API_KEY }}
+          LLM_E2E_BASE_URL: ${{ vars.LLM_E2E_BASE_URL }}
+          LLM_E2E_MODEL: ${{ vars.LLM_E2E_MODEL }}
+          LLM_E2E_AGENT_CLI: ${{ inputs.agent_cli || 'claude' }}
+          E2E_GOAL: ${{ inputs.goal || '新店开张：从首次启动到第一笔收银' }}
+          E2E_MAX_STEPS: ${{ inputs.max_steps || '30' }}
+          E2E_MAX_MINUTES: ${{ inputs.max_minutes || '20' }}
+        run: bash "$GITHUB_WORKSPACE/tools/ci/e2e-llm-windows-run.sh"
+
+      - name: Append report to job summary
+        if: always()
+        shell: bash
+        run: |
+          report="$E2E_ARTIFACT_DIR/llm/${GITHUB_RUN_ID}/report.md"
+          if [ -f "$report" ]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "## E2E / LLM 用户视角（Windows）"
+              echo ""
+              echo "未生成 report.md（查看 artifact 中的日志）。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload LLM E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-llm-windows-${{ github.run_id }}-${{ github.run_attempt }}
+          path: e2e-artifacts/llm/**
+          retention-days: 14

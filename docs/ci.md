@@ -17,7 +17,7 @@
 | E2E / Android | `.github/workflows/e2e-android.yml` | `pull_request`（main）、`push`（main）、手动 | Ubuntu + KVM + Android 模拟器（x86_64）跑固定 E2E 套件 `flutter test integration_test`，核心用户旅程主门禁 | 是 |
 | E2E / Windows | `.github/workflows/e2e-windows.yml` | `pull_request`（main）、`push`（main）、手动 | windows-latest 的 Flutter 桌面 integration_test，核心用户旅程主门禁 | 是 |
 | E2E / Apple | `.github/workflows/e2e-apple.yml` | `workflow_run`（E2E / Android 完成后）、手动 | Apple（macOS/iOS）异步 E2E（workflow_run、按 commit SHA 追踪、非 required、不阻塞） | 否 |
-| E2E / LLM 用户视角 | `.github/workflows/e2e-llm.yml` | 每日 02:17（CST）定时、手动 | Android 模拟器 + Claude Code / Codex CLI 用户视角探索 E2E，上传轨迹/截图/报告 artifact | 否 |
+| E2E / LLM 用户视角 | `.github/workflows/e2e-llm.yml` | 每日 02:17（CST）定时、手动 | Android 模拟器 + Windows 桌面 + Claude Code / Codex CLI 用户视角探索 E2E，上传轨迹/截图/报告 artifact | 否 |
 
 E2E 各工作流为独立 workflow，不改 `.github/workflows/ci.yml`，不改变既有 CI 的触发与节奏，不降低现有 CI 门禁；平台分层沿用 ADR-0005：Android/Windows 主门禁（同步、阻塞合并），Apple 异步（workflow_run、按 commit SHA 追踪、非 required、不阻塞）；HarmonyOS 无 GitHub-hosted 设备/模拟器，不做 GitHub-hosted E2E，平台功能验收按 ADR-0004 走真机验收。详见 [e2e.md](./e2e.md)。
 
@@ -43,7 +43,7 @@ E2E 各工作流为独立 workflow，不改 `.github/workflows/ci.yml`，不改�
 - `e2e-windows.yml` 与 `e2e-android.yml` 同为主门禁：PR 与 main push 全量触发（不设 path filter）、required check、失败阻止合并；`windows-latest` 上跑 Flutter 桌面 integration_test，不得 `continue-on-error`。
 - `e2e-apple.yml` 通过 `workflow_run` 监听 `E2E / Android` 完成事件，只在成功后、且分支为 main 时启动；按 `head_sha` 追踪（concurrency 含 head_sha，不取消历史版本），非 required、不阻塞（异步不等于不管）。
 - HarmonyOS 不做 GitHub-hosted E2E：GitHub-hosted ubuntu runner 无 HarmonyOS 设备/模拟器（`flutter test integration_test -d ohos` 必报 `No supported devices found`），原 `e2e-harmonyos.yml` 已删除；HarmonyOS 平台功能验收按 ADR-0004 走真机验收，可自动化的只有 `build-harmony.yml` 的构建级验证。
-- `e2e-llm.yml` 由 `workflow_dispatch`（可填 goal、max_steps、max_minutes、agent_cli）与每日 UTC 18:17（次日 02:17 CST）的 `schedule` 触发；runner 安装固定版本的 Claude Code / Codex CLI 作为 agent。workflow 在起模拟器前显式预检 `LLM_E2E_API_KEY` / `LLM_E2E_BASE_URL` / `LLM_E2E_MODEL`，缺配置时 fail-fast 并指明缺项。
+- `e2e-llm.yml` 由 `workflow_dispatch`（可填 goal、max_steps、max_minutes、agent_cli）与每日 UTC 18:17（次日 02:17 CST）的 `schedule` 触发；runner 安装固定版本的 Claude Code / Codex CLI 作为 agent。workflow 在起模拟器前显式预检 `LLM_E2E_API_KEY` / `LLM_E2E_BASE_URL` / `LLM_E2E_MODEL`，缺配置时 fail-fast 并指明缺项。LLM 用户视角 E2E 平台范围：只覆盖移动端 Android（移动端主平台）+ 桌面端 Windows（桌面端主平台），每个形态只保留一个主平台代表；Apple（macOS/iOS）、HarmonyOS 不做 LLM 用户视角 E2E。同 workflow 的 `llm-e2e-windows` job 在 `windows-latest` 上跑 Windows 桌面线；固定 E2E 仍全平台覆盖（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005）。
 - E2E 等待纪律：等待 E2E 检查结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`），一看到失败立即读取日志并派人处理，不能等 job timeout 自动取消才知道。E2E 的 `flutter test` step 有 `timeout-minutes: 15` + `tools/ci/e2e-watchdog.sh` 输出 watchdog（总 900s / 静默 300s → 非零退出 124）。
 
 **Edge 发布门禁**：`edge.yml` 不只看触发本次运行的单个 `workflow_run.conclusion`。`gate` job 用 GitHub API 按 `github.event.workflow_run.head_sha` 查询同一 `head_sha` 的 `CI`、`E2E / Android`、`E2E / Windows` 三条 workflow 最新结论（每条取 `created_at` 最新的一次 run），三条全部 `success` 才输出 `should_run=true` 放行 `android`、`windows`、`publish` job；任意一条非 `success` 则 `should_run=false` 跳过构建与发布。`workflow_dispatch` 保留手动直发（不经过查询）。

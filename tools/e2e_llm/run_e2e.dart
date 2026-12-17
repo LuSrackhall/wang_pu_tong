@@ -21,7 +21,7 @@ const String _usage = '''
   --max-steps <n>       最大步数（默认 30）
   --max-minutes <n>     最大时长分钟（默认 20）
   --output-dir <dir>    产物目录（默认 e2e-artifacts/llm/run）
-  --device <id>         Android 设备 id（默认 emulator-5554）
+  --device <id>         设备 id：Android 设备 id 或 windows（默认 emulator-5554，仅 Android）
   --app-dir <dir>       Flutter 应用目录（默认 apps/pos_app）
   --agent-cli <name>    claude（默认，Claude Code CLI）或 codex（Codex CLI）
   --vm-uri <ws://...>   已有的 VM Service 地址（给了就不再启动 flutter run）
@@ -167,13 +167,12 @@ class FlutterRunSession {
     required String device,
     required AgentLogger logger,
   }) async {
-    final Process process = await Process.start('flutter', <String>[
-      'run',
-      '--machine',
-      '-d',
-      device,
-      '--no-pub',
-    ], workingDirectory: appDir);
+    final Process process = await Process.start(
+      'flutter',
+      <String>['run', '--machine', '-d', device, '--no-pub'],
+      workingDirectory: appDir,
+      runInShell: Platform.isWindows,
+    );
     final FlutterRunSession session = FlutterRunSession._(process, logger);
     process.stdout
         .transform(utf8.decoder)
@@ -344,6 +343,7 @@ Future<int> _runAgentCli({
       'E2E_LLM_STATE_FILE': stateFile,
       ...extraEnv,
     },
+    runInShell: Platform.isWindows,
   );
   process.stdout
       .transform(utf8.decoder)
@@ -487,6 +487,7 @@ Future<int> runE2E(AgentConfig config) async {
       maxSteps: config.maxSteps,
       maxMinutes: config.maxMinutes,
       outputDir: outDir.absolute.path,
+      platformLabel: config.device == 'windows' ? 'Windows 电脑' : 'Android 手机',
     );
 
     final int cliExit = await _runAgentCli(
