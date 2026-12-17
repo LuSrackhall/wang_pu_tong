@@ -8,6 +8,11 @@ CLI 是 agent，Dart 只提供它用 Bash 调用的底层工具。
 
 只用 `dart:io`（WebSocket + HttpClient），无第三方依赖。
 
+## 平台支持
+
+- Android（移动端主平台）：`--device emulator-5554`，截图走 `adb -s <device> exec-out screencap -p`（原路径，`Platform.isAndroid` 守卫）。
+- Windows（桌面端主平台）：`--device windows`；`e2e_tool.dart` 的 `_captureScreenshot` 在 `Platform.isWindows` 时用 PowerShell `System.Windows.Forms` + `System.Drawing`（`Graphics.CopyFromScreen`）截屏；`run_e2e.dart` 在 Windows 下以 `runInShell: true` 启动 `flutter` 与 agent CLI（.cmd shim），并给 `buildCliPrompt` 传 `platformLabel: 'Windows 电脑'`。
+
 ## 文件
 
 | 文件 | 作用 |
@@ -34,6 +39,9 @@ dart run tools/e2e_llm/run_e2e.dart \
 
 - 需要 emulator 已启动、`adb` 在 PATH、且已安装 agent CLI（GitHub Actions 的
   `E2E / LLM 用户视角` 负责装固定版本的 `@anthropic-ai/claude-code` / `@openai/codex`）。
+- Windows 桌面（`--device windows`）：由 `tools/ci/e2e-llm-windows-run.sh` 调用；截图走
+  PowerShell `System.Windows.Forms` + `System.Drawing` 的 `Graphics.CopyFromScreen`，提示词平台描述为「Windows 电脑」，
+  `run_e2e.dart` 在 Windows 下用 `runInShell: true` 启动 `flutter` 与 agent CLI。
 - `E2E / LLM 用户视角` workflow 通过 `tools/ci/e2e-llm-run.sh` 调本脚本，并在起模拟器前用
   `tools/ci/e2e-llm-check-config.sh` 预检 `LLM_E2E_API_KEY` / `LLM_E2E_BASE_URL` / `LLM_E2E_MODEL`（缺项 fail-fast 指明缺项）。
 - `run_e2e.dart` 自己 `flutter run --machine -d <device>`（在 `--app-dir`，默认 `apps/pos_app`），

@@ -92,6 +92,19 @@ void main() {
     prompt.contains('/tmp/e2e-out/report.agent.json'),
     'CLI 提示词含 report.agent.json 路径',
   );
+  _check(prompt.contains('Android 手机'), 'CLI 提示词默认 Android 平台描述');
+  final String windowsPrompt = buildCliPrompt(
+    goal: '新店开张',
+    maxSteps: 12,
+    maxMinutes: 7,
+    outputDir: '/tmp/e2e-out',
+    platformLabel: 'Windows 电脑',
+  );
+  _check(
+    windowsPrompt.contains('Windows 电脑') &&
+        !windowsPrompt.contains('Android 手机'),
+    'CLI 提示词支持 Windows 平台描述',
+  );
 
   // 3) 报告渲染：三个固定小节标题都存在且顺序固定。
   final String markdown = renderReportMarkdown(
