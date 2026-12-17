@@ -2,6 +2,7 @@
 // 与稳定等待助手。不 override 任何 provider，走真实 App 依赖图。
 
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -117,31 +118,56 @@ Finder firstVerticalScrollable() {
 /// 等控件可点/可输入：先等它出现，必要时滚动列表，再把它滚进视口。
 ///
 /// 查找默认跳过 offstage，长列表里视口外的子项既不在控件树也可能被判定为
-/// offstage。这里先回到列表顶部再向下逐段找，保证目标在当前位置之上或之下都
-/// 能找到；找到后用 `ensureVisible` 对齐视口。
+/// offstage。这里把「轮询等待」和「滚动扫描」放在同一个循环里轮番做：输入
+/// 框聚焦后 Android 软键盘会异步改变 viewInsets，把 ListView 视口缩小、已
+/// 构建的字段裁出控件树——单次判空后只调 pumpUntilVisible 死等会漏掉这种
+/// 时序（return-authorized-by-field 30 秒超时复发）。
 Future<void> _ensureBuilt(WidgetTester tester, Finder finder) async {
-  for (int i = 0; i < 20 && finder.evaluate().isEmpty; i++) {
+  for (int i = 0; i < 300; i++) {
     await tester.pump(const Duration(milliseconds: 100));
-  }
-  final Finder scrollable = firstVerticalScrollable();
-  if (finder.evaluate().isEmpty && scrollable.evaluate().isNotEmpty) {
-    for (int i = 0; i < 10 && finder.evaluate().isEmpty; i++) {
-      await tester.drag(scrollable, const Offset(0, 400));
-      await tester.pump(const Duration(milliseconds: 50));
+    if (finder.evaluate().isNotEmpty) {
+      break;
     }
-    for (int i = 0; i < 40 && finder.evaluate().isEmpty; i++) {
-      await tester.drag(scrollable, const Offset(0, -200));
-      await tester.pump(const Duration(milliseconds: 50));
+    if (i % 5 == 0) {
+      await _scrollToFinder(tester, finder);
+      if (finder.evaluate().isNotEmpty) {
+        break;
+      }
     }
-    await tester.pumpAndSettle();
   }
-  await pumpUntilVisible(tester, finder);
+  if (finder.evaluate().isEmpty) {
+    fail('pumpUntilVisible 超时（30 秒）：$finder');
+  }
   try {
     await tester.ensureVisible(finder.first);
     await tester.pumpAndSettle();
   } on Object {
     // 不在可滚动容器里，无需滚动。
   }
+}
+
+/// 把列表滚回顶部并按视口高度向下扫描，直到 [finder] 命中或扫到底。
+Future<void> _scrollToFinder(WidgetTester tester, Finder finder) async {
+  final Finder scrollable = firstVerticalScrollable();
+  if (scrollable.evaluate().isEmpty) {
+    return;
+  }
+  final ScrollableState state = tester.state<ScrollableState>(scrollable);
+  final ScrollPosition position = state.position;
+  position.jumpTo(position.minScrollExtent);
+  await tester.pump();
+  for (
+    int i = 0;
+    i < 40 &&
+        finder.evaluate().isEmpty &&
+        position.pixels < position.maxScrollExtent;
+    i++
+  ) {
+    final double step = math.max(200.0, position.viewportDimension * 0.8);
+    position.jumpTo(math.min(position.pixels + step, position.maxScrollExtent));
+    await tester.pump();
+  }
+  await tester.pumpAndSettle();
 }
 
 /// 把 [finder] 命中的控件滚进视口（不点击），用于断言前的可见性准备。
