@@ -6,7 +6,7 @@
 
 | 渠道 | 来源 | 触发方式 | 受众 | 审批 |
 | --- | --- | --- | --- | --- |
-| edge | `main` 每次 CI 成功后的自动构建 | `edge.yml`（`workflow_run`）或手动 | 内部、种子门店 | 无 |
+| edge | `main` 上 CI、E2E / Android、E2E / Windows 同 head_sha 全绿后的自动构建 | `edge.yml`（`workflow_run`）或手动 | 内部、种子门店 | 无 |
 | beta | `v*-rc.*` / `v*-beta.*` 预发布标签 | `release.yml` 手动触发 | 种子门店、内部员工 | `beta` Environment（可选审批） |
 | stable | `v*` 正式标签 | `release.yml`（tag push） | 全量门店 | `stable` Environment（至少 1 名 Required reviewer） |
 
@@ -17,10 +17,10 @@
 | 工作流 | 文件 | 触发条件 | 作用 |
 | --- | --- | --- | --- |
 | Release Please | `.github/workflows/release-please.yml` | `push`（main）、手动 | 维护版本 PR：更新 `apps/pos_app/pubspec.yaml` 版本与 `CHANGELOG.md`，合并后创建 `v*` 标签与 changelog Release |
-| Edge | `.github/workflows/edge.yml` | `CI` 在 main 成功后（`workflow_run`）、手动 | 构建 Android APK/AAB 与 Windows 安装包，发布 edge Pre-release 与 `SHA256SUMS` |
+| Edge | `.github/workflows/edge.yml` | `CI`、`E2E / Android`、`E2E / Windows` 在 main 完成后（`workflow_run`，gate 按同 head_sha 校验三条全绿）、手动 | 构建 Android APK/AAB 与 Windows 安装包，发布 edge Pre-release 与 `SHA256SUMS` |
 | Release | `.github/workflows/release.yml` | `push` tag `v*`、手动指定标签 | 将同一 commit 的 edge 产物提升为 beta/stable Release（不重编，校验 SHA256） |
 
-Edge 只监听 `CI` 的 `workflow_run` 完成事件，且仅在 `conclusion == 'success'`、分支为 `main` 时构建，避免 CI 失败仍产出 edge 包。
+Edge 的 `workflow_run` 同时监听 `CI`、`E2E / Android`、`E2E / Windows`（branches: main）的完成事件；`gate` job 用 GitHub API 按 `github.event.workflow_run.head_sha` 查询同一 `head_sha` 三条 workflow 的最新结论，全部 `success` 才构建发布，避免任一门禁失败仍产出 edge 包；`workflow_dispatch` 手动直发。
 
 ## 版本管理（release-please + Conventional Commits）
 
