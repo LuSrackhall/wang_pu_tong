@@ -10,7 +10,7 @@ const List<BarcodeFormat> kRetailBarcodeFormats = <BarcodeFormat>[
   BarcodeFormat.qrCode,
   BarcodeFormat.code39,
   BarcodeFormat.code93,
-  BarcodeFormat.itf,
+  BarcodeFormat.itf14,
   BarcodeFormat.codabar,
 ];
 

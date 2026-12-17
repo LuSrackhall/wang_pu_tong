@@ -70,6 +70,7 @@
 - 执行：`tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d "$E2E_DEVICE" --reporter expanded`（macOS 桌面同 flutter/flutter#135673：多文件一次跑从第二个文件起 `Unable to start the app on the device`，必须逐文件单独调用）。
 - macOS 的 App Sandbox 写不了 `E2E_ARTIFACT_DIR`（`PathAccessException ... Operation not permitted, errno = 1`）：macOS 截图改写入 `getApplicationSupportDirectory()/e2e-artifacts/screenshots/<journey>/<NN>.png` 应用容器，由 `e2e-apple-run.sh` 拷回 `e2e-artifacts/screenshots/**`；iOS 模拟器从 `xcrun simctl get_app_container <UDID> dev.wangputong.posApp data` 的 `Library/Application Support/e2e-artifacts/screenshots` 拷回。
 - `Failed to foreground app; open returned 1` 是 flutter/flutter#176850（macOS 26 的 `open` 竞态）的已知告警，不是失败原因：同 run 的 j03 照常 00:31 +1 通过（macOS runner 有 GUI，不是 GUI 限制）。
+- 2026-12-17 run 49940029053（main f66266d）首次真正运行双失败已修复：macOS J5 的 `stock-submit-button` 在 800×600 窗口的 ListView 懒构建区外（pumpUntilVisible 30 秒超时）→ j05 改用 revealByKey 滚动扫描；iOS 的 mobile_scanner 6.0.11 podspec 把 arm64 从 iphonesimulator 的 EXCLUDED_ARCHS 排除，Apple Silicon 模拟器报 Module 'mobile_scanner' not found → 升级 mobile_scanner 7.5.1（Vision API）并适配 errorBuilder 新签名。
 - 超时：job `timeout-minutes: 30`；`Run Apple E2E` step `timeout-minutes: 15`，同样走 `tools/ci/e2e-watchdog.sh`。
 - 产物：`e2e-apple-<run_id>-<run_attempt>`，`e2e-artifacts/**`，14 天。
 
