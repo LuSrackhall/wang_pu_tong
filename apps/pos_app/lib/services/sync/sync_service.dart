@@ -117,6 +117,9 @@ final class SyncService {
   final SyncLedger _ledger;
   final SyncStatusStore? _statusStore;
 
+  /// 当前同步账本。
+  SyncLedger get ledger => _ledger;
+
   final Map<String, SyncPeerStatus> _peers = <String, SyncPeerStatus>{};
 
   /// 全部对端状态快照。

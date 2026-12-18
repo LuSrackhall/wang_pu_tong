@@ -15,6 +15,7 @@ class LedgerReportBuilder {
   ReportBundle build({
     required LedgerProjection projection,
     required Iterable<LedgerEvent> events,
+    Map<String, List<SyncSeqGap>> syncGaps = const <String, List<SyncSeqGap>>{},
     DateTime? generatedAt,
   }) {
     final List<LedgerEvent> eventList = events.toList(growable: false);
@@ -29,8 +30,36 @@ class LedgerReportBuilder {
       dailyReports: _dailyReports(projection),
       shiftReports: _shiftReports(projection),
       deviceReports: _deviceReports(projection, deviceByEventId),
-      discrepancies: _discrepancies(projection),
+      discrepancies: _discrepancies(projection, syncGaps),
+      syncDiscrepancies: _syncDiscrepancies(syncGaps),
     );
+  }
+
+  List<SyncDiscrepancyEntry> _syncDiscrepancies(
+    Map<String, List<SyncSeqGap>> syncGaps,
+  ) {
+    final List<String> deviceIds = syncGaps.keys.toList()..sort();
+    final List<SyncDiscrepancyEntry> entries = <SyncDiscrepancyEntry>[];
+    for (final String deviceId in deviceIds) {
+      for (final SyncSeqGap gap in syncGaps[deviceId]!) {
+        entries.add(
+          SyncDiscrepancyEntry(
+            deviceId: deviceId,
+            startSeq: gap.startSeq,
+            endSeq: gap.endSeq,
+          ),
+        );
+      }
+    }
+    entries.sort((SyncDiscrepancyEntry a, SyncDiscrepancyEntry b) {
+      final int byDevice = a.deviceId.compareTo(b.deviceId);
+      if (byDevice != 0) {
+        return byDevice;
+      }
+      final int byStart = a.startSeq.compareTo(b.startSeq);
+      return byStart != 0 ? byStart : a.endSeq.compareTo(b.endSeq);
+    });
+    return List<SyncDiscrepancyEntry>.unmodifiable(entries);
   }
 
   List<DailySalesReport> _dailyReports(LedgerProjection projection) {
@@ -124,7 +153,10 @@ class LedgerReportBuilder {
     ]);
   }
 
-  List<DiscrepancyEntry> _discrepancies(LedgerProjection projection) {
+  List<DiscrepancyEntry> _discrepancies(
+    LedgerProjection projection,
+    Map<String, List<SyncSeqGap>> syncGaps,
+  ) {
     final List<DiscrepancyEntry> entries = <DiscrepancyEntry>[];
     final Set<String> unassignedShiftIds = <String>{};
     for (final SaleRecord sale in projection.sales.sales.values) {
@@ -244,6 +276,20 @@ class LedgerReportBuilder {
             expected: sale.total,
             actual: paymentTotal,
             delta: paymentTotal - sale.total,
+          ),
+        );
+      }
+    }
+    for (final String deviceId in syncGaps.keys.toList()..sort()) {
+      for (final SyncSeqGap gap in syncGaps[deviceId]!) {
+        entries.add(
+          DiscrepancyEntry(
+            code: 'sync_seq_gap',
+            severity: DiscrepancySeverity.warning,
+            referenceId: '$deviceId:${gap.startSeq}-${gap.endSeq}',
+            message:
+                '设备 $deviceId 存在事件序号缺口：'
+                'seq ${gap.startSeq}–${gap.endSeq}（缺失 ${gap.length} 条）',
           ),
         );
       }
