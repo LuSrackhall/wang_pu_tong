@@ -131,10 +131,7 @@ void main() {
     '提示词',
     promptViaStdin: true,
   );
-  _check(
-    !windowsClaudeArgs.contains('提示词'),
-    'Windows Claude CLI prompt 不走命令行',
-  );
+  _check(!windowsClaudeArgs.contains('提示词'), 'Windows Claude CLI prompt 不走命令行');
 
   // 3) 报告渲染：三个固定小节标题都存在且顺序固定。
   final String markdown = renderReportMarkdown(
