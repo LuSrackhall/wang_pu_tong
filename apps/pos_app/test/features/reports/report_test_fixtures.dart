@@ -138,12 +138,16 @@ List<LedgerEvent> buildFixtureEvents() {
   ];
 }
 
-ReportBundle buildFixtureBundle({int utcOffsetMinutes = 0}) {
+ReportBundle buildFixtureBundle({
+  int utcOffsetMinutes = 0,
+  Map<String, List<SyncSeqGap>> syncGaps = const <String, List<SyncSeqGap>>{},
+}) {
   final List<LedgerEvent> events = buildFixtureEvents();
   final LedgerProjection projection = LedgerProjection.rebuild(events);
   return LedgerReportBuilder(utcOffsetMinutes: utcOffsetMinutes).build(
     projection: projection,
     events: events,
+    syncGaps: syncGaps,
     generatedAt: DateTime.utc(2026, 12, 13, 12),
   );
 }

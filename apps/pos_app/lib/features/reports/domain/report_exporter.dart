@@ -22,6 +22,7 @@ class ReportExporter {
       'devices.csv': _devicesCsv(bundle),
       'payments.csv': _paymentsCsv(bundle),
       'discrepancies.csv': _discrepanciesCsv(bundle),
+      'sync_discrepancies.csv': _syncDiscrepanciesCsv(bundle),
     };
   }
 
@@ -192,6 +193,19 @@ class ReportExporter {
           _optionalMoney(entry.expected),
           _optionalMoney(entry.actual),
           _optionalMoney(entry.delta),
+        ],
+    ]);
+  }
+
+  String _syncDiscrepanciesCsv(ReportBundle bundle) {
+    return _renderCsv(<List<Object?>>[
+      const <Object?>['device_id', 'start_seq', 'end_seq', 'missing_count'],
+      for (final SyncDiscrepancyEntry entry in bundle.syncDiscrepancies)
+        <Object?>[
+          entry.deviceId,
+          entry.startSeq,
+          entry.endSeq,
+          entry.missingCount,
         ],
     ]);
   }
