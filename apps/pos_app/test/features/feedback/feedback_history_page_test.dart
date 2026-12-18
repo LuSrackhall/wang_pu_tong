@@ -24,6 +24,68 @@ void main() {
       expect(find.textContaining('在「意见反馈」页发送'), findsOneWidget);
     });
 
+    testWidgets('空态仍展示「找回我的反馈」入口', (WidgetTester tester) async {
+      await _pumpPage(tester, store: _FakeFeedbackHistoryStore());
+
+      expect(
+        find.byKey(const ValueKey<String>('feedback-recovery-entry')),
+        findsOneWidget,
+      );
+      expect(find.text('找回我的反馈'), findsOneWidget);
+    });
+
+    testWidgets('有记录态也展示「找回我的反馈」入口', (WidgetTester tester) async {
+      final _FakeFeedbackHistoryStore store = _FakeFeedbackHistoryStore()
+        ..entries.add(
+          _entry(
+            id: 'WPT-FB-20261213-ABC123',
+            kind: FeedbackKind.issue,
+            description: '收银页闪退',
+          ),
+        );
+      await _pumpPage(tester, store: store);
+
+      expect(
+        find.byKey(const ValueKey<String>('feedback-recovery-entry')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('点击「找回我的反馈」入口进入找回页', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final GoRouter router = createAppRouter(
+        initialLocation: '/settings/feedback/history',
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            feedbackHistoryStoreProvider.overrideWithValue(
+              _FakeFeedbackHistoryStore(),
+            ),
+            feedbackStatusSourceProvider.overrideWithValue(
+              _FakeFeedbackStatusSource(),
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-recovery-entry')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('feedback-recovery-input')),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('倒序展示编号、类型、摘要、状态与 Issue 编号', (WidgetTester tester) async {
       final _FakeFeedbackHistoryStore store = _FakeFeedbackHistoryStore()
         ..entries.addAll(<FeedbackHistoryEntry>[

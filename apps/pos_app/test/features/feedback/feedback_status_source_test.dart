@@ -457,6 +457,113 @@ void main() {
       expect(notes.first.length, 200);
       expect(notes, <String>[long.substring(0, 200), '一', '二', '三', '四']);
     });
+
+    test('空正文与空评论返回空列表', () {
+      expect(
+        GitHubFeedbackStatusSource.buildProgressNotes(body: '  '),
+        isEmpty,
+      );
+      expect(
+        GitHubFeedbackStatusSource.buildProgressNotes(
+          comments: <String>['', '   '],
+        ),
+        isEmpty,
+      );
+    });
+  });
+
+  group('WP-3 公开反馈列表与评论边界', () {
+    test(
+      'parsePublicFeedbackResponse 缺失 total_count 时回退 items.length 并跳过非标准标题',
+      () {
+        final FeedbackIssueSearchPage page =
+            GitHubFeedbackStatusSource.parsePublicFeedbackResponse(
+              <String, Object?>{
+                'items': <Object?>[
+                  _issue(number: 1, title: '[反馈] WPT-FB-20261219-A00001 摘要'),
+                  _issue(number: 2, title: '[反馈]WPT-FB-20261219-A00002 缺空格'),
+                  _issue(number: 3, title: '普通标题 WPT-FB-20261219-A00003'),
+                ],
+              },
+            );
+
+        expect(page.totalCount, 1);
+        expect(page.items.single.feedbackId, 'WPT-FB-20261219-A00001');
+      },
+    );
+
+    test('listPublicFeedback 默认使用 page=1、perPage=20', () async {
+      final _FakeHttpClient client = _FakeHttpClient((Uri uri) async {
+        return _FakeHttpClientResponse(
+          jsonEncode(<String, Object?>{'total_count': 0, 'items': <Object?>[]}),
+        );
+      });
+      final GitHubFeedbackStatusSource source = GitHubFeedbackStatusSource(
+        httpClient: client,
+      );
+
+      await source.listPublicFeedback();
+
+      expect(client.lastUri!.queryParameters['page'], '1');
+      expect(client.lastUri!.queryParameters['per_page'], '20');
+    });
+
+    test('searchByFeedbackId 无匹配时返回空列表', () async {
+      final _FakeHttpClient client = _FakeHttpClient((Uri uri) async {
+        return _FakeHttpClientResponse(
+          jsonEncode(<String, Object?>{'total_count': 0, 'items': <Object?>[]}),
+        );
+      });
+      final GitHubFeedbackStatusSource source = GitHubFeedbackStatusSource(
+        httpClient: client,
+      );
+
+      expect(
+        await source.searchByFeedbackId('WPT-FB-20261219-A12345'),
+        isEmpty,
+      );
+    });
+
+    test('fetchIssueComments 超时软返回空列表', () async {
+      final Completer<HttpClientResponse> never =
+          Completer<HttpClientResponse>();
+      final GitHubFeedbackStatusSource source = GitHubFeedbackStatusSource(
+        httpClient: _FakeHttpClient((Uri uri) => never.future),
+        requestTimeout: const Duration(milliseconds: 20),
+      );
+
+      expect(await source.fetchIssueComments(42), isEmpty);
+    });
+
+    test('fetchIssueComments 非列表响应与空白评论均软处理', () async {
+      final _FakeHttpClient nonList = _FakeHttpClient((Uri uri) async {
+        return _FakeHttpClientResponse(
+          jsonEncode(<String, Object?>{'message': 'not a list'}),
+        );
+      });
+      final _FakeHttpClient blanks = _FakeHttpClient((Uri uri) async {
+        return _FakeHttpClientResponse(
+          jsonEncode(<Object?>[
+            <String, Object?>{'body': '  '},
+            <String, Object?>{'body': '已定位问题'},
+            <String, Object?>{'body': null},
+          ]),
+        );
+      });
+
+      expect(
+        await GitHubFeedbackStatusSource(
+          httpClient: nonList,
+        ).fetchIssueComments(42),
+        isEmpty,
+      );
+      expect(
+        await GitHubFeedbackStatusSource(
+          httpClient: blanks,
+        ).fetchIssueComments(42),
+        <String>['已定位问题'],
+      );
+    });
   });
 }
 
