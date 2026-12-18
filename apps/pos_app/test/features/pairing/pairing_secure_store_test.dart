@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_app/features/pairing/data/pairing_secure_store.dart';
 
@@ -65,5 +66,12 @@ void main() {
     expect(secret.content, 'new-config');
     expect(secret.writeCount, 1);
     expect(legacy.content, isNull);
+  });
+
+  test('macOS 默认使用无需 entitlement 的 legacy keychain', () {
+    const FlutterPairingSecretStore store = FlutterPairingSecretStore();
+    final MacOsOptions options = store.storage.mOptions as MacOsOptions;
+
+    expect(options.usesDataProtectionKeychain, isFalse);
   });
 }

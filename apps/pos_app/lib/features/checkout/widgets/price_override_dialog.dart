@@ -70,6 +70,7 @@ class _CheckoutPriceDialogState extends State<_CheckoutPriceDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('本单优惠价（需管理授权）'),
+      scrollable: true,
       content: Form(
         key: _formKey,
         child: Column(
