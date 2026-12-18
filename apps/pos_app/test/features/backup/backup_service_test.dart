@@ -331,4 +331,89 @@ void main() {
     expect(targetStore.meta('store_id'), 'store-1');
     expect(targetStore.count(), 2);
   });
+
+  test('口令加密导出后文件不含明文，正确口令可导入恢复', () async {
+    final fileService = _FakeBackupFileService();
+    final sourceStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(sourceStore.database.dispose);
+    sourceStore.setMeta('store_id', 'store-1');
+    sourceStore.setMeta('device_id', 'device-a');
+    sourceStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'product.created',
+      payload: _productPayload(),
+    );
+    final exported = await BackupService(
+      eventStore: sourceStore,
+      fileService: fileService,
+    ).export(passphrase: 'strong-pass-1');
+
+    expect(exported.encrypted, isTrue);
+    final String content = fileService.files[exported.filePath]!;
+    expect(isEncryptedBackupContent(content), isTrue);
+    expect(content, isNot(contains('store-1')));
+    expect(content, isNot(contains('product-1')));
+
+    final targetStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(targetStore.database.dispose);
+    final targetService = BackupService(
+      eventStore: targetStore,
+      fileService: fileService,
+    );
+    fileService.nextImportPath = exported.filePath;
+    final report = await targetService.importFromFile(
+      passphrase: 'strong-pass-1',
+    );
+
+    expect(report.importedEvents, 1);
+    expect(report.complete, isTrue);
+    expect(targetStore.meta('store_id'), 'store-1');
+    expect(targetStore.count(), 1);
+  });
+
+  test('加密备份缺口令或口令错误被拒绝且账本不变', () async {
+    final fileService = _FakeBackupFileService();
+    final sourceStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(sourceStore.database.dispose);
+    sourceStore.setMeta('store_id', 'store-1');
+    sourceStore.setMeta('device_id', 'device-a');
+    sourceStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'product.created',
+      payload: _productPayload(),
+    );
+    final exported = await BackupService(
+      eventStore: sourceStore,
+      fileService: fileService,
+    ).export(passphrase: 'strong-pass-1');
+
+    final targetStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(targetStore.database.dispose);
+    final targetService = BackupService(
+      eventStore: targetStore,
+      fileService: fileService,
+    );
+    fileService.nextImportPath = exported.filePath;
+
+    await expectLater(
+      targetService.importFromFile(),
+      throwsA(
+        predicate<BackupException>(
+          (BackupException error) => error.message.contains('已加密'),
+        ),
+      ),
+    );
+    await expectLater(
+      targetService.importFromFile(passphrase: 'wrong-pass'),
+      throwsA(
+        predicate<BackupException>(
+          (BackupException error) => error.message.contains('备份密码错误'),
+        ),
+      ),
+    );
+    expect(targetStore.count(), 0);
+    expect(targetStore.meta('store_id'), isNull);
+  });
 }

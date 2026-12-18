@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
 import 'application/host_recovery_controller.dart';
+import 'backup_passphrase_dialog.dart';
 import 'data/host_recovery_service.dart';
 
 /// 店主机备份与换机恢复页。
@@ -20,12 +21,12 @@ class HostRecoveryPage extends ConsumerStatefulWidget {
 class _HostRecoveryPageState extends ConsumerState<HostRecoveryPage> {
   String? _errorText;
 
-  Future<void> _export() async {
+  Future<void> _export({String? passphrase}) async {
     setState(() => _errorText = null);
     try {
       await ref
           .read(hostRecoveryControllerProvider.notifier)
-          .exportHostBackup();
+          .exportHostBackup(passphrase: passphrase);
     } catch (error) {
       if (mounted) {
         setState(() => _errorText = '备份导出失败：$error');
@@ -38,6 +39,30 @@ class _HostRecoveryPageState extends ConsumerState<HostRecoveryPage> {
     try {
       await ref.read(hostRecoveryControllerProvider.notifier).restoreFromFile();
     } on HostRecoveryException catch (error) {
+      if (error.message.contains('已加密') && mounted) {
+        final String? passphrase = await showBackupPassphraseDialog(
+          context,
+          title: '输入备份密码',
+          message: error.message,
+        );
+        if (passphrase == null || passphrase.isEmpty) {
+          return;
+        }
+        try {
+          await ref
+              .read(hostRecoveryControllerProvider.notifier)
+              .restoreFromFile(passphrase: passphrase);
+        } on HostRecoveryException catch (retryError) {
+          if (mounted) {
+            setState(() => _errorText = retryError.message);
+          }
+        } catch (retryError) {
+          if (mounted) {
+            setState(() => _errorText = '换机恢复失败：$retryError');
+          }
+        }
+        return;
+      }
       if (mounted) {
         setState(() => _errorText = error.message);
       }
@@ -101,7 +126,20 @@ class _HostRecoveryPageState extends ConsumerState<HostRecoveryPage> {
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     key: const ValueKey<String>('host-recovery-export'),
-                    onPressed: state.busy || !isStoreHost ? null : _export,
+                    onPressed: state.busy || !isStoreHost
+                        ? null
+                        : () async {
+                            final String? passphrase =
+                                await showBackupPassphraseDialog(
+                                  context,
+                                  title: '设置备份密码',
+                                  message: '店主机全量备份将使用该密码加密，恢复时需要输入同一密码。',
+                                );
+                            if (passphrase == null || passphrase.isEmpty) {
+                              return;
+                            }
+                            await _export(passphrase: passphrase);
+                          },
                     icon: const Icon(Icons.download_outlined),
                     label: const Text('导出店主机全量备份'),
                   ),

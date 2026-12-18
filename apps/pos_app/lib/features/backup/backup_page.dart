@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
 import 'application/backup_controller.dart';
+import 'backup_passphrase_dialog.dart';
 import 'data/backup_service.dart';
 
 /// 备份与恢复页：全量/时间范围导出、文件分享、备份导入与批次报告。
@@ -20,12 +21,16 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   DateTime? _rangeTo;
   String? _errorText;
 
-  Future<void> _export({DateTime? from, DateTime? to}) async {
+  Future<void> _export({
+    DateTime? from,
+    DateTime? to,
+    String? passphrase,
+  }) async {
     setState(() => _errorText = null);
     try {
       await ref
           .read(backupControllerProvider.notifier)
-          .export(from: from, to: to);
+          .export(from: from, to: to, passphrase: passphrase);
     } catch (error) {
       if (mounted) {
         setState(() => _errorText = '导出失败：$error');
@@ -38,6 +43,30 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     try {
       await ref.read(backupControllerProvider.notifier).importBackup();
     } on BackupException catch (error) {
+      if (error.message.contains('已加密') && mounted) {
+        final String? passphrase = await showBackupPassphraseDialog(
+          context,
+          title: '输入备份密码',
+          message: error.message,
+        );
+        if (passphrase == null || passphrase.isEmpty) {
+          return;
+        }
+        try {
+          await ref
+              .read(backupControllerProvider.notifier)
+              .importBackup(passphrase: passphrase);
+        } on BackupException catch (retryError) {
+          if (mounted) {
+            setState(() => _errorText = retryError.message);
+          }
+        } catch (retryError) {
+          if (mounted) {
+            setState(() => _errorText = '导入失败：$retryError');
+          }
+        }
+        return;
+      }
       // 时间范围包等导入端硬性拒绝：直接显示具体原因。
       if (mounted) {
         setState(() => _errorText = error.message);
@@ -93,7 +122,20 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                     children: <Widget>[
                       FilledButton.icon(
                         key: const ValueKey<String>('backup-export-all'),
-                        onPressed: state.busy ? null : () => _export(),
+                        onPressed: state.busy
+                            ? null
+                            : () async {
+                                final String? passphrase =
+                                    await showBackupPassphraseDialog(
+                                      context,
+                                      title: '设置备份密码',
+                                      message: '全量备份将使用该密码加密，导入时需要输入同一密码。',
+                                    );
+                                if (passphrase == null || passphrase.isEmpty) {
+                                  return;
+                                }
+                                await _export(passphrase: passphrase);
+                              },
                         icon: const Icon(Icons.download_outlined),
                         label: const Text('全量导出'),
                       ),
