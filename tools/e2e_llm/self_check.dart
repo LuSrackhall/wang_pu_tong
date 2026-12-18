@@ -317,6 +317,88 @@ void main() {
     'inspector 无 valueId 返回 null',
   );
 
+  // 9) 场景卡自检：3 张新卡存在、goals 共 7 张、新卡格式与 docs/e2e.md 覆盖矩阵。
+  final Directory goalsDir = Directory('tools/e2e_llm/goals');
+  final List<String> goalNames =
+      goalsDir
+          .listSync()
+          .whereType<File>()
+          .map((File f) => f.path.split(Platform.pathSeparator).last)
+          .where((String name) => name.endsWith('.md'))
+          .toList()
+        ..sort();
+  _check(goalNames.length == 7, '场景卡自检：goals 共 7 张 .md');
+  for (final String name in <String>[
+    'blank-slate-explore.md',
+    'new-store-first-sale.md',
+    'returns.md',
+    'stock-shift-report.md',
+  ]) {
+    _check(goalNames.contains(name), '场景卡自检：原 4 张仍在（$name）');
+  }
+  for (final String name in <String>[
+    'pairing-sync.md',
+    'feedback.md',
+    'barcode-sample.md',
+  ]) {
+    final File card = File('${goalsDir.path}/$name');
+    _check(card.existsSync(), '场景卡自检：$name 存在');
+    if (!card.existsSync()) {
+      continue;
+    }
+    final String body = card.readAsStringSync();
+    _check(body.trim().isNotEmpty, '场景卡自检：$name 正文非空');
+    _check(body.trimLeft().startsWith('# 目标：'), '场景卡自检：$name 标题以 # 目标： 开头');
+    _check(
+      !body.contains('检查点') && !body.contains('断言'),
+      '场景卡自检：$name 不含检查点/断言字样',
+    );
+  }
+
+  final String docsE2e = File('docs/e2e.md').readAsStringSync();
+  const String coverageHeading = '## LLM 用户视角 E2E 场景卡覆盖（J1–J9）';
+  final int coverageStart = docsE2e.indexOf(coverageHeading);
+  final int coverageNext = coverageStart < 0
+      ? -1
+      : docsE2e.indexOf('\n## ', coverageStart + coverageHeading.length);
+  final String coverageSection = coverageStart < 0
+      ? ''
+      : docsE2e.substring(
+          coverageStart,
+          coverageNext < 0 ? docsE2e.length : coverageNext,
+        );
+  final List<String> coverageRows = coverageSection
+      .split('\n')
+      .where((String line) => RegExp(r'^\|\s*J\d+\s*\|').hasMatch(line))
+      .toList();
+  _check(coverageRows.length == 9, '场景卡自检：docs/e2e.md 新节含 J1–J9 九行');
+  final List<String> coverageIds = coverageRows
+      .map((String row) => row.split('|')[1].trim())
+      .toList();
+  _check(
+    <String>[
+      'J1',
+      'J2',
+      'J3',
+      'J4',
+      'J5',
+      'J6',
+      'J7',
+      'J8',
+      'J9',
+    ].every(coverageIds.contains),
+    '场景卡自检：docs/e2e.md 新节覆盖 J1–J9 九行',
+  );
+  final Set<String> allowedCoverageStatuses = <String>{'已覆盖', '缺', '部分'};
+  final List<String> coverageStatuses = coverageRows
+      .map((String row) => row.split('|')[4].trim())
+      .toList();
+  _check(
+    coverageStatuses.length == 9 &&
+        coverageStatuses.every(allowedCoverageStatuses.contains),
+    '场景卡自检：覆盖状态在三态集合内',
+  );
+
   if (_failures > 0) {
     stderr.writeln('SELF-CHECK FAILED: $_failures');
     exitCode = 1;
