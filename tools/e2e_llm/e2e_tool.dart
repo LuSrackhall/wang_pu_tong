@@ -525,17 +525,65 @@ Future<String> _evaluate(
   }
   final Object? type = result['type'];
   if (type == 'Error' || (type is String && type.contains('Error'))) {
-    throw StateError('evaluate 失败：${result['message'] ?? result}');
+    throw StateError('evaluate 失败：${_evaluateErrorMessage(result['message'])}');
   }
   return '';
+}
+
+/// 去掉 VM Service evaluate 错误文本里协议层的重复前缀，保留异常原文。
+String _evaluateErrorMessage(Object? message) {
+  var text = '${message ?? ''}'.trim();
+  text = text.replaceFirst(RegExp(r'^Unhandled exception:\s*'), '');
+  text = text.replaceFirst(RegExp(r'^Bad state:\s*'), '');
+  return text.trim();
 }
 
 /// VM Service 的 evaluate 可能在任意安全点执行，包括 Flutter 的 build/layout/paint
 /// 阶段（此时 debugBuildingDirtyElements 为 true）。在帧内调用 setState 会触发
 /// 「Build scheduled during frame.」框架断言，因此把注入动作放进 microtask，等当前
 /// 帧结束后再执行。
+///
+/// evaluate 的调用栈还会带 `Eval.<anonymous closure> ()` / `Eval ()` 这类无源位置
+/// 的栈帧：Flutter 的 StackFrame.fromStackTraceLine 对 `#N ...` 行断言正则匹配
+/// （stack_frame.dart:211），FlutterError 上报序列化时再抛 AssertionError，把真正
+/// 的 FlutterError 掩盖成 Bad state。这里在 body 执行期间临时接管 FlutterError.onError：
+/// 记下 exceptionAsString 原文，并给原处理器一份去掉了 Eval 栈帧的栈，最后把原文
+/// 作为 evaluate 错误抛回工具。
 String deferToMicrotaskExpression(String body) =>
-    '(() { Future<void>.microtask(() { $body }); return \'ok\'; })()';
+    '''
+(() {
+  Future<void>.microtask(() {
+    final previous = FlutterError.onError;
+    final captured = <String>[];
+    FlutterError.onError = (details) {
+      captured.add(details.exceptionAsString());
+      try {
+        final rawStack = details.stack?.toString() ?? '';
+        final cleaned = rawStack
+            .split('\\n')
+            .where((line) => !(line.trimRight().startsWith('#') && line.trimRight().endsWith('()')))
+            .join('\\n');
+        previous?.call(
+          cleaned == rawStack
+              ? details
+              : details.copyWith(stack: StackTrace.fromString(cleaned)),
+        );
+      } catch (_) {}
+    };
+    try {
+      $body
+    } catch (error) {
+      captured.add(error.toString());
+    } finally {
+      FlutterError.onError = previous;
+    }
+    if (captured.isNotEmpty) {
+      throw StateError('Flutter 异常：\${captured.join(' | ')}');
+    }
+  });
+  return 'ok';
+})()
+''';
 
 /// 语义树坐标是物理像素，PointerEvent 注入要逻辑像素，需按设备 DPR 换算。
 Future<double> _queryDevicePixelRatio(
