@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:ledger_core/ledger_core.dart';
+
+import 'sync_status_store.dart';
 
 /// 单条对端链路的状态。
 enum SyncLinkState {
@@ -54,6 +57,39 @@ final class SyncPeerStatus {
         ? SyncLinkState.fresh
         : SyncLinkState.stale;
   }
+
+  /// 序列化为可落盘的 JSON 对象。
+  Map<String, Object?> toJson() => <String, Object?>{
+    'peer_id': peerId,
+    'last_attempt_at': lastAttemptAt?.toIso8601String(),
+    'last_success_at': lastSuccessAt?.toIso8601String(),
+    'last_failure_at': lastFailureAt?.toIso8601String(),
+    'consecutive_failures': consecutiveFailures,
+    'last_error': lastError,
+    'last_missing_peer_events': lastMissingPeerEvents,
+    'last_rejected': <Object?>[
+      for (final SyncRejectedEvent event in lastRejected) event.toJson(),
+    ],
+    'peer_vector': peerVector,
+  };
+
+  /// 从 JSON 对象恢复对端状态。
+  factory SyncPeerStatus.fromJson(Map<String, Object?> json, {String? peerId}) {
+    final SyncPeerStatus status = SyncPeerStatus(
+      peerId: peerId ?? json['peer_id'] as String? ?? '',
+    );
+    status.lastAttemptAt = _decodeTime(json['last_attempt_at']);
+    status.lastSuccessAt = _decodeTime(json['last_success_at']);
+    status.lastFailureAt = _decodeTime(json['last_failure_at']);
+    status.consecutiveFailures = _decodeCount(json['consecutive_failures']);
+    status.lastError = json['last_error'] as String?;
+    status.lastMissingPeerEvents = _decodeCount(
+      json['last_missing_peer_events'],
+    );
+    status.lastRejected = _decodeRejectedEvents(json['last_rejected']);
+    status.peerVector = _decodeVersionVector(json['peer_vector']);
+    return status;
+  }
 }
 
 /// 应用层同步服务：管理每台对端的链路状态与重试。
@@ -67,22 +103,62 @@ final class SyncService {
     DateTime Function()? clock,
     SyncClient Function()? clientFactory,
     DeviceKeyPair? deviceKeyPair,
+    SyncStatusStore? statusStore,
   }) : _ledger = ledger,
        _clock = clock ?? DateTime.now,
        _clientFactory = clientFactory,
-       _deviceKeyPair = deviceKeyPair;
+       _deviceKeyPair = deviceKeyPair,
+       _statusStore = statusStore;
 
   final Duration freshFor;
   final DateTime Function() _clock;
   final SyncClient Function()? _clientFactory;
   final DeviceKeyPair? _deviceKeyPair;
   final SyncLedger _ledger;
+  final SyncStatusStore? _statusStore;
 
   final Map<String, SyncPeerStatus> _peers = <String, SyncPeerStatus>{};
 
   /// 全部对端状态快照。
   Map<String, SyncPeerStatus> get peers =>
       Map<String, SyncPeerStatus>.unmodifiable(_peers);
+
+  /// 从本地存储恢复上次保存的对端状态（应用启动时调用）。
+  ///
+  /// 没有存储或状态文件损坏时保持初始状态，不阻塞应用启动。
+  Future<void> restoreStatuses() async {
+    final SyncStatusStore? store = _statusStore;
+    if (store == null) {
+      return;
+    }
+    try {
+      final String? raw = await store.read();
+      if (raw == null || raw.trim().isEmpty) {
+        return;
+      }
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        return;
+      }
+      final Object? peers = decoded['peers'];
+      if (peers is! Map) {
+        return;
+      }
+      for (final MapEntry<Object?, Object?> entry in peers.entries) {
+        final Object? key = entry.key;
+        final Object? value = entry.value;
+        if (key is! String || value is! Map) {
+          continue;
+        }
+        _peers[key] = SyncPeerStatus.fromJson(
+          Map<String, Object?>.from(value),
+          peerId: key,
+        );
+      }
+    } on Object {
+      // 状态文件损坏时按无已保存状态处理，不阻塞启动。
+    }
+  }
 
   /// 指定对端状态；未知对端返回初始状态。
   SyncPeerStatus statusFor(String peerId) {
@@ -136,6 +212,28 @@ final class SyncService {
         ..lastMissingPeerEvents = 0
         ..lastRejected = const <SyncRejectedEvent>[];
       rethrow;
+    } finally {
+      await _persistStatuses();
+    }
+  }
+
+  Future<void> _persistStatuses() async {
+    final SyncStatusStore? store = _statusStore;
+    if (store == null) {
+      return;
+    }
+    try {
+      await store.write(
+        jsonEncode(<String, Object?>{
+          'version': 1,
+          'peers': <String, Object?>{
+            for (final MapEntry<String, SyncPeerStatus> entry in _peers.entries)
+              entry.key: entry.value.toJson(),
+          },
+        }),
+      );
+    } on Object {
+      // 持久化失败只影响重启后的展示，不影响本次同步结果。
     }
   }
 
@@ -199,4 +297,45 @@ String describeIncompleteSync(SyncResult result) {
     );
   }
   return parts.isEmpty ? 'incomplete：同步未完整完成' : parts.join('；');
+}
+
+DateTime? _decodeTime(Object? value) {
+  if (value is! String) {
+    return null;
+  }
+  return DateTime.tryParse(value);
+}
+
+int _decodeCount(Object? value) => value is int ? value : 0;
+
+List<SyncRejectedEvent> _decodeRejectedEvents(Object? value) {
+  if (value is! List) {
+    return const <SyncRejectedEvent>[];
+  }
+  final List<SyncRejectedEvent> events = <SyncRejectedEvent>[];
+  for (final Object? item in value) {
+    if (item is Map) {
+      try {
+        events.add(SyncRejectedEvent.fromJson(Map<String, Object?>.from(item)));
+      } on Object {
+        // 跳过无法解析的历史明细，其余状态照常恢复。
+      }
+    }
+  }
+  return events;
+}
+
+Map<String, int> _decodeVersionVector(Object? value) {
+  if (value is! Map) {
+    return const <String, int>{};
+  }
+  final Map<String, int> vector = <String, int>{};
+  for (final MapEntry<Object?, Object?> entry in value.entries) {
+    final Object? key = entry.key;
+    final Object? count = entry.value;
+    if (key is String && count is int) {
+      vector[key] = count;
+    }
+  }
+  return vector;
 }
