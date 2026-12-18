@@ -34,6 +34,9 @@ env:
   # 固定 CLI 版本，避免上游漂移导致走查结果不可复现。
   CLAUDE_CODE_CLI_VERSION: "2.1.348"
   CODEX_CLI_VERSION: "0.178.0"
+  # 语义树走 ext.flutter.accessibility.*（3.49.0-0.1.pre 起才有）：.fvmrc 的 3.41.9 没有。
+  # 3.51.0-0.3.pre 要求 Gradle 9.3.1（本仓库 8.14）→ 用 3.49.0-0.1.pre（最低要求与仓库一致）。
+  LLM_E2E_FLUTTER_VERSION: "3.49.0-0.1.pre"
 
 jobs:
   llm-e2e:
@@ -54,6 +57,9 @@ jobs:
       - name: Prepare Android emulator environment
         id: e2e_android_env
         uses: ./.github/actions/e2e-android-env
+        with:
+          flutter-version: ${{ env.LLM_E2E_FLUTTER_VERSION }}
+          flutter-channel: beta
 
       - name: Install agent CLI
         run: |
@@ -123,29 +129,11 @@ jobs:
         shell: bash
         run: bash "$GITHUB_WORKSPACE/tools/ci/e2e-llm-check-config.sh"
 
-      - name: Detect Flutter version
-        id: detect-flutter
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=""
-          if [ -f .fvmrc ]; then
-            parsed="$(python3 -c 'import json, pathlib; data = json.loads(pathlib.Path(".fvmrc").read_text(encoding="utf-8")); print(data.get("flutter", "") if isinstance(data, dict) else "")')"
-            if [ -n "$parsed" ]; then
-              version="$parsed"
-            fi
-          fi
-          if [ -z "$version" ]; then
-            echo "::error title=Flutter version::.fvmrc is missing a flutter version"
-            exit 1
-          fi
-          echo "flutter_version=$version" >> "$GITHUB_OUTPUT"
-
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
-          flutter-version: ${{ steps.detect-flutter.outputs.flutter_version }}
+          channel: beta
+          flutter-version: ${{ env.LLM_E2E_FLUTTER_VERSION }}
           cache: true
           pub-cache: true
 

@@ -1,6 +1,16 @@
 name: E2E Android 公共环境
 description: 为 E2E workflow 准备 Android 模拟器公共环境（Java 17、Flutter、KVM udev 规则）
 
+inputs:
+  flutter-version:
+    description: 显式指定 Flutter 版本（留空则读 .fvmrc）
+    required: false
+    default: ""
+  flutter-channel:
+    description: Flutter 发布渠道（默认 stable）
+    required: false
+    default: stable
+
 outputs:
   api_level:
     description: Android 模拟器 API level
@@ -30,10 +40,12 @@ runs:
     - name: Detect Flutter version
       id: detect-flutter
       shell: bash
+      env:
+        FLUTTER_VERSION_INPUT: ${{ inputs.flutter-version }}
       run: |
         set -euo pipefail
-        version=""
-        if [ -f .fvmrc ]; then
+        version="${FLUTTER_VERSION_INPUT:-}"
+        if [ -z "$version" ] && [ -f .fvmrc ]; then
           parsed="$(python3 -c 'import json, pathlib; data = json.loads(pathlib.Path(".fvmrc").read_text(encoding="utf-8")); print(data.get("flutter", "") if isinstance(data, dict) else "")')"
           if [ -n "$parsed" ]; then
             version="$parsed"
@@ -48,7 +60,7 @@ runs:
     - name: Set up Flutter
       uses: subosito/flutter-action@v2
       with:
-        channel: stable
+        channel: ${{ inputs.flutter-channel }}
         flutter-version: ${{ steps.detect-flutter.outputs.flutter_version }}
         cache: true
         pub-cache: true

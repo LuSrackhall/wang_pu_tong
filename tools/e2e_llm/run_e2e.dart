@@ -249,7 +249,18 @@ class FlutterRunSession {
   }
 
   Future<void> stop() async {
-    _process.kill(ProcessSignal.sigterm);
+    if (Platform.isWindows) {
+      // Windows 的 flutter 是 .bat，runInShell 起的是 cmd 外壳：只 kill 外壳会留下
+      // dart/pos_app 子进程占着 stdout 管道，run_e2e 进程永不退出（30 分钟 step 超时）。
+      await Process.run('taskkill', <String>[
+        '/PID',
+        '${_process.pid}',
+        '/T',
+        '/F',
+      ]);
+    } else {
+      _process.kill(ProcessSignal.sigterm);
+    }
     try {
       await _process.exitCode.timeout(const Duration(seconds: 5));
     } on TimeoutException {
@@ -602,4 +613,8 @@ Future<void> main(List<String> arguments) async {
     return;
   }
   exitCode = await runE2E(config);
+  // 残留子进程持有 stdout 管道时事件循环不会空，主动退出保证失败即退、不挂到 step 超时。
+  await stdout.flush();
+  await stderr.flush();
+  exit(exitCode);
 }
