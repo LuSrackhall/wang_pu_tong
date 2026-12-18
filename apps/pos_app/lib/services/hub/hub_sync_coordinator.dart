@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ledger_core/ledger_core.dart';
 
 import '../sync/sync_service.dart';
+import '../sync/sync_status_store.dart';
 import 'hub_sync_client.dart';
 import 'store_host_sync_server.dart';
 
@@ -80,6 +81,7 @@ final class HubSyncCoordinator {
     HubBeforeServerStart? beforeServerStart,
     DeviceKeyPair? deviceKeyPair,
     Future<PairingRegistry> Function()? registryLoader,
+    SyncStatusStore? statusStore,
   }) : _server =
            server ??
            StoreHostSyncServer(
@@ -89,7 +91,11 @@ final class HubSyncCoordinator {
            ),
        _client =
            client ??
-           HubSyncClient(ledger: ledger, deviceKeyPair: deviceKeyPair),
+           HubSyncClient(
+             ledger: ledger,
+             deviceKeyPair: deviceKeyPair,
+             statusStore: statusStore,
+           ),
        _clock = clock ?? DateTime.now,
        _onStatusChanged = onStatusChanged,
        _beforeServerStart = beforeServerStart;
@@ -117,6 +123,9 @@ final class HubSyncCoordinator {
 
   /// 当前运行时状态。
   HubSyncStatus get status => _status;
+
+  /// 从本地存储恢复上次保存的店主机同步状态（应用启动时调用）。
+  Future<void> restoreStatuses() => _client.restoreStatuses();
 
   /// 应用店铺配置：店主机启动服务端，终端启动周期同步，其他拓扑停用。
   Future<void> applyConfig(StoreConfig? config) {

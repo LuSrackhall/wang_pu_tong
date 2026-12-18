@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_core/ledger_core.dart';
 import 'package:pos_app/features/sync/data/sync_engine.dart';
 import 'package:pos_app/services/sync/sync_service.dart';
+import 'package:pos_app/services/sync/sync_status_store.dart';
 
 import 'sync_test_support.dart';
 
@@ -149,5 +152,49 @@ void main() {
       expect(engine.statusFor('peer-1').lastError, contains('设备没有可用同步地址'));
       expect(engine.stateFor('peer-1'), SyncLinkState.unreachable);
     });
+
+    test('从本地存储恢复上次保存的对端同步状态', () async {
+      final MemorySyncLedger client = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'client-device',
+      );
+      final DateTime lastSuccess = DateTime.utc(2026, 12, 18, 8);
+      final DateTime now = lastSuccess.add(const Duration(minutes: 1));
+      final _MemorySyncStatusStore store = _MemorySyncStatusStore();
+      await store.write(
+        jsonEncode(<String, Object?>{
+          'version': 1,
+          'peers': <String, Object?>{
+            'peer-1':
+                (SyncPeerStatus(peerId: 'peer-1')
+                      ..lastAttemptAt = lastSuccess
+                      ..lastSuccessAt = lastSuccess)
+                    .toJson(),
+          },
+        }),
+      );
+      final SyncEngine engine = SyncEngine(
+        ledger: client,
+        clock: () => now,
+        statusStore: store,
+      );
+
+      await engine.restoreStatuses();
+
+      expect(engine.statusFor('peer-1').lastSuccessAt, lastSuccess);
+      expect(engine.stateFor('peer-1', now: now), SyncLinkState.fresh);
+    });
   });
+}
+
+final class _MemorySyncStatusStore implements SyncStatusStore {
+  String? content;
+
+  @override
+  Future<String?> read() async => content;
+
+  @override
+  Future<void> write(String content) async {
+    this.content = content;
+  }
 }
