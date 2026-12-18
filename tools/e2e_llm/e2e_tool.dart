@@ -343,7 +343,12 @@ Future<int> _observe(List<String> args) async {
     );
     final Object? data = response['data'];
     if (data is Map<String, Object?>) {
-      nodes = normalizeSemanticsTree(data);
+      final double devicePixelRatio = await _queryDevicePixelRatio(
+        client,
+        _stringOf(state['isolate_id']),
+        _stringOf(state['library_id']),
+      );
+      nodes = normalizeSemanticsTree(data, devicePixelRatio: devicePixelRatio);
       semanticsSummary = summarizeSemantics(nodes);
     } else {
       semanticsSummary = '（语义树不可用：${response['error'] ?? 'unknown'}）';
@@ -524,6 +529,27 @@ Future<String> _evaluate(
     throw StateError('evaluate 失败：${result['message'] ?? result}');
   }
   return '';
+}
+
+/// 语义树坐标是物理像素，PointerEvent 注入要逻辑像素，需按设备 DPR 换算。
+Future<double> _queryDevicePixelRatio(
+  VmServiceClient client,
+  String isolateId,
+  String libraryId,
+) async {
+  try {
+    final String text = await _evaluate(
+      client,
+      isolateId,
+      libraryId,
+      'WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio.toString()',
+    );
+    final double? ratio = double.tryParse(text.trim());
+    if (ratio != null && ratio > 0) {
+      return ratio;
+    }
+  } catch (_) {}
+  return 1.0;
 }
 
 Future<void> _injectTap(
