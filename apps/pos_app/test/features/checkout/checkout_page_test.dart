@@ -134,6 +134,8 @@ void main() {
       find.byKey(ValueKey<String>('checkout-price-${product.productId}')),
     );
     await tester.pumpAndSettle();
+    expect(find.text('本单优惠价（需管理授权）'), findsOneWidget);
+    expect(find.text('仅本单生效，不修改商品档案的售价。'), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey<String>('checkout-price-field')),
       '3.00',
@@ -151,7 +153,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('改价成功'), findsOneWidget);
+    expect(find.text('本单优惠价已生效'), findsOneWidget);
+    expect(productRepository.priceHistory(product.productId), isEmpty);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))
@@ -259,11 +262,11 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(AlertDialog),
-        matching: find.text('管理授权码不正确，改价未生效'),
+        matching: find.text('管理授权码不正确，本单优惠价未生效'),
       ),
       findsOneWidget,
     );
-    expect(find.text('改价（需管理授权）'), findsOneWidget);
+    expect(find.text('本单优惠价（需管理授权）'), findsOneWidget);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))
@@ -280,7 +283,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('改价成功'), findsOneWidget);
+    expect(find.text('本单优惠价已生效'), findsOneWidget);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))

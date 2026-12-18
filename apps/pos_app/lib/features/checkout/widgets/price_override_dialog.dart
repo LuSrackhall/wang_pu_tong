@@ -5,7 +5,7 @@ import 'package:ledger_core/ledger_core.dart';
 import '../domain/checkout_models.dart';
 import '../../products/product_formatters.dart';
 
-/// 改价对话框的提交内容。
+/// 本单优惠价对话框的提交内容。
 class PriceOverrideRequest {
   const PriceOverrideRequest({
     required this.newPrice,
@@ -18,7 +18,7 @@ class PriceOverrideRequest {
   final String authorizationCode;
 }
 
-/// 弹出购物车改价对话框；取消时返回 null。
+/// 弹出购物车本单优惠价对话框；取消时返回 null。
 Future<PriceOverrideRequest?> showCheckoutPriceDialog(
   BuildContext context, {
   required CheckoutLine line,
@@ -69,12 +69,17 @@ class _CheckoutPriceDialogState extends State<_CheckoutPriceDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('改价（需管理授权）'),
+      title: const Text('本单优惠价（需管理授权）'),
       content: Form(
         key: _formKey,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
+            Text(
+              '仅本单生效，不修改商品档案的售价。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
             Text(
               '${widget.line.name} 当前单价：${formatMoney(widget.line.unitPrice)}',
               style: Theme.of(context).textTheme.bodyMedium,
@@ -85,7 +90,7 @@ class _CheckoutPriceDialogState extends State<_CheckoutPriceDialog> {
               controller: _priceController,
               autofocus: true,
               decoration: const InputDecoration(
-                labelText: '新单价',
+                labelText: '本单优惠价',
                 prefixText: '¥ ',
                 border: OutlineInputBorder(),
               ),
@@ -141,7 +146,7 @@ class _CheckoutPriceDialogState extends State<_CheckoutPriceDialog> {
         FilledButton(
           key: const ValueKey<String>('checkout-price-confirm'),
           onPressed: _submit,
-          child: const Text('确认改价'),
+          child: const Text('确认本单优惠价'),
         ),
       ],
     );
@@ -150,7 +155,7 @@ class _CheckoutPriceDialogState extends State<_CheckoutPriceDialog> {
   String? _validatePrice(String? value) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) {
-      return '请输入新单价';
+      return '请输入本单优惠价';
     }
     final price = Money.tryParseYuan(text);
     if (price == null) {
@@ -170,7 +175,7 @@ class _CheckoutPriceDialogState extends State<_CheckoutPriceDialog> {
     final bool Function(String code)? verifyManagerPin =
         widget.verifyManagerPin;
     if (verifyManagerPin != null && !verifyManagerPin(authorizationCode)) {
-      setState(() => _errorText = '管理授权码不正确，改价未生效');
+      setState(() => _errorText = '管理授权码不正确，本单优惠价未生效');
       return;
     }
     Navigator.of(context).pop(
