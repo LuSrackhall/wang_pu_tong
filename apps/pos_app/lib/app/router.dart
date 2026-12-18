@@ -8,6 +8,7 @@ import '../features/backup/host_recovery_page.dart';
 import '../features/checkout/checkout_page.dart';
 import '../features/feedback/feedback_history_page.dart';
 import '../features/feedback/feedback_page.dart';
+import '../features/feedback/feedback_recovery_page.dart';
 import '../features/inventory/inventory_page.dart';
 import '../features/pairing/pairing_page.dart';
 import '../features/pairing/pairing_scan_page.dart';
@@ -164,6 +165,12 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
                         name: 'feedbackHistory',
                         builder: (BuildContext context, GoRouterState state) =>
                             const FeedbackHistoryPage(),
+                      ),
+                      GoRoute(
+                        path: 'recovery',
+                        name: 'feedbackRecovery',
+                        builder: (BuildContext context, GoRouterState state) =>
+                            const FeedbackRecoveryPage(),
                       ),
                     ],
                   ),

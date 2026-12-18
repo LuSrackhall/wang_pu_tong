@@ -387,4 +387,35 @@ class _FakeFeedbackStatusSource implements FeedbackStatusSource {
     }
     return results[feedbackId] ?? FeedbackIssueStatus.notFound();
   }
+
+  @override
+  Future<List<FeedbackIssueStatus>> searchByFeedbackId(
+    String feedbackId,
+  ) async {
+    lookups.add(feedbackId);
+    final Object? failure = error;
+    if (failure != null) {
+      throw failure;
+    }
+    final FeedbackIssueStatus? result = results[feedbackId];
+    return result == null
+        ? const <FeedbackIssueStatus>[]
+        : <FeedbackIssueStatus>[result];
+  }
+
+  @override
+  Future<FeedbackIssueSearchPage> listPublicFeedback({
+    int page = 1,
+    int perPage = 20,
+  }) async {
+    return const FeedbackIssueSearchPage(
+      items: <FeedbackIssueStatus>[],
+      totalCount: 0,
+    );
+  }
+
+  @override
+  Future<List<String>> fetchIssueComments(int issueNumber) async {
+    return const <String>[];
+  }
 }
