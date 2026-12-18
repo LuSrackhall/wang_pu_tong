@@ -5,6 +5,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'e2e_tool.dart' as e2e_tool;
 import 'followup.dart';
 import 'prompt.dart';
 import 'report_writer.dart';
@@ -304,6 +305,15 @@ void main() {
   } finally {
     tmp.deleteSync(recursive: true);
   }
+
+  // 7) 注入表达式：状态修改动作放进 microtask，避免在 Flutter 帧内 setState 触发
+  //    「Build scheduled during frame.」框架断言。
+  final String deferred = e2e_tool.deferToMicrotaskExpression('foo();');
+  _check(
+    deferred.contains('Future<void>.microtask(() { foo(); })') &&
+        deferred.contains("return 'ok';"),
+    '注入动作延迟到 microtask 执行',
+  );
 
   if (_failures > 0) {
     stderr.writeln('SELF-CHECK FAILED: $_failures');
