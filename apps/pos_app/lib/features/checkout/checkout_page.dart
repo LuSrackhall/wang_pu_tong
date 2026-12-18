@@ -20,8 +20,10 @@ import 'application/checkout_controller.dart';
 import 'data/checkout_repository.dart';
 import 'data/checkout_repository_provider.dart';
 import 'domain/checkout_models.dart';
+import 'widgets/checkout_success_panel.dart';
 import 'widgets/payment_dialog.dart';
 import 'widgets/price_override_dialog.dart';
+import 'widgets/receipt_dialog.dart';
 
 /// 收银首页：扫码/手输条码、购物车、挂单取单与结账。
 class CheckoutPage extends ConsumerStatefulWidget {
@@ -41,6 +43,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   bool _scannerOpen = false;
   bool _busy = false;
   bool _quickAddInFlight = false;
+  CommitSaleResult? _lastCheckoutResult;
 
   late final BarcodeScanSubscription _scanSubscription;
   String? _scannerError;
@@ -151,6 +154,20 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     return Column(
       children: <Widget>[
         const CheckoutShiftBar(),
+        if (_lastCheckoutResult != null && state.cart.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: CheckoutSuccessPanel(
+              commit: _lastCheckoutResult!,
+              onViewReceipt: () => unawaited(
+                showCheckoutReceiptDialog(
+                  context,
+                  _lastCheckoutResult!.receipt,
+                ),
+              ),
+              onDismiss: () => setState(() => _lastCheckoutResult = null),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
           child: Row(
@@ -692,6 +709,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         operatorId: result.operatorId,
         payments: result.payments,
       );
+      if (mounted) {
+        setState(() => _lastCheckoutResult = commit);
+      }
       _showMessage(
         commit.duplicate
             ? '该收银单已提交过，未重复计账'
