@@ -292,12 +292,12 @@ void main() {
       );
     });
 
-    test('授权码错误时拒绝操作且不写事件', () {
+    test('盘点授权码错误时拒绝操作且不写事件', () {
       final product = createProduct();
       expect(
         () => stock.recordMovement(
           productId: product.productId,
-          direction: StockDirection.inbound,
+          direction: StockDirection.stocktake,
           qty: 1,
           operatorId: '店员',
           authorizedBy: '店长',
@@ -311,6 +311,25 @@ void main() {
             .where((event) => event.type == 'stock.moved'),
         isEmpty,
       );
+    });
+
+    test('入库、出库不填管理授权码也可记账', () {
+      final product = createProduct();
+      stock.recordMovement(
+        productId: product.productId,
+        direction: StockDirection.inbound,
+        qty: 24,
+        operatorId: '店员',
+        authorizedBy: '',
+      );
+      stock.recordMovement(
+        productId: product.productId,
+        direction: StockDirection.outbound,
+        qty: 1,
+        operatorId: '店员',
+        authorizedBy: '',
+      );
+      expect(stock.stockItem(product.productId)!.quantity, 23);
     });
 
     test('盘点必须填写授权人', () {

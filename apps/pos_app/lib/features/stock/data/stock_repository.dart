@@ -140,15 +140,15 @@ class StockRepository {
   /// 录入一条库存变动，追加 `stock.moved` 事件。
   ///
   /// 入库/出库数量必须大于 0；盘点数量是实盘数量，可为 0。
-  /// 所有变动都必须通过管理授权码校验并记录操作人；盘点还必须记录
-  /// 授权人，便于审计追溯。
+  /// 盘点属敏感操作，必须校验管理授权码并记录授权人；入库/出库只需
+  /// 记录操作人。
   StockMovementRecord recordMovement({
     required String productId,
     required StockDirection direction,
     required num qty,
     required String operatorId,
     required String authorizedBy,
-    required String authorizationCode,
+    String authorizationCode = '',
     String? reason,
     String reference = '',
   }) {
@@ -162,7 +162,8 @@ class StockRepository {
     if (direction == StockDirection.stocktake && normalizedAuthorizer.isEmpty) {
       throw ArgumentError('盘点必须填写授权人');
     }
-    if (!_permissions.verifyManagerPin(authorizationCode)) {
+    if (direction == StockDirection.stocktake &&
+        !_permissions.verifyManagerPin(authorizationCode)) {
       throw StockPermissionException('管理授权码不正确，操作未生效');
     }
     final String movementId = newEventId();

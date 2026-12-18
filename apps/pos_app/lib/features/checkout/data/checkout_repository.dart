@@ -176,10 +176,14 @@ class CheckoutRepository {
   /// 校验管理授权码。
   bool verifyManagerPin(String pin) => _permissions.verifyManagerPin(pin);
 
+  /// 是否已设置过管理授权码（未设置时使用默认授权码）。
+  bool get isManagerPinConfigured => _permissions.isManagerPinConfigured;
+
   /// 修改管理授权码。
   void setManagerPin(String pin) => _permissions.setManagerPin(pin);
 
-  /// 提交收银单：写入一条 `sale.committed` 事件并清理草稿。
+  /// 提交收银单：写入一条 `sale.committed` 事件，并按行追加 `stock.moved`
+  /// 销售出库事件（按数量扣减库存）后清理草稿。
   ///
   /// 同一草稿重复提交时通过本地幂等标记跳过重复事件；投影层也按
   /// `sale_id` 去重，双重保证不重复计账。
@@ -297,6 +301,24 @@ class CheckoutRepository {
         payload: payload,
         now: now,
       );
+      for (final line in draft.lines) {
+        _eventStore.appendNew(
+          storeId: _storeId,
+          deviceId: _deviceId,
+          type: LedgerEventType.stockMoved.wireName,
+          payload: <String, Object?>{
+            'movement_id': newEventId(),
+            'product_id': line.productId,
+            'direction': 'out',
+            'qty': line.qty,
+            'delta': -line.qty,
+            'reason': '销售出库',
+            'reference': draft.saleId,
+            'operator_id': operator,
+          },
+          now: now,
+        );
+      }
       _localStore.markCommitted(
         saleId: draft.saleId,
         eventId: event.eventId,

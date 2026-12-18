@@ -86,6 +86,11 @@ class ShiftRepository {
     return _ledger().shiftReport(shiftId)?.expectedCash;
   }
 
+  /// 指定班次的班结汇总（班次、销售汇总与应有现金）。
+  ShiftReport? shiftReportFor(String shiftId) {
+    return _ledger().shiftReport(shiftId);
+  }
+
   /// 开班：校验操作人与开班现金，写入 `shift.opened`。
   ShiftRecord openShift({
     required String operatorId,
@@ -117,7 +122,11 @@ class ShiftRepository {
   }
 
   /// 关班：计算应有现金与差异，写入 `shift.closed`。
-  ShiftRecord closeShift({required String shiftId, required num closingCash}) {
+  ShiftRecord closeShift({
+    required String shiftId,
+    required num closingCash,
+    String? varianceReason,
+  }) {
     final LedgerProjection ledger = _ledger();
     final ShiftRecord? shift = ledger.shifts.shift(shiftId);
     if (shift == null) {
@@ -132,6 +141,7 @@ class ShiftRepository {
     final ShiftReport? report = ledger.shiftReport(shiftId);
     final num expectedCash = report?.expectedCash ?? shift.openingCash;
     final num variance = closingCash - expectedCash;
+    final String? reason = varianceReason?.trim();
     _eventStore.appendNew(
       storeId: _storeId,
       deviceId: _deviceId,
@@ -141,6 +151,7 @@ class ShiftRepository {
         'closing_cash': closingCash,
         'expected_cash': expectedCash,
         'variance': variance,
+        if (reason != null && reason.isNotEmpty) 'variance_reason': reason,
       },
       now: _clock(),
     );

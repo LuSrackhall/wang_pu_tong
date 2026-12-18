@@ -32,6 +32,7 @@ class ShiftController extends AsyncNotifier<List<ShiftRecord>> {
   Future<ShiftRecord> closeShift({
     required String shiftId,
     required num closingCash,
+    String? varianceReason,
   }) async {
     final ShiftRepository repository = await ref.read(
       shiftRepositoryProvider.future,
@@ -39,6 +40,7 @@ class ShiftController extends AsyncNotifier<List<ShiftRecord>> {
     final ShiftRecord shift = repository.closeShift(
       shiftId: shiftId,
       closingCash: closingCash,
+      varianceReason: varianceReason,
     );
     state = AsyncData<List<ShiftRecord>>(repository.listShifts());
     return shift;

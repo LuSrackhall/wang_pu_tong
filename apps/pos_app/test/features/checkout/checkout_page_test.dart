@@ -315,4 +315,61 @@ void main() {
     );
     expect(skuField.controller!.text, '555569050077');
   });
+
+  testWidgets('结账成功后显示收款成功确认：流水号、找零与查看小票入口', (WidgetTester tester) async {
+    createProduct();
+    shiftRepository.openShift(operatorId: '店员', openingCash: 0);
+    await pumpCheckout(tester);
+    await addBarcode(tester);
+
+    await tester.tap(find.byKey(const ValueKey<String>('checkout-pay')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-payment-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    final LedgerEvent saleEvent = store
+        .eventsForDevice('device-test')
+        .singleWhere((LedgerEvent event) => event.type == 'sale.committed');
+    final String saleId = saleEvent.payload['sale_id']! as String;
+
+    expect(
+      find.byKey(const ValueKey<String>('checkout-success-panel')),
+      findsOneWidget,
+    );
+    expect(find.text('收款成功'), findsOneWidget);
+    expect(find.text('收款流水号：$saleId'), findsOneWidget);
+    expect(find.text('应收 ¥3.50 · 实收 ¥3.50 · 找零 ¥0.00'), findsOneWidget);
+
+    // 反馈停留时间应超过 SnackBar，避免眨眼即逝看不到。
+    await tester.pump(const Duration(seconds: 30));
+    expect(
+      find.byKey(const ValueKey<String>('checkout-success-panel')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-success-view-receipt')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('销售小票'), findsOneWidget);
+    expect(find.text('小票单号：$saleId'), findsOneWidget);
+    expect(find.text('支付方式：现金 ¥3.50'), findsWidgets);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-receipt-close')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('销售小票'), findsNothing);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-success-dismiss')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('checkout-success-panel')),
+      findsNothing,
+    );
+  });
 }

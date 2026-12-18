@@ -177,6 +177,87 @@ void main() {
     );
   });
 
+  testWidgets('设置页可首次设置管理授权码（旧授权码留空）', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final AppLogger logger = AppLogger();
+    addTearDown(logger.dispose);
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    final productRepository = ProductRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+    final checkoutRepository = CheckoutRepository(
+      eventStore: store,
+      localStore: CheckoutLocalStore(store.database),
+      productRepository: productRepository,
+      permissions: CheckoutPermissions(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          deviceInfoProvider.overrideWith(
+            (Ref ref) async => const DeviceInfo(
+              appVersion: '9.9.9',
+              platform: 'android',
+              osVersion: 'Android 14',
+              processorCount: 8,
+              dartVersion: 'Dart 3.14.3',
+            ),
+          ),
+          appLoggerProvider.overrideWithValue(logger),
+          productRepositoryProvider.overrideWith(
+            (Ref ref) async => productRepository,
+          ),
+          checkoutRepositoryProvider.overrideWith(
+            (Ref ref) async => checkoutRepository,
+          ),
+        ],
+        child: const WangPuTongApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(checkoutRepository.isManagerPinConfigured, isFalse);
+    await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('settings-change-pin')),
+      200,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('settings-change-pin')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('settings-change-pin')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('8888'), findsWidgets);
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('change-pin-new')),
+      '2468',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('change-pin-confirm')),
+      '2468',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('change-pin-submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('管理授权码已更新'), findsOneWidget);
+    expect(checkoutRepository.isManagerPinConfigured, isTrue);
+    expect(checkoutRepository.verifyManagerPin('2468'), isTrue);
+  });
+
   testWidgets('设置页可通过邀请码加入店铺', (WidgetTester tester) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1.0;
