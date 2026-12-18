@@ -585,9 +585,16 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   }
 
   Future<void> _overridePrice(CheckoutLine line) async {
+    final CheckoutRepository repository = await ref.read(
+      checkoutRepositoryProvider.future,
+    );
+    if (!mounted) {
+      return;
+    }
     final PriceOverrideRequest? request = await showCheckoutPriceDialog(
       context,
       line: line,
+      verifyManagerPin: repository.verifyManagerPin,
     );
     if (request == null || !mounted) {
       return;

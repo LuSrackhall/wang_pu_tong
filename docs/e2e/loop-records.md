@@ -5,6 +5,16 @@
 | 日期 | LLM run | triage bead | 判定 | 后续 bead | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-16 | 本机 agent 驱动 macOS desktop 走查（审计 wpt-ykvb，无 GitHub run 链接） | 待创建 | 待判定 | — | 待办 |
+| 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50259261359 | wpt-wyvjr | 其它 | wpt-wyvjr | 已判定 |
+| 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50259261359 | wpt-b9knr | 其它 | wpt-b9knr | 已判定 |
+| 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50259261359 | wpt-5ige1 | 其它 | wpt-5ige1 | 已判定 |
+| 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50259261359 | wpt-jofur | 其它 | wpt-jofur | 已判定 |
+| 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50264039338 | wpt-zin4o | 其它 | wpt-zin4o | 已判定 |
+| 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50264039338 | wpt-epmb4 | 产品缺陷 | wpt-epmb4 | 已判定 |
+| 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50264039338 | wpt-785kj | 产品缺陷 | wpt-785kj | 已判定 |
+| 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50264039338 | wpt-kfuq8 | 产品缺陷 | wpt-kfuq8 | 已判定 |
+| 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50264039338 | wpt-l14kw | 产品缺陷 | wpt-l14kw | 已判定 |
+| 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50264039338 | wpt-1o5si | 其它 | wpt-1o5si | 已判定 |
 
 - 日期：YYYY-MM-DD
 - LLM run：LLM 用户视角 E2E 的 run 链接或 run id

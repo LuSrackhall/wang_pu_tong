@@ -21,17 +21,20 @@ class PriceOverrideRequest {
 Future<PriceOverrideRequest?> showCheckoutPriceDialog(
   BuildContext context, {
   required CheckoutLine line,
+  bool Function(String code)? verifyManagerPin,
 }) {
   return showDialog<PriceOverrideRequest>(
     context: context,
-    builder: (BuildContext context) => _CheckoutPriceDialog(line: line),
+    builder: (BuildContext context) =>
+        _CheckoutPriceDialog(line: line, verifyManagerPin: verifyManagerPin),
   );
 }
 
 class _CheckoutPriceDialog extends StatefulWidget {
-  const _CheckoutPriceDialog({required this.line});
+  const _CheckoutPriceDialog({required this.line, this.verifyManagerPin});
 
   final CheckoutLine line;
+  final bool Function(String code)? verifyManagerPin;
 
   @override
   State<_CheckoutPriceDialog> createState() => _CheckoutPriceDialogState();
@@ -42,6 +45,7 @@ class _CheckoutPriceDialogState extends State<_CheckoutPriceDialog> {
   late final TextEditingController _priceController;
   late final TextEditingController _operatorController;
   late final TextEditingController _pinController;
+  String? _errorText;
 
   @override
   void initState() {
@@ -111,7 +115,20 @@ class _CheckoutPriceDialogState extends State<_CheckoutPriceDialog> {
               ),
               validator: (String? value) =>
                   (value == null || value.trim().isEmpty) ? '请输入管理授权码' : null,
+              onChanged: (_) {
+                if (_errorText != null) {
+                  setState(() => _errorText = null);
+                }
+              },
             ),
+            if (_errorText != null) ...<Widget>[
+              const SizedBox(height: 12),
+              Text(
+                _errorText!,
+                key: const ValueKey<String>('checkout-price-error'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
           ],
         ),
       ),
@@ -148,11 +165,18 @@ class _CheckoutPriceDialogState extends State<_CheckoutPriceDialog> {
     if (!_formKey.currentState!.validate()) {
       return;
     }
+    final String authorizationCode = _pinController.text.trim();
+    final bool Function(String code)? verifyManagerPin =
+        widget.verifyManagerPin;
+    if (verifyManagerPin != null && !verifyManagerPin(authorizationCode)) {
+      setState(() => _errorText = '管理授权码不正确，改价未生效');
+      return;
+    }
     Navigator.of(context).pop(
       PriceOverrideRequest(
         newPrice: double.parse(_priceController.text.trim()),
         operatorId: _operatorController.text.trim(),
-        authorizationCode: _pinController.text.trim(),
+        authorizationCode: authorizationCode,
       ),
     );
   }

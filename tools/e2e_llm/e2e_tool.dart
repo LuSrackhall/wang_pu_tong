@@ -169,46 +169,83 @@ int _state(List<String> args) {
 
 String _pad(int step) => step.toString().padLeft(3, '0');
 
-Future<bool> _captureScreenshotWindows({required String path}) async {
+/// Windows 桌面截图走 Flutter Widget Inspector 服务扩展（ext.flutter.inspector.screenshot）：
+/// Windows runner 的会话没有可用桌面句柄，System.Windows.Forms 的 Graphics.CopyFromScreen
+/// 会抛「The handle is invalid」并以 1 退出；改由应用渲染层自己截图，不依赖宿主桌面。
+Future<bool> _captureScreenshotWindows(
+  VmServiceClient client,
+  String isolateId, {
+  required String path,
+}) async {
   try {
-    final File file = File(path);
-    await file.parent.create(recursive: true);
-    final String script =
-        '''
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-\$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-\$bitmap = [System.Drawing.Bitmap]::new(\$bounds.Width, \$bounds.Height)
-\$graphics = [System.Drawing.Graphics]::FromImage(\$bitmap)
-\$graphics.CopyFromScreen(\$bounds.Location, [System.Drawing.Point]::Empty, \$bounds.Size)
-\$bitmap.Save('${path.replaceAll("'", "''")}', [System.Drawing.Imaging.ImageFormat]::Png)
-\$graphics.Dispose()
-\$bitmap.Dispose()
-''';
-    final List<int> utf16le = <int>[0xff, 0xfe];
-    for (final int unit in script.codeUnits) {
-      utf16le.add(unit & 0xff);
-      utf16le.add(unit >> 8);
-    }
-    final ProcessResult result = await Process.run('powershell', <String>[
-      '-NoProfile',
-      '-NonInteractive',
-      '-EncodedCommand',
-      base64Encode(utf16le),
-    ]).timeout(const Duration(seconds: 30));
-    if (result.exitCode != 0) {
-      stdout.writeln('截图失败（powershell exit ${result.exitCode}）');
+    final Map<String, Object?> rootResponse = await client.call(
+      'ext.flutter.inspector.getRootWidget',
+      <String, Object?>{
+        'isolateId': isolateId,
+        'objectGroup': 'e2e-tool-screenshot',
+      },
+    );
+    final Object? rootData = rootResponse['data'];
+    final String? valueId = rootData is Map<String, Object?>
+        ? findInspectorValueId(rootData['result'])
+        : null;
+    if (valueId == null) {
+      stdout.writeln('截图失败（inspector 未返回 root widget valueId）');
       return false;
     }
-    if (file.existsSync() && file.lengthSync() > 0) {
-      return true;
+    final Map<String, Object?> shotResponse = await client
+        .call('ext.flutter.inspector.screenshot', <String, Object?>{
+          'isolateId': isolateId,
+          'id': valueId,
+          'width': '4096',
+          'height': '4096',
+          'maxPixelRatio': '1.0',
+        });
+    final Object? shotData = shotResponse['data'];
+    final Object? encoded = shotData is Map<String, Object?>
+        ? shotData['result']
+        : null;
+    if (encoded is! String || encoded.isEmpty) {
+      stdout.writeln('截图失败（inspector 返回空）');
+      return false;
     }
-    stdout.writeln('截图失败（screencap 返回空）');
-    return false;
+    final List<int> bytes = base64Decode(encoded);
+    if (bytes.isEmpty) {
+      stdout.writeln('截图失败（inspector 返回空）');
+      return false;
+    }
+    final File file = File(path);
+    await file.parent.create(recursive: true);
+    await file.writeAsBytes(bytes, flush: true);
+    return true;
   } catch (error) {
     stdout.writeln('截图异常：$error');
     return false;
   }
+}
+
+/// 在 Widget Inspector 的 getRootWidget 结果里找根节点的 valueId。
+String? findInspectorValueId(Object? node) {
+  if (node is Map<String, Object?>) {
+    final Object? valueId = node['valueId'];
+    if (valueId is String && valueId.isNotEmpty) {
+      return valueId;
+    }
+    for (final Object? value in node.values) {
+      final String? found = findInspectorValueId(value);
+      if (found != null) {
+        return found;
+      }
+    }
+  } else if (node is List<Object?>) {
+    for (final Object? value in node) {
+      final String? found = findInspectorValueId(value);
+      if (found != null) {
+        return found;
+      }
+    }
+  }
+  return null;
 }
 
 bool _isAndroidEmulatorDevice(String device) => device.startsWith('emulator-');
@@ -217,9 +254,6 @@ Future<bool> _captureScreenshot({
   required String device,
   required String path,
 }) async {
-  if (Platform.isWindows) {
-    return _captureScreenshotWindows(path: path);
-  }
   // CI 宿主是 Linux，Platform.isAndroid 只反映宿主平台；Android 模拟器按设备 id 判定走 adb。
   if (!Platform.isAndroid && !_isAndroidEmulatorDevice(device)) {
     stdout.writeln('截图失败（不支持的平台：${Platform.operatingSystem}）');
@@ -329,13 +363,22 @@ Future<int> _observe(List<String> args) async {
   final String pad = _pad(step);
   final String shotAbs = '$outDir/screenshots/step-$pad.png';
 
-  await _captureScreenshot(device: _stringOf(state['device']), path: shotAbs);
+  if (!Platform.isWindows) {
+    await _captureScreenshot(device: _stringOf(state['device']), path: shotAbs);
+  }
 
   List<SemanticNodeView> nodes = <SemanticNodeView>[];
   String semanticsSummary = '（语义树不可用）';
   VmServiceClient? client;
   try {
     client = await VmServiceClient.connect(_stringOf(state['vm_uri']));
+    if (Platform.isWindows) {
+      await _captureScreenshotWindows(
+        client,
+        _stringOf(state['isolate_id']),
+        path: shotAbs,
+      );
+    }
     final Map<String, Object?> response = await client.call(
       'ext.flutter.accessibility.getSemanticsTree',
       <String, Object?>{'isolateId': _stringOf(state['isolate_id'])},
@@ -525,17 +568,65 @@ Future<String> _evaluate(
   }
   final Object? type = result['type'];
   if (type == 'Error' || (type is String && type.contains('Error'))) {
-    throw StateError('evaluate 失败：${result['message'] ?? result}');
+    throw StateError('evaluate 失败：${_evaluateErrorMessage(result['message'])}');
   }
   return '';
+}
+
+/// 去掉 VM Service evaluate 错误文本里协议层的重复前缀，保留异常原文。
+String _evaluateErrorMessage(Object? message) {
+  var text = '${message ?? ''}'.trim();
+  text = text.replaceFirst(RegExp(r'^Unhandled exception:\s*'), '');
+  text = text.replaceFirst(RegExp(r'^Bad state:\s*'), '');
+  return text.trim();
 }
 
 /// VM Service 的 evaluate 可能在任意安全点执行，包括 Flutter 的 build/layout/paint
 /// 阶段（此时 debugBuildingDirtyElements 为 true）。在帧内调用 setState 会触发
 /// 「Build scheduled during frame.」框架断言，因此把注入动作放进 microtask，等当前
 /// 帧结束后再执行。
+///
+/// evaluate 的调用栈还会带 `Eval.<anonymous closure> ()` / `Eval ()` 这类无源位置
+/// 的栈帧：Flutter 的 StackFrame.fromStackTraceLine 对 `#N ...` 行断言正则匹配
+/// （stack_frame.dart:211），FlutterError 上报序列化时再抛 AssertionError，把真正
+/// 的 FlutterError 掩盖成 Bad state。这里在 body 执行期间临时接管 FlutterError.onError：
+/// 记下 exceptionAsString 原文，并给原处理器一份去掉了 Eval 栈帧的栈，最后把原文
+/// 作为 evaluate 错误抛回工具。
 String deferToMicrotaskExpression(String body) =>
-    '(() { Future<void>.microtask(() { $body }); return \'ok\'; })()';
+    '''
+(() {
+  Future<void>.microtask(() {
+    final previous = FlutterError.onError;
+    final captured = <String>[];
+    FlutterError.onError = (details) {
+      captured.add(details.exceptionAsString());
+      try {
+        final rawStack = details.stack?.toString() ?? '';
+        final cleaned = rawStack
+            .split('\\n')
+            .where((line) => !(line.trimRight().startsWith('#') && line.trimRight().endsWith('()')))
+            .join('\\n');
+        previous?.call(
+          cleaned == rawStack
+              ? details
+              : details.copyWith(stack: StackTrace.fromString(cleaned)),
+        );
+      } catch (_) {}
+    };
+    try {
+      $body
+    } catch (error) {
+      captured.add(error.toString());
+    } finally {
+      FlutterError.onError = previous;
+    }
+    if (captured.isNotEmpty) {
+      throw StateError('Flutter 异常：\${captured.join(' | ')}');
+    }
+  });
+  return 'ok';
+})()
+''';
 
 /// 语义树坐标是物理像素，PointerEvent 注入要逻辑像素，需按设备 DPR 换算。
 Future<double> _queryDevicePixelRatio(
