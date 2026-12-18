@@ -54,6 +54,9 @@ final class SyncEngine {
   /// 从本地存储恢复上次保存的对端同步状态（应用启动时调用）。
   Future<void> restoreStatuses() => _service.restoreStatuses();
 
+  /// 本端账本中按设备分组的已知事件序号缺口。
+  Map<String, List<SyncSeqGap>> gapRanges() => _service.ledger.gapRanges();
+
   /// 与一台已配对设备执行一次同步。
   ///
   /// 按 [PairedDevice.addresses] 顺序尝试连接，第一个可达地址生效；

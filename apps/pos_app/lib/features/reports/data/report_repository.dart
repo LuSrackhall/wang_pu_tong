@@ -56,6 +56,7 @@ class ReportRepository implements ReportDataSource {
     return builder.build(
       projection: projection,
       events: events,
+      syncGaps: _eventStore.gapRanges(),
       generatedAt: now,
     );
   }

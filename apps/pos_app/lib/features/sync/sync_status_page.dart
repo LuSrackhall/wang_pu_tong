@@ -227,6 +227,22 @@ class _PeerStatusCard extends ConsumerWidget {
                 style: TextStyle(color: theme.colorScheme.error),
               ),
             ],
+            if (peer.syncGaps.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                '同步差异清单：',
+                key: ValueKey<String>('sync-gap-list-${peer.device.deviceId}'),
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+              for (final SyncSeqGap gap in peer.syncGaps)
+                Text(
+                  'seq ${gap.startSeq}–${gap.endSeq}（${gap.length} 条）',
+                  key: ValueKey<String>(
+                    'sync-gap-${peer.device.deviceId}-'
+                    '${gap.startSeq}-${gap.endSeq}',
+                  ),
+                ),
+            ],
             if (peer.rejected.isNotEmpty) ...<Widget>[
               const SizedBox(height: 2),
               Text(
