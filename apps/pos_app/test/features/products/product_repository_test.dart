@@ -46,6 +46,67 @@ void main() {
       expect(listed.active, isTrue);
     });
 
+    test('商品建档带初始库存时追加 stock.moved 期初库存事件并计入投影', () {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase());
+      final repository = _repositoryFor(store);
+
+      final product = repository.createProduct(
+        sku: 'SKU-001',
+        name: '可口可乐',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: 3.5,
+        initialStock: 12,
+      );
+
+      final events = store.eventsForDevice('device-test');
+      expect(events, hasLength(2));
+      expect(events.first.type, 'product.created');
+      final moved = events.last;
+      expect(moved.type, 'stock.moved');
+      expect(moved.payload['product_id'], product.productId);
+      expect(moved.payload['direction'], 'in');
+      expect(moved.payload['qty'], 12);
+      expect(moved.payload['delta'], 12);
+      expect(moved.payload['reason'], '期初库存');
+
+      final projection = SqliteProjectionStore(store).restore();
+      expect(projection.inventory.stockFor(product.productId), 12);
+    });
+
+    test('初始库存为 0 时不写 stock.moved 事件', () {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase());
+      final repository = _repositoryFor(store);
+
+      repository.createProduct(
+        sku: 'SKU-001',
+        name: '可口可乐',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: 3.5,
+      );
+
+      expect(store.eventsForDevice('device-test'), hasLength(1));
+    });
+
+    test('初始库存为负数时拒绝建档', () {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase());
+      final repository = _repositoryFor(store);
+
+      expect(
+        () => repository.createProduct(
+          sku: 'SKU-001',
+          name: '可口可乐',
+          category: '饮料',
+          unit: '瓶',
+          initialPrice: 3.5,
+          initialStock: -1,
+        ),
+        throwsArgumentError,
+      );
+      expect(store.eventsForDevice('device-test'), isEmpty);
+    });
+
     test('商品编辑写入 product.updated 事件并保留旧值', () {
       final store = SqliteEventStore(openInMemoryLedgerDatabase());
       final repository = _repositoryFor(store);

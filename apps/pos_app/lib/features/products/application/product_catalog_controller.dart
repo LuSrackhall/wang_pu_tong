@@ -18,6 +18,7 @@ class ProductCatalogController extends AsyncNotifier<List<ProductRecord>> {
     required String category,
     required String unit,
     required num initialPrice,
+    num initialStock = 0,
   }) async {
     final repository = await ref.read(productRepositoryProvider.future);
     final product = repository.createProduct(
@@ -26,6 +27,7 @@ class ProductCatalogController extends AsyncNotifier<List<ProductRecord>> {
       category: category,
       unit: unit,
       initialPrice: initialPrice,
+      initialStock: initialStock,
     );
     _reload(repository);
     return product;

@@ -46,6 +46,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
   late final TextEditingController _categoryController;
   late final TextEditingController _unitController;
   late final TextEditingController _priceController;
+  late final TextEditingController _initialStockController;
   bool _submitting = false;
   bool _skuScanArmed = false;
   String? _scannerError;
@@ -65,6 +66,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     _priceController = TextEditingController(
       text: product == null ? '' : _plainPrice(product.currentPrice),
     );
+    _initialStockController = TextEditingController();
     _scanSubscription = BarcodeScanSubscription(
       onScan: _handleHardwareScan,
       onErrorChanged: (String? error) {
@@ -88,6 +90,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     _categoryController.dispose();
     _unitController.dispose();
     _priceController.dispose();
+    _initialStockController.dispose();
     super.dispose();
   }
 
@@ -208,6 +211,19 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                   decimal: true,
                 ),
                 validator: _validatePrice,
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const ValueKey<String>('product-initial-stock-field'),
+                controller: _initialStockController,
+                decoration: const InputDecoration(
+                  labelText: '初始库存（可选）',
+                  border: OutlineInputBorder(),
+                ),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                validator: _validateInitialStock,
               ),
             ] else ...<Widget>[
               const SizedBox(height: 16),
@@ -361,6 +377,21 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     return null;
   }
 
+  String? _validateInitialStock(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) {
+      return null;
+    }
+    final qty = num.tryParse(text);
+    if (qty == null || !qty.isFinite) {
+      return '请输入有效数量';
+    }
+    if (qty < 0) {
+      return '初始库存不能为负数';
+    }
+    return null;
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -385,6 +416,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
           category: _categoryController.text,
           unit: _unitController.text,
           initialPrice: double.parse(_priceController.text.trim()),
+          initialStock: num.tryParse(_initialStockController.text.trim()) ?? 0,
         );
       }
       if (!mounted) {

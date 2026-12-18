@@ -128,17 +128,22 @@ class ProductRepository {
   }
 
   /// 商品建档，追加 `product.created` 事件。
+  ///
+  /// [initialStock] 大于 0 时追加一条 `stock.moved` 期初库存事件，
+  /// 让新建商品可以同时录入期初库存；库存仍由事件投影计算。
   ProductRecord createProduct({
     required String sku,
     required String name,
     required String category,
     required String unit,
     required num initialPrice,
+    num initialStock = 0,
     String? operatorId,
   }) {
     final normalizedSku = _requiredText(sku, 'SKU');
     final normalizedName = _requiredText(name, '商品名称');
     _requireNonNegative(initialPrice, '初始售价');
+    _requireNonNegative(initialStock, '初始库存');
     _requireUniqueSku(normalizedSku);
     final productId = newEventId();
     _eventStore.appendNew(
@@ -156,6 +161,24 @@ class ProductRepository {
           'operator_id': operatorId.trim(),
       },
     );
+    if (initialStock > 0) {
+      _eventStore.appendNew(
+        storeId: _storeId,
+        deviceId: _deviceId,
+        type: LedgerEventType.stockMoved.wireName,
+        payload: <String, Object?>{
+          'movement_id': newEventId(),
+          'product_id': productId,
+          'direction': 'in',
+          'qty': initialStock,
+          'delta': initialStock,
+          'reason': '期初库存',
+          'reference': '',
+          if (operatorId != null && operatorId.trim().isNotEmpty)
+            'operator_id': operatorId.trim(),
+        },
+      );
+    }
     return _requireProduct(productId);
   }
 
