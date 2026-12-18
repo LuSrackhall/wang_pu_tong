@@ -158,5 +158,22 @@ void main() {
     expect(event.payload['expected_cash'], 120);
     expect(event.payload['closing_cash'], 125);
     expect(event.payload['variance'], 5);
+    expect(event.payload.containsKey('variance_reason'), isFalse);
+  });
+
+  test('关班现金差异可记录差异原因', () {
+    final shift = shifts.openShift(operatorId: '店员', openingCash: 100);
+
+    final closed = shifts.closeShift(
+      shiftId: shift.shiftId,
+      closingCash: 95,
+      varianceReason: '  找零误差  ',
+    );
+
+    expect(closed.reportedVariance, -5);
+    final event = store
+        .eventsForDevice('device-test')
+        .singleWhere((event) => event.type == 'shift.closed');
+    expect(event.payload['variance_reason'], '找零误差');
   });
 }

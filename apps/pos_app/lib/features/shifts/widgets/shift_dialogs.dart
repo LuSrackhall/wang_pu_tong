@@ -11,9 +11,12 @@ class OpenShiftRequest {
 
 /// 关班对话框提交内容。
 class CloseShiftRequest {
-  const CloseShiftRequest({required this.closingCash});
+  const CloseShiftRequest({required this.closingCash, this.varianceReason});
 
   final num closingCash;
+
+  /// 现金差异原因；实收现金与应有现金一致时为 null。
+  final String? varianceReason;
 }
 
 /// 弹出开班对话框；取消时返回 null。
@@ -153,13 +156,31 @@ class _CloseShiftDialogState extends State<_CloseShiftDialog> {
     return cash == null ? null : cash - widget.expectedCash;
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final num? cash = _enteredCash;
     if (cash == null || cash < 0) {
       setState(() => _errorText = '实收现金不能为负数');
       return;
     }
-    Navigator.of(context).pop(CloseShiftRequest(closingCash: cash));
+    final num variance = cash - widget.expectedCash;
+    if (variance.abs() < _cashVarianceEpsilon) {
+      Navigator.of(context).pop(CloseShiftRequest(closingCash: cash));
+      return;
+    }
+    final String? reason = await showDialog<String>(
+      context: context,
+      builder: (BuildContext context) => _CloseShiftVarianceDialog(
+        closingCash: cash,
+        expectedCash: widget.expectedCash,
+        variance: variance,
+      ),
+    );
+    if (reason == null || !mounted) {
+      return;
+    }
+    Navigator.of(
+      context,
+    ).pop(CloseShiftRequest(closingCash: cash, varianceReason: reason));
   }
 
   @override
@@ -212,6 +233,99 @@ class _CloseShiftDialogState extends State<_CloseShiftDialog> {
           key: const ValueKey<String>('shift-close-submit'),
           onPressed: _submit,
           child: const Text('关班'),
+        ),
+      ],
+    );
+  }
+}
+
+const num _cashVarianceEpsilon = 0.005;
+
+/// 关班现金差异二次确认：必须填写差异原因后才能确认关班。
+class _CloseShiftVarianceDialog extends StatefulWidget {
+  const _CloseShiftVarianceDialog({
+    required this.closingCash,
+    required this.expectedCash,
+    required this.variance,
+  });
+
+  final num closingCash;
+  final num expectedCash;
+  final num variance;
+
+  @override
+  State<_CloseShiftVarianceDialog> createState() =>
+      _CloseShiftVarianceDialogState();
+}
+
+class _CloseShiftVarianceDialogState extends State<_CloseShiftVarianceDialog> {
+  final TextEditingController _reasonController = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    final String reason = _reasonController.text.trim();
+    if (reason.isEmpty) {
+      setState(() => _errorText = '请填写差异原因');
+      return;
+    }
+    Navigator.of(context).pop(reason);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('现金差异确认'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            '实收现金 ${widget.closingCash.toStringAsFixed(2)}，'
+            '应有现金 ${widget.expectedCash.toStringAsFixed(2)}，'
+            '差异 ${widget.variance.toStringAsFixed(2)}',
+            key: const ValueKey<String>('shift-close-variance-summary'),
+          ),
+          const SizedBox(height: 8),
+          const Text('实收现金与应有现金不一致，请填写差异原因后确认关班。'),
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey<String>('shift-close-variance-reason'),
+            controller: _reasonController,
+            decoration: const InputDecoration(
+              labelText: '差异原因',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_errorText != null) {
+                setState(() => _errorText = null);
+              }
+            },
+          ),
+          if (_errorText != null) ...<Widget>[
+            const SizedBox(height: 12),
+            Text(
+              _errorText!,
+              key: const ValueKey<String>('shift-close-variance-error'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          key: const ValueKey<String>('shift-close-variance-cancel'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('返回修改'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('shift-close-variance-confirm'),
+          onPressed: _confirm,
+          child: const Text('确认关班'),
         ),
       ],
     );

@@ -117,7 +117,11 @@ class ShiftRepository {
   }
 
   /// 关班：计算应有现金与差异，写入 `shift.closed`。
-  ShiftRecord closeShift({required String shiftId, required num closingCash}) {
+  ShiftRecord closeShift({
+    required String shiftId,
+    required num closingCash,
+    String? varianceReason,
+  }) {
     final LedgerProjection ledger = _ledger();
     final ShiftRecord? shift = ledger.shifts.shift(shiftId);
     if (shift == null) {
@@ -132,6 +136,7 @@ class ShiftRepository {
     final ShiftReport? report = ledger.shiftReport(shiftId);
     final num expectedCash = report?.expectedCash ?? shift.openingCash;
     final num variance = closingCash - expectedCash;
+    final String? reason = varianceReason?.trim();
     _eventStore.appendNew(
       storeId: _storeId,
       deviceId: _deviceId,
@@ -141,6 +146,7 @@ class ShiftRepository {
         'closing_cash': closingCash,
         'expected_cash': expectedCash,
         'variance': variance,
+        if (reason != null && reason.isNotEmpty) 'variance_reason': reason,
       },
       now: _clock(),
     );
