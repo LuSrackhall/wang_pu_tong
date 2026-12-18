@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger_core/ledger_core.dart';
 import 'package:pos_app/features/checkout/domain/checkout_models.dart';
 import 'package:pos_app/features/checkout/domain/receipt.dart';
 import 'package:pos_app/platform/hardware_settings.dart';
@@ -27,13 +28,19 @@ ReceiptDocument _receipt() {
     saleId: 'sale-001',
     storeId: 'store-001',
     operatorId: 'op-001',
-    lines: const <ReceiptLine>[
-      ReceiptLine(name: 'Test', sku: 'SKU-1', qty: 1, unitPrice: 10, total: 10),
+    lines: <ReceiptLine>[
+      ReceiptLine(
+        name: 'Test',
+        sku: 'SKU-1',
+        qty: 1,
+        unitPrice: Money.fromYuan(10),
+        total: Money.fromYuan(10),
+      ),
     ],
-    payments: const <CheckoutPayment>[
-      CheckoutPayment(method: PaymentMethods.cash, amount: 10),
+    payments: <CheckoutPayment>[
+      CheckoutPayment(method: PaymentMethods.cash, amount: Money.fromYuan(10)),
     ],
-    total: 10,
+    total: Money.fromYuan(10),
     createdAt: DateTime(2026, 12, 13, 9, 30),
   );
 }

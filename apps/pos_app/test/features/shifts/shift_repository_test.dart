@@ -71,7 +71,10 @@ void main() {
   });
 
   test('开班写入 shift.opened 事件并成为当前班次', () {
-    final shift = shifts.openShift(operatorId: '店员小王', openingCash: 100);
+    final shift = shifts.openShift(
+      operatorId: '店员小王',
+      openingCash: Money.fromYuan(100),
+    );
 
     final event = store
         .eventsForDevice('device-test')
@@ -84,9 +87,9 @@ void main() {
   });
 
   test('重复开班被拒绝且不写事件', () {
-    shifts.openShift(operatorId: '店员', openingCash: 0);
+    shifts.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     expect(
-      () => shifts.openShift(operatorId: '店员', openingCash: 0),
+      () => shifts.openShift(operatorId: '店员', openingCash: Money.fromYuan(0)),
       throwsA(isA<ShiftException>()),
     );
     expect(
@@ -99,20 +102,30 @@ void main() {
 
   test('无班次或重复关班被拒绝', () {
     expect(
-      () => shifts.closeShift(shiftId: 'missing', closingCash: 0),
+      () =>
+          shifts.closeShift(shiftId: 'missing', closingCash: Money.fromYuan(0)),
       throwsA(isA<ShiftException>()),
     );
-    final shift = shifts.openShift(operatorId: '店员', openingCash: 10);
-    shifts.closeShift(shiftId: shift.shiftId, closingCash: 10);
+    final shift = shifts.openShift(
+      operatorId: '店员',
+      openingCash: Money.fromYuan(10),
+    );
+    shifts.closeShift(shiftId: shift.shiftId, closingCash: Money.fromYuan(10));
     expect(shifts.currentOpenShift(), isNull);
     expect(
-      () => shifts.closeShift(shiftId: shift.shiftId, closingCash: 10),
+      () => shifts.closeShift(
+        shiftId: shift.shiftId,
+        closingCash: Money.fromYuan(10),
+      ),
       throwsA(isA<ShiftException>()),
     );
   });
 
   test('关班计算应有现金与现金差异，非现金不进入现金汇总', () {
-    final shift = shifts.openShift(operatorId: '店员', openingCash: 100);
+    final shift = shifts.openShift(
+      operatorId: '店员',
+      openingCash: Money.fromYuan(100),
+    );
     store.appendNew(
       storeId: 'store-test',
       deviceId: 'device-test',
@@ -147,12 +160,15 @@ void main() {
       ),
     );
 
-    expect(shifts.expectedCashFor(shift.shiftId), 120);
-    final closed = shifts.closeShift(shiftId: shift.shiftId, closingCash: 125);
+    expect(shifts.expectedCashFor(shift.shiftId), Money.fromYuan(120));
+    final closed = shifts.closeShift(
+      shiftId: shift.shiftId,
+      closingCash: Money.fromYuan(125),
+    );
     expect(closed.closed, isTrue);
-    expect(closed.reportedExpectedCash, 120);
-    expect(closed.closingCash, 125);
-    expect(closed.reportedVariance, 5);
+    expect(closed.reportedExpectedCash, Money.fromYuan(120));
+    expect(closed.closingCash, Money.fromYuan(125));
+    expect(closed.reportedVariance, Money.fromYuan(5));
 
     final event = store
         .eventsForDevice('device-test')
@@ -164,7 +180,10 @@ void main() {
   });
 
   test('购物车有未结商品时拒绝关班', () {
-    final shift = shifts.openShift(operatorId: '店员', openingCash: 100);
+    final shift = shifts.openShift(
+      operatorId: '店员',
+      openingCash: Money.fromYuan(100),
+    );
     final checkoutStore = CheckoutLocalStore(store.database);
     checkoutStore.save(
       CartDraft(
@@ -180,14 +199,17 @@ void main() {
             sku: 'SKU-1',
             name: '可口可乐',
             qty: 1,
-            unitPrice: 3.5,
+            unitPrice: Money.cents(350),
           ),
         ],
       ),
     );
 
     expect(
-      () => shifts.closeShift(shiftId: shift.shiftId, closingCash: 100),
+      () => shifts.closeShift(
+        shiftId: shift.shiftId,
+        closingCash: Money.fromYuan(100),
+      ),
       throwsA(isA<ShiftException>()),
     );
     expect(shifts.currentOpenShift()!.shiftId, shift.shiftId);
@@ -200,15 +222,18 @@ void main() {
   });
 
   test('关班现金差异可记录差异原因', () {
-    final shift = shifts.openShift(operatorId: '店员', openingCash: 100);
+    final shift = shifts.openShift(
+      operatorId: '店员',
+      openingCash: Money.fromYuan(100),
+    );
 
     final closed = shifts.closeShift(
       shiftId: shift.shiftId,
-      closingCash: 95,
+      closingCash: Money.fromYuan(95),
       varianceReason: '  找零误差  ',
     );
 
-    expect(closed.reportedVariance, -5);
+    expect(closed.reportedVariance, Money.fromYuan(-5));
     final event = store
         .eventsForDevice('device-test')
         .singleWhere((event) => event.type == 'shift.closed');

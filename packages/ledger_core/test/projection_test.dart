@@ -171,13 +171,13 @@ void main() {
       expect(product, isNotNull);
       expect(product!.sku, 'SKU-p1');
       expect(product.name, '测试商品');
-      expect(product.currentPrice, 11.5);
+      expect(product.currentPrice, Money.fromYuan(11.5));
 
       final history = projection.products.priceHistory('p1');
       expect(history, hasLength(2));
-      expect(history[0].oldPrice, 10);
-      expect(history[0].newPrice, 12);
-      expect(history[1].newPrice, 11.5);
+      expect(history[0].oldPrice, Money.fromYuan(10));
+      expect(history[0].newPrice, Money.fromYuan(12));
+      expect(history[1].newPrice, Money.fromYuan(11.5));
     });
 
     test('product.updated 按字段级 LWW 合并并保留审计历史', () {
@@ -378,15 +378,15 @@ void main() {
       ]);
 
       final summary = projection.sales.summary;
-      expect(summary.grossSales, 150);
-      expect(summary.returnsTotal, 30);
-      expect(summary.voidsTotal, 50);
-      expect(summary.netSales, 70);
+      expect(summary.grossSales, Money.fromYuan(150));
+      expect(summary.returnsTotal, Money.fromYuan(30));
+      expect(summary.voidsTotal, Money.fromYuan(50));
+      expect(summary.netSales, Money.fromYuan(70));
       expect(summary.saleCount, 2);
       expect(summary.returnCount, 1);
       expect(summary.voidCount, 1);
-      expect(summary.paymentTotals['cash'], 70);
-      expect(summary.paymentTotals['card'], 0);
+      expect(summary.paymentTotals['cash'], Money.fromYuan(70));
+      expect(summary.paymentTotals['card'], Money.fromYuan(0));
     });
 
     test('退货与冲正归入原收银单所属班次', () {
@@ -418,15 +418,15 @@ void main() {
       ]);
 
       final first = projection.sales.summaryForShift('shift-1');
-      expect(first.grossSales, 100);
-      expect(first.returnsTotal, 30);
-      expect(first.voidsTotal, 0);
-      expect(first.netSales, 70);
+      expect(first.grossSales, Money.fromYuan(100));
+      expect(first.returnsTotal, Money.fromYuan(30));
+      expect(first.voidsTotal, Money.fromYuan(0));
+      expect(first.netSales, Money.fromYuan(70));
 
       final second = projection.sales.summaryForShift('shift-2');
-      expect(second.grossSales, 50);
-      expect(second.voidsTotal, 50);
-      expect(second.netSales, 0);
+      expect(second.grossSales, Money.fromYuan(50));
+      expect(second.voidsTotal, Money.fromYuan(50));
+      expect(second.netSales, Money.fromYuan(0));
     });
 
     test('按日汇总以事件 occurredAt 归日', () {
@@ -454,11 +454,14 @@ void main() {
       ]);
 
       final summaries = projection.dailySummaries();
-      expect(summaries['2026-03-01']!.netSales, 100);
-      expect(summaries['2026-03-02']!.grossSales, 50);
-      expect(summaries['2026-03-02']!.returnsTotal, 20);
-      expect(summaries['2026-03-02']!.netSales, 30);
-      expect(projection.sales.summaryForDate(dayOne).netSales, 100);
+      expect(summaries['2026-03-01']!.netSales, Money.fromYuan(100));
+      expect(summaries['2026-03-02']!.grossSales, Money.fromYuan(50));
+      expect(summaries['2026-03-02']!.returnsTotal, Money.fromYuan(20));
+      expect(summaries['2026-03-02']!.netSales, Money.fromYuan(30));
+      expect(
+        projection.sales.summaryForDate(dayOne).netSales,
+        Money.fromYuan(100),
+      );
     });
   });
 
@@ -495,12 +498,12 @@ void main() {
       final shift = projection.shifts.shift('shift-1')!;
       expect(shift.openedEventId, isNotEmpty);
       expect(shift.closed, isTrue);
-      expect(shift.closingCash, 280);
+      expect(shift.closingCash, Money.fromYuan(280));
 
       final report = projection.shiftReport('shift-1')!;
-      expect(report.expectedCash, 280);
-      expect(report.sales.grossSales, 120);
-      expect(report.sales.paymentTotals['cash'], 80);
+      expect(report.expectedCash, Money.fromYuan(280));
+      expect(report.sales.grossSales, Money.fromYuan(120));
+      expect(report.sales.paymentTotals['cash'], Money.fromYuan(80));
     });
   });
 
@@ -541,8 +544,8 @@ void main() {
       expect(forward.snapshot().contentHash, reversed.snapshot().contentHash);
       expect(forward.snapshot().contentHash, shuffled.snapshot().contentHash);
       expect(forward.inventory.stockFor('p1'), 5);
-      expect(forward.products.product('p1')!.currentPrice, 12);
-      expect(forward.sales.grossSales, 30);
+      expect(forward.products.product('p1')!.currentPrice, Money.fromYuan(12));
+      expect(forward.sales.grossSales, Money.fromYuan(30));
     });
 
     test('跨设备事件按 HLC 全序合并且结果确定', () {
@@ -574,7 +577,7 @@ void main() {
       final reversed = LedgerProjection.rebuild(events.reversed);
 
       expect(forward.snapshot().contentHash, reversed.snapshot().contentHash);
-      expect(forward.products.product('p1')!.currentPrice, 13);
+      expect(forward.products.product('p1')!.currentPrice, Money.fromYuan(13));
       expect(forward.inventory.stockFor('p1'), 2);
       expect(forward.versionVector, <String, int>{
         'device-a': 2,
@@ -592,7 +595,7 @@ void main() {
       projection.applyAll(<LedgerEvent>[event, event]);
 
       expect(projection.appliedEventCount, 1);
-      expect(projection.sales.grossSales, 100);
+      expect(projection.sales.grossSales, Money.fromYuan(100));
     });
 
     test('快照恢复后回放尾部事件与全量重建一致', () {
@@ -633,8 +636,8 @@ void main() {
       expect(restored.snapshot().contentHash, full.snapshot().contentHash);
       expect(restored.appliedEventCount, 5);
       expect(restored.inventory.stockFor('p1'), 5);
-      expect(restored.products.product('p1')!.currentPrice, 12);
-      expect(restored.sales.summary.netSales, 20);
+      expect(restored.products.product('p1')!.currentPrice, Money.fromYuan(12));
+      expect(restored.sales.summary.netSales, Money.fromYuan(20));
     });
 
     test('投影快照 JSON 往返保持内容哈希一致', () {

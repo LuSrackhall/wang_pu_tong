@@ -1,5 +1,6 @@
 import '../event.dart';
 import '../hlc.dart';
+import '../money.dart';
 import 'projection_support.dart';
 
 /// 班次投影记录。
@@ -7,7 +8,7 @@ final class ShiftRecord {
   ShiftRecord._({
     required this.shiftId,
     required String operatorId,
-    required num openingCash,
+    required Money openingCash,
     required DateTime openedAt,
     required String openedEventId,
     required Hlc? openedHlc,
@@ -20,43 +21,47 @@ final class ShiftRecord {
   final String shiftId;
 
   String _operatorId;
-  num _openingCash;
+  Money _openingCash;
   DateTime _openedAt;
   String _openedEventId;
   Hlc? _openedHlc;
 
   bool _closed = false;
   DateTime? _closedAt;
-  num? _closingCash;
-  num? _reportedExpectedCash;
-  num? _reportedVariance;
+  Money? _closingCash;
+  Money? _reportedExpectedCash;
+  Money? _reportedVariance;
   String? _closedEventId;
   Hlc? _closedHlc;
 
   String get operatorId => _operatorId;
-  num get openingCash => _openingCash;
+  Money get openingCash => _openingCash;
   DateTime get openedAt => _openedAt;
   String get openedEventId => _openedEventId;
   Hlc? get openedHlc => _openedHlc;
   bool get closed => _closed;
   DateTime? get closedAt => _closedAt;
-  num? get closingCash => _closingCash;
-  num? get reportedExpectedCash => _reportedExpectedCash;
-  num? get reportedVariance => _reportedVariance;
+  Money? get closingCash => _closingCash;
+  Money? get reportedExpectedCash => _reportedExpectedCash;
+  Money? get reportedVariance => _reportedVariance;
   String? get closedEventId => _closedEventId;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'shift_id': shiftId,
     'operator_id': _operatorId,
-    'opening_cash': _openingCash,
+    'opening_cash': _openingCash.toYuan(),
+    'opening_cash_cents': _openingCash.cents,
     'opened_at': _openedAt.toUtc().toIso8601String(),
     'opened_event_id': _openedEventId,
     'opened_hlc': _openedHlc?.toJson(),
     'closed': _closed,
     'closed_at': _closedAt?.toUtc().toIso8601String(),
-    'closing_cash': _closingCash,
-    'reported_expected_cash': _reportedExpectedCash,
-    'reported_variance': _reportedVariance,
+    'closing_cash': _closingCash?.toYuan(),
+    'closing_cash_cents': _closingCash?.cents,
+    'reported_expected_cash': _reportedExpectedCash?.toYuan(),
+    'reported_expected_cash_cents': _reportedExpectedCash?.cents,
+    'reported_variance': _reportedVariance?.toYuan(),
+    'reported_variance_cents': _reportedVariance?.cents,
     'closed_event_id': _closedEventId,
     'closed_hlc': _closedHlc?.toJson(),
   };
@@ -67,7 +72,7 @@ final class ShiftRecord {
     final record = ShiftRecord._(
       shiftId: projectionString(json, 'shift_id'),
       operatorId: projectionString(json, 'operator_id'),
-      openingCash: projectionNumber(json, 'opening_cash'),
+      openingCash: projectionMoney(json, 'opening_cash'),
       openedAt: DateTime.parse(projectionString(json, 'opened_at')).toUtc(),
       openedEventId: projectionString(json, 'opened_event_id'),
       openedHlc: openedHlcJson is Map
@@ -78,15 +83,15 @@ final class ShiftRecord {
     if (json['closed_at'] is String) {
       record._closedAt = DateTime.parse(json['closed_at'] as String).toUtc();
     }
-    if (json['closing_cash'] is num) {
-      record._closingCash = json['closing_cash'] as num;
-    }
-    if (json['reported_expected_cash'] is num) {
-      record._reportedExpectedCash = json['reported_expected_cash'] as num;
-    }
-    if (json['reported_variance'] is num) {
-      record._reportedVariance = json['reported_variance'] as num;
-    }
+    record._closingCash = projectionOptionalMoney(json, 'closing_cash');
+    record._reportedExpectedCash = projectionOptionalMoney(
+      json,
+      'reported_expected_cash',
+    );
+    record._reportedVariance = projectionOptionalMoney(
+      json,
+      'reported_variance',
+    );
     if (json['closed_event_id'] is String) {
       record._closedEventId = json['closed_event_id'] as String;
     }
@@ -129,7 +134,7 @@ final class ShiftProjection {
       () => ShiftRecord._(
         shiftId: shiftId,
         operatorId: '',
-        openingCash: 0,
+        openingCash: Money.zero,
         openedAt: event.occurredAt,
         openedEventId: '',
         openedHlc: null,
@@ -146,7 +151,7 @@ final class ShiftProjection {
       return;
     }
     record._operatorId = projectionString(payload, 'operator_id');
-    record._openingCash = projectionNumber(payload, 'opening_cash');
+    record._openingCash = projectionMoney(payload, 'opening_cash');
     record._openedAt = event.occurredAt;
     record._openedEventId = event.eventId;
     record._openedHlc = event.hlc;
@@ -161,9 +166,9 @@ final class ShiftProjection {
     }
     record._closed = true;
     record._closedAt = event.occurredAt;
-    record._closingCash = projectionNumber(payload, 'closing_cash');
-    record._reportedExpectedCash = projectionNumber(payload, 'expected_cash');
-    record._reportedVariance = projectionNumber(payload, 'variance');
+    record._closingCash = projectionMoney(payload, 'closing_cash');
+    record._reportedExpectedCash = projectionMoney(payload, 'expected_cash');
+    record._reportedVariance = projectionMoney(payload, 'variance');
     record._closedEventId = event.eventId;
     record._closedHlc = event.hlc;
   }

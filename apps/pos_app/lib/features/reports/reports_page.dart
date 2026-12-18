@@ -1,6 +1,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ledger_core/ledger_core.dart';
 
 import '../backup/data/backup_file_service.dart';
 import '../settings/application/staff_role_controller.dart';
@@ -739,7 +740,7 @@ class _SectionCard extends StatelessWidget {
 class _PaymentSummary extends StatelessWidget {
   const _PaymentSummary({required this.totals});
 
-  final Map<String, num> totals;
+  final Map<String, Money> totals;
 
   @override
   Widget build(BuildContext context) {
@@ -750,7 +751,7 @@ class _PaymentSummary extends StatelessWidget {
 class _PaymentLines extends StatelessWidget {
   const _PaymentLines({required this.totals});
 
-  final Map<String, num> totals;
+  final Map<String, Money> totals;
 
   @override
   Widget build(BuildContext context) {
@@ -825,12 +826,11 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-String _money(num value) =>
-    (value.abs() < moneyEpsilon ? 0 : value).toStringAsFixed(2);
+String _money(Money value) => value.toStringAsFixed(2);
 
-String _optionalMoney(num? value) => value == null ? '—' : _money(value);
+String _optionalMoney(Money? value) => value == null ? '—' : _money(value);
 
-String _paymentText(Map<String, num> totals) {
+String _paymentText(Map<String, Money> totals) {
   if (totals.isEmpty) {
     return '无';
   }

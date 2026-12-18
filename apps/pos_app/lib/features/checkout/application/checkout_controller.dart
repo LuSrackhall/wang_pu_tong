@@ -114,7 +114,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
   /// 不修改商品档案售价，也不产生 price.changed。
   Future<void> overridePrice({
     required String productId,
-    required num newPrice,
+    required Money newPrice,
     required String operatorId,
     required String authorizationCode,
   }) async {
@@ -136,7 +136,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     if (line == null) {
       throw CheckoutException('商品不在购物车中');
     }
-    if (newPrice < 0) {
+    if (newPrice.isNegative) {
       throw CheckoutException('单价不能为负数');
     }
     final operator = operatorId.trim();

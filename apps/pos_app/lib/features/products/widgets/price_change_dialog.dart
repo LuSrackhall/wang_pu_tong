@@ -8,7 +8,7 @@ import '../product_formatters.dart';
 class PriceChangeRequest {
   const PriceChangeRequest({required this.newPrice, required this.operatorId});
 
-  final num newPrice;
+  final Money newPrice;
   final String operatorId;
 }
 
@@ -112,11 +112,11 @@ class _PriceChangeDialogState extends State<_PriceChangeDialog> {
     if (text.isEmpty) {
       return '请输入新售价';
     }
-    final price = double.tryParse(text);
+    final price = Money.tryParseYuan(text);
     if (price == null) {
       return '请输入有效金额';
     }
-    if (price < 0) {
+    if (price.isNegative) {
       return '售价不能为负数';
     }
     if (price == widget.product.currentPrice) {
@@ -131,7 +131,7 @@ class _PriceChangeDialogState extends State<_PriceChangeDialog> {
     }
     Navigator.of(context).pop(
       PriceChangeRequest(
-        newPrice: double.parse(_priceController.text.trim()),
+        newPrice: Money.tryParseYuan(_priceController.text.trim())!,
         operatorId: _operatorController.text.trim(),
       ),
     );

@@ -29,7 +29,7 @@ void main() {
         name: '可口可乐',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 3.5,
+        initialPrice: Money.fromYuan(3.5),
       );
 
       final events = store.eventsForDevice('device-test');
@@ -42,7 +42,7 @@ void main() {
 
       final listed = repository.listProducts().single;
       expect(listed.productId, product.productId);
-      expect(listed.currentPrice, 3.5);
+      expect(listed.currentPrice, Money.fromYuan(3.5));
       expect(listed.active, isTrue);
     });
 
@@ -55,7 +55,7 @@ void main() {
         name: '可口可乐',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 3.5,
+        initialPrice: Money.fromYuan(3.5),
         initialStock: 12,
       );
 
@@ -83,7 +83,7 @@ void main() {
         name: '可口可乐',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 3.5,
+        initialPrice: Money.fromYuan(3.5),
       );
 
       expect(store.eventsForDevice('device-test'), hasLength(1));
@@ -99,7 +99,7 @@ void main() {
           name: '可口可乐',
           category: '饮料',
           unit: '瓶',
-          initialPrice: 3.5,
+          initialPrice: Money.fromYuan(3.5),
           initialStock: -1,
         ),
         throwsArgumentError,
@@ -115,7 +115,7 @@ void main() {
         name: '可口可乐',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 3.5,
+        initialPrice: Money.fromYuan(3.5),
       );
 
       repository.updateProduct(
@@ -162,7 +162,7 @@ void main() {
         name: '可口可乐',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 3.5,
+        initialPrice: Money.fromYuan(3.5),
       );
 
       repository.setActive(product.productId, false);
@@ -189,12 +189,12 @@ void main() {
         name: '可口可乐',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 3.5,
+        initialPrice: Money.fromYuan(3.5),
       );
 
       repository.changePrice(
         productId: product.productId,
-        newPrice: 4.0,
+        newPrice: Money.fromYuan(4.0),
         operatorId: '王五',
         effectiveAt: DateTime.utc(2026, 1, 2, 3, 4),
       );
@@ -209,11 +209,14 @@ void main() {
 
       final history = repository.priceHistory(product.productId);
       expect(history, hasLength(1));
-      expect(history.single.oldPrice, 3.5);
-      expect(history.single.newPrice, 4.0);
+      expect(history.single.oldPrice, Money.fromYuan(3.5));
+      expect(history.single.newPrice, Money.fromYuan(4.0));
       expect(history.single.operatorId, '王五');
 
-      expect(repository.listProducts().single.currentPrice, 4.0);
+      expect(
+        repository.listProducts().single.currentPrice,
+        Money.fromYuan(4.0),
+      );
     });
 
     test('多次改价保留完整价格历史', () {
@@ -224,29 +227,32 @@ void main() {
         name: '可口可乐',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 3.5,
+        initialPrice: Money.fromYuan(3.5),
       );
 
       repository.changePrice(
         productId: product.productId,
-        newPrice: 4.0,
+        newPrice: Money.fromYuan(4.0),
         operatorId: '张三',
       );
       repository.changePrice(
         productId: product.productId,
-        newPrice: 5.0,
+        newPrice: Money.fromYuan(5.0),
         operatorId: '李四',
       );
 
       final history = repository.priceHistory(product.productId);
       expect(history, hasLength(2));
-      expect(history[0].oldPrice, 3.5);
-      expect(history[0].newPrice, 4.0);
+      expect(history[0].oldPrice, Money.fromYuan(3.5));
+      expect(history[0].newPrice, Money.fromYuan(4.0));
       expect(history[0].operatorId, '张三');
-      expect(history[1].oldPrice, 4.0);
-      expect(history[1].newPrice, 5.0);
+      expect(history[1].oldPrice, Money.fromYuan(4.0));
+      expect(history[1].newPrice, Money.fromYuan(5.0));
       expect(history[1].operatorId, '李四');
-      expect(repository.listProducts().single.currentPrice, 5.0);
+      expect(
+        repository.listProducts().single.currentPrice,
+        Money.fromYuan(5.0),
+      );
     });
 
     test('所有变更事件按序追加且不修改历史', () {
@@ -257,7 +263,7 @@ void main() {
         name: '可口可乐',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 3.5,
+        initialPrice: Money.fromYuan(3.5),
       );
 
       repository.updateProduct(
@@ -270,7 +276,7 @@ void main() {
       repository.setActive(product.productId, false);
       repository.changePrice(
         productId: product.productId,
-        newPrice: 4.0,
+        newPrice: Money.fromYuan(4.0),
         operatorId: '王五',
       );
 
@@ -297,11 +303,11 @@ void main() {
         name: '可口可乐',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 3.5,
+        initialPrice: Money.fromYuan(3.5),
       );
       firstRepository.changePrice(
         productId: product.productId,
-        newPrice: 4.0,
+        newPrice: Money.fromYuan(4.0),
         operatorId: '王五',
       );
       firstStore.database.dispose();
@@ -313,12 +319,12 @@ void main() {
       final restored = secondRepository.listProducts().single;
       expect(restored.productId, product.productId);
       expect(restored.name, '可口可乐');
-      expect(restored.currentPrice, 4.0);
+      expect(restored.currentPrice, Money.fromYuan(4.0));
 
       final history = secondRepository.priceHistory(product.productId);
       expect(history, hasLength(1));
-      expect(history.single.oldPrice, 3.5);
-      expect(history.single.newPrice, 4.0);
+      expect(history.single.oldPrice, Money.fromYuan(3.5));
+      expect(history.single.newPrice, Money.fromYuan(4.0));
       expect(history.single.operatorId, '王五');
       expect(secondStore.count(), 2);
     });
@@ -333,7 +339,7 @@ void main() {
           name: '可口可乐',
           category: '饮料',
           unit: '瓶',
-          initialPrice: 3.5,
+          initialPrice: Money.fromYuan(3.5),
         ),
         throwsArgumentError,
       );
@@ -343,7 +349,7 @@ void main() {
           name: '',
           category: '饮料',
           unit: '瓶',
-          initialPrice: 3.5,
+          initialPrice: Money.fromYuan(3.5),
         ),
         throwsArgumentError,
       );
@@ -353,7 +359,7 @@ void main() {
           name: '可口可乐',
           category: '饮料',
           unit: '瓶',
-          initialPrice: -1,
+          initialPrice: Money.fromYuan(-1),
         ),
         throwsArgumentError,
       );
@@ -364,12 +370,12 @@ void main() {
         name: '可口可乐',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 3.5,
+        initialPrice: Money.fromYuan(3.5),
       );
       expect(
         () => repository.changePrice(
           productId: product.productId,
-          newPrice: 3.5,
+          newPrice: Money.fromYuan(3.5),
           operatorId: '王五',
         ),
         throwsArgumentError,
@@ -377,7 +383,7 @@ void main() {
       expect(
         () => repository.changePrice(
           productId: product.productId,
-          newPrice: 4.0,
+          newPrice: Money.fromYuan(4.0),
           operatorId: ' ',
         ),
         throwsArgumentError,
@@ -395,7 +401,7 @@ void main() {
         name: 'Z 商品',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 10,
+        initialPrice: Money.fromYuan(10),
       );
 
       expect(
@@ -404,7 +410,7 @@ void main() {
           name: 'A 商品',
           category: '饮料',
           unit: '瓶',
-          initialPrice: 12,
+          initialPrice: Money.fromYuan(12),
         ),
         throwsA(isA<ProductValidationException>()),
       );
@@ -420,14 +426,14 @@ void main() {
         name: '商品 A',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 10,
+        initialPrice: Money.fromYuan(10),
       );
       repository.createProduct(
         sku: 'SKU-B',
         name: '商品 B',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 12,
+        initialPrice: Money.fromYuan(12),
       );
 
       expect(
@@ -455,7 +461,7 @@ void main() {
         name: 'Z 商品',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 10,
+        initialPrice: Money.fromYuan(10),
       );
       // 绕过仓储校验直接写入历史重复 SKU 事件，模拟历史数据。
       store.appendNew(
@@ -501,14 +507,14 @@ void main() {
         name: '商品 A',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 3.5,
+        initialPrice: Money.fromYuan(3.5),
       );
       repository.createProduct(
         sku: 'SKU-002',
         name: '商品 B',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 4.5,
+        initialPrice: Money.fromYuan(4.5),
       );
 
       expect(
@@ -534,7 +540,7 @@ void main() {
         name: '商品 A',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 10,
+        initialPrice: Money.fromYuan(10),
       );
       store.appendNew(
         storeId: 'store-test',
