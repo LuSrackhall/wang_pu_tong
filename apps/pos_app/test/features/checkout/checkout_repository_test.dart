@@ -109,6 +109,114 @@ void main() {
       );
     });
 
+    test('结账按行数量扣减库存并记销售出库流水（0 库存成交后为负库存）', () {
+      final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct();
+      final draft = harness.draftWith(product, qty: 2);
+
+      harness.checkoutRepository.commitSale(
+        draft: draft,
+        operatorId: '店员小王',
+        payments: const <CheckoutPayment>[
+          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        ],
+        shiftId: 'shift-test',
+      );
+
+      final projection = SqliteProjectionStore(harness.store).restore();
+      expect(projection.inventory.stockFor(product.productId), -2);
+
+      final movements = projection.inventory.movementsFor(product.productId);
+      expect(movements, hasLength(1));
+      expect(movements.single.direction, 'out');
+      expect(movements.single.qty, 2);
+      expect(movements.single.delta, -2);
+      expect(movements.single.reason, '销售出库');
+      expect(movements.single.reference, draft.saleId);
+
+      final stockEvents = harness.store
+          .eventsForDevice('device-test')
+          .where((LedgerEvent event) => event.type == 'stock.moved')
+          .toList();
+      expect(stockEvents, hasLength(1));
+      expect(stockEvents.single.payload['operator_id'], '店员小王');
+      expect(
+        stockEvents.single.payload['movement_id'],
+        movements.single.movementId,
+      );
+    });
+
+    test('多行商品分别按各自数量扣减库存', () {
+      final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
+      addTearDown(harness.store.database.dispose);
+      final first = harness.createProduct(sku: '690000000001');
+      final second = harness.createProduct(sku: '690000000002');
+      final draft = harness.checkoutRepository.createDraft();
+      final populated = draft.copyWith(
+        lines: <CheckoutLine>[
+          CheckoutLine.fromProduct(first, qty: 2),
+          CheckoutLine.fromProduct(second, qty: 3),
+        ],
+      );
+      harness.checkoutRepository.saveDraft(populated);
+
+      harness.checkoutRepository.commitSale(
+        draft: populated,
+        operatorId: '店员小王',
+        payments: <CheckoutPayment>[
+          CheckoutPayment(method: PaymentMethods.cash, amount: populated.total),
+        ],
+        shiftId: 'shift-test',
+      );
+
+      final projection = SqliteProjectionStore(harness.store).restore();
+      expect(projection.inventory.stockFor(first.productId), -2);
+      expect(projection.inventory.stockFor(second.productId), -3);
+      expect(
+        projection.inventory.movementsFor(first.productId).single.delta,
+        -2,
+      );
+      expect(
+        projection.inventory.movementsFor(second.productId).single.delta,
+        -3,
+      );
+    });
+
+    test('重复提交同一草稿不重复扣减库存', () {
+      final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct();
+      final draft = harness.draftWith(product, qty: 2);
+
+      harness.checkoutRepository.commitSale(
+        draft: draft,
+        operatorId: '店员小王',
+        payments: const <CheckoutPayment>[
+          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        ],
+        shiftId: 'shift-test',
+      );
+      final second = harness.checkoutRepository.commitSale(
+        draft: draft,
+        operatorId: '店员小王',
+        payments: const <CheckoutPayment>[
+          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        ],
+        shiftId: 'shift-test',
+      );
+
+      expect(second.duplicate, isTrue);
+      final projection = SqliteProjectionStore(harness.store).restore();
+      expect(projection.inventory.stockFor(product.productId), -2);
+      expect(
+        harness.store
+            .eventsForDevice('device-test')
+            .where((LedgerEvent event) => event.type == 'stock.moved'),
+        hasLength(1),
+      );
+    });
+
     test('改价行在事件中保留原价与授权人', () {
       final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
       addTearDown(harness.store.database.dispose);
