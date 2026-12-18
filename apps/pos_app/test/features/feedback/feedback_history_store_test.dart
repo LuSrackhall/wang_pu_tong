@@ -197,6 +197,39 @@ void main() {
     expect(entry.status, FeedbackIssueState.unknown);
   });
 
+  test('「加入我的反馈」写入的 entry 重新加载后字段完整', () async {
+    final FeedbackHistoryEntry entry = FeedbackHistoryEntry(
+      feedbackId: 'WPT-FB-20261219-A12345',
+      kind: FeedbackKind.suggestion,
+      description: '收银页闪退',
+      createdAt: DateTime.utc(2026, 12, 19, 3),
+      issueNumber: 42,
+      issueUrl: 'https://github.com/LuSrackhall/wang_pu_tong/issues/42',
+      status: FeedbackIssueState.fixed,
+      lastCheckedAt: DateTime.utc(2026, 12, 19, 4),
+      issueUpdatedAt: DateTime.utc(2026, 12, 19, 4, 30),
+      fixVersion: '0.2.0',
+    );
+
+    await store.upsert(entry);
+    final List<FeedbackHistoryEntry> loaded = await store.load();
+
+    expect(loaded, hasLength(1));
+    final FeedbackHistoryEntry actual = loaded.single;
+    expect(actual.feedbackId, 'WPT-FB-20261219-A12345');
+    expect(actual.kind, FeedbackKind.suggestion);
+    expect(actual.description, '收银页闪退');
+    expect(actual.issueNumber, 42);
+    expect(
+      actual.issueUrl,
+      'https://github.com/LuSrackhall/wang_pu_tong/issues/42',
+    );
+    expect(actual.status, FeedbackIssueState.fixed);
+    expect(actual.lastCheckedAt, DateTime.utc(2026, 12, 19, 4));
+    expect(actual.issueUpdatedAt, DateTime.utc(2026, 12, 19, 4, 30));
+    expect(actual.fixVersion, '0.2.0');
+  });
+
   test('applyStatus 更新状态快照并清空未录入的 Issue 信息', () {
     final FeedbackHistoryEntry entry =
         _entry(

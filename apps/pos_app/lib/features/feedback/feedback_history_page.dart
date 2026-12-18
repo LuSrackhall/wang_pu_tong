@@ -1,6 +1,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'application/feedback_history_controller.dart';
 import 'data/feedback_history_store.dart';
@@ -91,6 +92,7 @@ class _HistoryBody extends ConsumerWidget {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
+          const _FeedbackRecoveryEntry(),
           if (lastRefreshError != null)
             _RefreshErrorBanner(message: lastRefreshError),
           const SizedBox(height: 48),
@@ -117,6 +119,7 @@ class _HistoryBody extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
+        const _FeedbackRecoveryEntry(),
         if (lastRefreshError != null)
           _RefreshErrorBanner(message: lastRefreshError),
         for (final FeedbackHistoryEntry entry in state.entries)
@@ -145,6 +148,25 @@ class _HistoryBody extends ConsumerWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(succeeded ? '已刷新 $feedbackId' : '状态刷新失败，已显示缓存状态，请稍后重试'),
+      ),
+    );
+  }
+}
+
+class _FeedbackRecoveryEntry extends StatelessWidget {
+  const _FeedbackRecoveryEntry();
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      key: const ValueKey<String>('feedback-recovery-entry'),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: ListTile(
+        leading: const Icon(Icons.manage_search_outlined),
+        title: const Text('找回我的反馈'),
+        subtitle: const Text('不依赖本地历史，按反馈编号或公开列表查找'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.push('/settings/feedback/recovery'),
       ),
     );
   }
@@ -227,7 +249,7 @@ class _HistoryCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                _StatusChip(
+                FeedbackStatusChip(
                   key: ValueKey<String>(
                     'feedback-history-status-${entry.feedbackId}',
                   ),
@@ -297,8 +319,8 @@ class _HistoryCard extends StatelessWidget {
   }
 }
 
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({super.key, required this.state});
+class FeedbackStatusChip extends StatelessWidget {
+  const FeedbackStatusChip({super.key, required this.state});
 
   final FeedbackIssueState state;
 
