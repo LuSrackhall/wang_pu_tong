@@ -83,7 +83,7 @@ void main() {
       await tapByKey(tester, 'checkout-price-confirm');
       await pumpUntilVisible(tester, find.text('本单优惠价已生效'));
       expectCheckoutTotal(tester, '¥6.00');
-      expect(find.text('本单优惠价 · 授权：店长'), findsOneWidget);
+      expect(find.text('授权：店长'), findsOneWidget);
     });
 
     await driver.step('挂单', () async {

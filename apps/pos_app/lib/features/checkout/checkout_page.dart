@@ -321,7 +321,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                         Padding(
                           padding: const EdgeInsets.only(left: 6),
                           child: Text(
-                            '本单优惠价 · 授权：${line.priceOverriddenBy}',
+                            '授权：${line.priceOverriddenBy}',
                             style: textTheme.bodySmall,
                           ),
                         ),
