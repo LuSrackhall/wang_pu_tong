@@ -24,7 +24,7 @@ CLI 是 agent，Dart 只提供它用 Bash 调用的底层工具。
 | `semantics.dart` | 语义树归一化：合成 transform 的绝对中心坐标 + 给 LLM 的文本摘要 |
 | `prompt.dart` | CLI 提示词（角色 + 目标 + 工具用法 + 预算 + report.agent.json 约定） |
 | `report_writer.dart` | report.md（三个固定小节）、report.json、run-meta.json |
-| `followup.dart` | 回路工具：把 `report.json` 渲染成 `e2e-followup-<run_id>.md` 待办清单（只读，不开 PR） |
+| `followup.dart` | 城市 triage 工具：把 `report.json` 渲染成 `e2e-followup-<run_id>.md` triage 记录清单（只读，不开 PR） |
 | `goals/*.md` | 4 个走查目标：new-store-first-sale / returns / stock-shift-report / blank-slate-explore |
 
 ## 运行
@@ -82,9 +82,9 @@ dart run tools/e2e_llm/run_e2e.dart \
 摄像头真扫码不作为 E2E 的验收项：用模拟条码数据代替（在扫描结果入口注入条码样本）；
 蓝牙、打印机等实体硬件：未验证（模拟器无对应硬件）。报告固定列出「未验证」项。
 
-## 回路：followup.dart
+## 城市 triage：followup.dart
 
-走查结束后，用 `followup.dart` 把 `report.json` 渲染成维护者可取舍的清单：
+走查结束后，LLM 用户视角 E2E 只负责把问题说清楚：用 `followup.dart` 把 `report.json` 渲染成 triage 记录清单，交回城市（Gas City）：
 
 ```bash
 dart run tools/e2e_llm/followup.dart e2e-artifacts/llm/<run_id>/report.json \
@@ -94,6 +94,6 @@ dart run tools/e2e_llm/followup.dart e2e-artifacts/llm/<run_id>/report.json \
 - 输出 `e2e-followup-<run_id>.md`（默认与 `report.json` 同目录，`--out` 可改）。
 - 只读 `report.json` 与同目录 `run-meta.json`（取 run_id / sha）；不改仓库、不开 PR。
 - `--run-url` 缺省时按 `GITHUB_SERVER_URL` / `GITHUB_REPOSITORY` / `GITHUB_RUN_ID` 拼，拼不出就留空待人工补。
-- 「建议固化的路径」标为「新增」候选、「过期应删的用例」标为「删减」候选；「应修的缺口」不进回路 PR，先单独修复或开 issue。
-- 后续流程（分支、PR 模板、loop-records）见 `docs/e2e.md` 的「LLM → 固定 E2E 回路」。
+- 城市入口：为报告建 triage bead（每个发现或汇总一条）→ 由 Mayor/规划判断：产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它 → 再由正常 bead → worker 流程去办。
+- 流程见 `docs/e2e.md` 的「LLM 用户视角 E2E 报告 → 城市 triage」。
 - 离线自检：`dart run tools/e2e_llm/self_check.dart` 覆盖 report 渲染与 followup 生成。

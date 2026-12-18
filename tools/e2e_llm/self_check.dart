@@ -168,7 +168,7 @@ void main() {
     '状态文件 JSON 往返',
   );
 
-  // 6) 回路清单：report.json → e2e-followup-<run_id>.md。
+  // 6) 城市 triage 记录：report.json → e2e-followup-<run_id>.md。
   final Map<String, Object?> reportJsonInput = <String, Object?>{
     'schema': 'e2e.llm-report.v1',
     'goal': '新店开张',
@@ -211,16 +211,27 @@ void main() {
   _check(
     followup.contains('补一条关班后购物车为空的断言') &&
         followup.contains('`## 建议固化的路径` 第 1 条'),
-    'followup 列出建议固化条目与报告段落',
+    'followup 列出 triage 条目与报告段落',
   );
   _check(
-    followup.contains('缺口（不在本 PR 处理）') &&
+    followup.contains('triage bead') &&
         followup.contains('组播信标 SocketException'),
-    'followup 缺口不进本 PR',
+    'followup 含 triage 入口与缺口条目',
   );
   _check(
-    followup.contains('loop-records.md') && followup.contains('E2E / Android'),
-    'followup 含提交前检查',
+    followup.contains('loop-records.md') && followup.contains('Mayor/规划'),
+    'followup 含 triage 判定与记录',
+  );
+  _check(
+    followup.contains('产品缺陷') &&
+        followup.contains('固定 E2E 缺口') &&
+        followup.contains('不采纳') &&
+        followup.contains('其它'),
+    'followup 含城市 triage 四类判定',
+  );
+  _check(
+    followup.contains('把问题说清楚') && followup.contains('城市（Gas City）'),
+    'followup 口径为交回城市 triage',
   );
   _check(
     renderFollowupMarkdown(
@@ -228,7 +239,7 @@ void main() {
       runMeta: <String, Object?>{},
       runId: 'local',
       runUrl: '',
-    ).contains('未提供；开 PR 前必须补上'),
+    ).contains('未提供；建 triage bead 前必须补上'),
     'followup 缺 run 链接时明确提示',
   );
   _check(defaultRunUrl('local').isEmpty, 'followup 本地 run 不编造链接');
