@@ -115,7 +115,11 @@ class CheckoutShiftBar extends ConsumerWidget {
     try {
       await ref
           .read(shiftsProvider.notifier)
-          .closeShift(shiftId: shift.shiftId, closingCash: request.closingCash);
+          .closeShift(
+            shiftId: shift.shiftId,
+            closingCash: request.closingCash,
+            varianceReason: request.varianceReason,
+          );
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,

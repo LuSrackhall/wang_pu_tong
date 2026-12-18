@@ -139,7 +139,11 @@ class ShiftPage extends ConsumerWidget {
     try {
       await ref
           .read(shiftsProvider.notifier)
-          .closeShift(shiftId: shift.shiftId, closingCash: request.closingCash);
+          .closeShift(
+            shiftId: shift.shiftId,
+            closingCash: request.closingCash,
+            varianceReason: request.varianceReason,
+          );
     } on ShiftException catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(

@@ -363,6 +363,10 @@ abstract final class EventSchemaRegistry {
         'closing_cash': PayloadField(PayloadFieldKind.number),
         'expected_cash': PayloadField(PayloadFieldKind.number),
         'variance': PayloadField(PayloadFieldKind.number),
+        'variance_reason': PayloadField(
+          PayloadFieldKind.string,
+          required: false,
+        ),
       },
     ),
     LedgerEventType.storeSettingsUpdated: EventPayloadSchema(
