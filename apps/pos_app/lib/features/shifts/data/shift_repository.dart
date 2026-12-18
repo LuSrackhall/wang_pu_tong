@@ -86,6 +86,11 @@ class ShiftRepository {
     return _ledger().shiftReport(shiftId)?.expectedCash;
   }
 
+  /// 指定班次的班结汇总（班次、销售汇总与应有现金）。
+  ShiftReport? shiftReportFor(String shiftId) {
+    return _ledger().shiftReport(shiftId);
+  }
+
   /// 开班：校验操作人与开班现金，写入 `shift.opened`。
   ShiftRecord openShift({
     required String operatorId,
