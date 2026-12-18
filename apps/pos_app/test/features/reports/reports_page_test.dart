@@ -89,6 +89,33 @@ void main() {
     expect(find.textContaining('已导出 JSON'), findsOneWidget);
   });
 
+  testWidgets('报表页同步差异标签展示 seq 缺口清单', (WidgetTester tester) async {
+    final ReportBundle bundle = buildFixtureBundle(
+      syncGaps: <String, List<SyncSeqGap>>{
+        'device-a': <SyncSeqGap>[
+          const SyncSeqGap(deviceId: 'device-a', startSeq: 2, endSeq: 4),
+        ],
+      },
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: ReportsPage(
+            dataSource: _FakeReportDataSource(bundle),
+            exportService: _FakeReportExportService(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('同步差异'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('同步差异 · device-a'), findsOneWidget);
+    expect(find.textContaining('seq 2–4'), findsOneWidget);
+    expect(find.text('缺失 3 条'), findsOneWidget);
+  });
+
   testWidgets('未注入 dataSource 时通过 reportDataSourceProvider 加载', (
     WidgetTester tester,
   ) async {
