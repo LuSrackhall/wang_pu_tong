@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
+import '../../checkout/application/checkout_controller.dart';
 import '../application/shift_controller.dart';
 import '../data/shift_repository.dart';
 import '../data/shift_repository_provider.dart';
@@ -114,6 +115,15 @@ class _CheckoutShiftBarState extends ConsumerState<CheckoutShiftBar> {
   }
 
   Future<void> _close(BuildContext context, ShiftRecord shift) async {
+    final CheckoutState? checkout = ref.read(checkoutControllerProvider).value;
+    if (checkout != null && checkout.cart.lines.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('购物车还有 ${checkout.cart.totalQty} 件未结商品，请先挂单或清空后再关班'),
+        ),
+      );
+      return;
+    }
     final ShiftRepository repository = await ref.read(
       shiftRepositoryProvider.future,
     );
