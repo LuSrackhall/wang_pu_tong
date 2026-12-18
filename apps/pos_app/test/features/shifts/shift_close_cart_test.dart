@@ -95,9 +95,12 @@ void main() {
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
-    shiftRepository.openShift(operatorId: '店员', openingCash: 100);
+    shiftRepository.openShift(
+      operatorId: '店员',
+      openingCash: Money.fromYuan(100),
+    );
     await pumpCheckout(tester);
     await addBarcode(tester);
 
@@ -131,7 +134,10 @@ void main() {
   });
 
   testWidgets('班次管理页购物车有未结商品时关班被拦截', (WidgetTester tester) async {
-    shiftRepository.openShift(operatorId: '店员', openingCash: 100);
+    shiftRepository.openShift(
+      operatorId: '店员',
+      openingCash: Money.fromYuan(100),
+    );
     final draft = checkoutRepository.createDraft().copyWith(
       lines: <CheckoutLine>[
         const CheckoutLine(
@@ -139,7 +145,7 @@ void main() {
           sku: 'SKU-1',
           name: '可口可乐',
           qty: 1,
-          unitPrice: 3.5,
+          unitPrice: Money.cents(350),
         ),
       ],
     );

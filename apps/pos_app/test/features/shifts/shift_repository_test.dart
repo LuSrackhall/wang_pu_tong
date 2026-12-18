@@ -180,7 +180,10 @@ void main() {
   });
 
   test('购物车有未结商品时拒绝关班', () {
-    final shift = shifts.openShift(operatorId: '店员', openingCash: 100);
+    final shift = shifts.openShift(
+      operatorId: '店员',
+      openingCash: Money.fromYuan(100),
+    );
     final checkoutStore = CheckoutLocalStore(store.database);
     checkoutStore.save(
       CartDraft(
@@ -196,14 +199,17 @@ void main() {
             sku: 'SKU-1',
             name: '可口可乐',
             qty: 1,
-            unitPrice: 3.5,
+            unitPrice: Money.cents(350),
           ),
         ],
       ),
     );
 
     expect(
-      () => shifts.closeShift(shiftId: shift.shiftId, closingCash: 100),
+      () => shifts.closeShift(
+        shiftId: shift.shiftId,
+        closingCash: Money.fromYuan(100),
+      ),
       throwsA(isA<ShiftException>()),
     );
     expect(shifts.currentOpenShift()!.shiftId, shift.shiftId);
