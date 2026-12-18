@@ -67,10 +67,7 @@ void main() {
     await controller.checkout(
       operatorId: '店员',
       payments: <CheckoutPayment>[
-        CheckoutPayment(
-          method: PaymentMethods.cash,
-          amount: Money.fromYuan(3),
-        ),
+        CheckoutPayment(method: PaymentMethods.cash, amount: Money.fromYuan(3)),
       ],
     );
 
