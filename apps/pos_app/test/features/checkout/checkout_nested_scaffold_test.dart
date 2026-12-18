@@ -50,9 +50,9 @@ void main() {
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
-    shiftRepository.openShift(operatorId: '店员', openingCash: 0);
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
 
     await tester.pumpWidget(
       ProviderScope(

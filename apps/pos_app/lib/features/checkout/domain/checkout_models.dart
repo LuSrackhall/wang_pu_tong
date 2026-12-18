@@ -1,8 +1,5 @@
 import 'package:ledger_core/ledger_core.dart';
 
-/// 金额统一保留到分，避免浮点误差进入事件账本。
-num roundMoney(num value) => (value * 100).roundToDouble() / 100;
-
 /// 面向用户的收银业务错误。
 final class CheckoutException implements Exception {
   CheckoutException(this.message);
@@ -41,7 +38,7 @@ final class CheckoutLine {
     required this.name,
     required this.qty,
     required this.unitPrice,
-    this.discount = 0,
+    this.discount = Money.zero,
     this.originalPrice,
     this.priceOverriddenBy,
   });
@@ -67,13 +64,13 @@ final class CheckoutLine {
       sku: _requireString(json, 'sku'),
       name: _requireString(json, 'name'),
       qty: _requireNumber(json, 'qty'),
-      unitPrice: _requireNumber(json, 'unit_price'),
+      unitPrice: _requireMoney(json, 'unit_price'),
       discount: json.containsKey('discount')
-          ? _requireNumber(json, 'discount')
-          : 0,
+          ? _requireMoney(json, 'discount')
+          : Money.zero,
       originalPrice: originalPrice == null
           ? null
-          : _asNumber(originalPrice, 'original_price'),
+          : _asMoney(originalPrice, 'original_price'),
       priceOverriddenBy: overriddenBy == null
           ? null
           : _asString(overriddenBy, 'price_overridden_by'),
@@ -87,11 +84,11 @@ final class CheckoutLine {
   final String sku;
   final String name;
   final num qty;
-  final num unitPrice;
-  final num discount;
+  final Money unitPrice;
+  final Money discount;
 
   /// 本单优惠前的原始单价；未改价时为 null。
-  final num? originalPrice;
+  final Money? originalPrice;
 
   /// 本单优惠价的授权人；未改价时为 null。
   final String? priceOverriddenBy;
@@ -99,7 +96,7 @@ final class CheckoutLine {
   bool get priceOverridden => originalPrice != null;
 
   /// 行金额 = 数量 × 单价 − 折扣。
-  num get total => roundMoney(qty * unitPrice - discount);
+  Money get total => unitPrice * qty - discount;
 
   CheckoutLine withQty(num value) {
     return CheckoutLine(
@@ -116,7 +113,7 @@ final class CheckoutLine {
   }
 
   CheckoutLine withPrice({
-    required num newPrice,
+    required Money newPrice,
     required String authorizedBy,
   }) {
     return CheckoutLine(
@@ -138,9 +135,12 @@ final class CheckoutLine {
     'sku': sku,
     'name': name,
     'qty': qty,
-    'unit_price': unitPrice,
-    'discount': discount,
-    if (originalPrice != null) 'original_price': originalPrice,
+    'unit_price': unitPrice.toYuan(),
+    'unit_price_cents': unitPrice.cents,
+    'discount': discount.toYuan(),
+    'discount_cents': discount.cents,
+    if (originalPrice != null) 'original_price': originalPrice!.toYuan(),
+    if (originalPrice != null) 'original_price_cents': originalPrice!.cents,
     if (priceOverriddenBy != null) 'price_overridden_by': priceOverriddenBy,
   };
 }
@@ -186,8 +186,8 @@ final class CartDraft {
   final DateTime updatedAt;
   final List<CheckoutLine> lines;
 
-  num get total =>
-      roundMoney(lines.fold<num>(0, (sum, line) => sum + line.total));
+  Money get total =>
+      lines.fold<Money>(Money.zero, (sum, line) => sum + line.total);
 
   num get totalQty => lines.fold<num>(0, (sum, line) => sum + line.qty);
 
@@ -235,11 +235,12 @@ final class CheckoutPayment {
   const CheckoutPayment({required this.method, required this.amount});
 
   final String method;
-  final num amount;
+  final Money amount;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'method': method,
-    'amount': amount,
+    'amount': amount.toYuan(),
+    'amount_cents': amount.cents,
   };
 }
 
@@ -290,6 +291,21 @@ num _asNumber(Object? value, String key) {
     throw FormatException('$key must be a number');
   }
   return value;
+}
+
+Money _requireMoney(Map<String, Object?> json, String key) {
+  final cents = json['${key}_cents'];
+  if (cents is int) {
+    return Money.cents(cents);
+  }
+  return _asMoney(json[key], key);
+}
+
+Money _asMoney(Object? value, String key) {
+  if (value is! num) {
+    throw FormatException('$key must be a number');
+  }
+  return Money.fromYuan(value);
 }
 
 DateTime _requireDateTime(Map<String, Object?> json, String key) {

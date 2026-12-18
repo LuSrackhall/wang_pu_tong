@@ -218,25 +218,25 @@ class CheckoutRepository {
       if (line.qty <= 0) {
         throw CheckoutException('商品「${line.name}」数量必须大于 0');
       }
-      if (line.unitPrice < 0) {
+      if (line.unitPrice.isNegative) {
         throw CheckoutException('商品「${line.name}」单价不能为负数');
       }
     }
     if (payments.isEmpty) {
       throw CheckoutException('请至少记录一种支付方式');
     }
-    num paid = 0;
+    Money paid = Money.zero;
     for (final payment in payments) {
       if (payment.method.trim().isEmpty) {
         throw CheckoutException('支付方式不能为空');
       }
-      if (payment.amount <= 0) {
+      if (payment.amount.cents <= 0) {
         throw CheckoutException('支付金额必须大于 0');
       }
       paid += payment.amount;
     }
     final total = draft.total;
-    if ((roundMoney(paid) - total).abs() > 0.005) {
+    if (paid != total) {
       throw CheckoutException('支付金额合计与应收金额不一致');
     }
 
@@ -282,20 +282,28 @@ class CheckoutRepository {
             'sku': line.sku,
             'name': line.name,
             'qty': line.qty,
-            'unit_price': line.unitPrice,
-            'discount': line.discount,
+            'unit_price': line.unitPrice.toYuan(),
+            'unit_price_cents': line.unitPrice.cents,
+            'discount': line.discount.toYuan(),
+            'discount_cents': line.discount.cents,
             if (line.priceOverridden)
               'price_override': <String, Object?>{
-                'original_price': line.originalPrice,
+                'original_price': line.originalPrice!.toYuan(),
+                'original_price_cents': line.originalPrice!.cents,
                 'authorized_by': line.priceOverriddenBy,
               },
           },
       ],
       'payments': <Object?>[
         for (final payment in payments)
-          <String, Object?>{'method': payment.method, 'amount': payment.amount},
+          <String, Object?>{
+            'method': payment.method,
+            'amount': payment.amount.toYuan(),
+            'amount_cents': payment.amount.cents,
+          },
       ],
-      'total': total,
+      'total': total.toYuan(),
+      'total_cents': total.cents,
       'operator_id': operator,
       'shift_id': shift,
     };
@@ -365,19 +373,22 @@ class CheckoutRepository {
           'line_id': draft.lines[index].lineId ?? '${draft.draftId}:$index',
           'product_id': draft.lines[index].productId,
           'qty': draft.lines[index].qty,
-          'unit_price': draft.lines[index].unitPrice,
-          'discount': draft.lines[index].discount,
+          'unit_price': draft.lines[index].unitPrice.toYuan(),
+          'discount': draft.lines[index].discount.toYuan(),
         }),
     ]..sort();
     return jsonEncode(<String, Object?>{
       'version': 2,
       'lines': lines,
-      'total': draft.total,
+      'total': draft.total.toYuan(),
       'operator_id': operatorId.trim(),
       'shift_id': shiftId.trim(),
       'payments': <Object?>[
         for (final payment in payments)
-          <String, Object?>{'method': payment.method, 'amount': payment.amount},
+          <String, Object?>{
+            'method': payment.method,
+            'amount': payment.amount.toYuan(),
+          },
       ],
     });
   }

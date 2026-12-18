@@ -128,14 +128,17 @@ final class SyncDeviceReconciliation {
     'event_set_fingerprint': eventSetFingerprint,
     'projection_fingerprint': projectionFingerprint,
     'sales': <String, Object?>{
-      'gross_sales': sales.grossSales,
-      'returns_total': sales.returnsTotal,
-      'voids_total': sales.voidsTotal,
-      'net_sales': sales.netSales,
+      'gross_sales': sales.grossSales.toYuan(),
+      'returns_total': sales.returnsTotal.toYuan(),
+      'voids_total': sales.voidsTotal.toYuan(),
+      'net_sales': sales.netSales.toYuan(),
       'sale_count': sales.saleCount,
       'return_count': sales.returnCount,
       'void_count': sales.voidCount,
-      'payment_totals': sales.paymentTotals,
+      'payment_totals': <String, Object?>{
+        for (final entry in sales.paymentTotals.entries)
+          entry.key: entry.value.toYuan(),
+      },
     },
     'stock_levels': stockLevels,
   };

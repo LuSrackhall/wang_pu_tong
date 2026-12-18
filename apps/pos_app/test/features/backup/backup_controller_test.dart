@@ -87,7 +87,7 @@ void main() {
     final after = await container.read(shiftRepositoryProvider.future);
     expect(identical(before, after), isFalse);
 
-    after.openShift(operatorId: 'op', openingCash: 100);
+    after.openShift(operatorId: 'op', openingCash: Money.fromYuan(100));
     final shiftEvent = targetStore.latest().firstWhere(
       (LedgerEvent event) => event.type == 'shift.opened',
     );

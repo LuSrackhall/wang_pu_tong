@@ -28,19 +28,19 @@ void main() {
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
     final shiftRepository = await container.read(
       shiftRepositoryProvider.future,
     );
-    shiftRepository.openShift(operatorId: '店员', openingCash: 0);
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
 
     await container.read(checkoutControllerProvider.future);
     final controller = container.read(checkoutControllerProvider.notifier);
     await controller.addProduct(product);
     await controller.overridePrice(
       productId: product.productId,
-      newPrice: 3,
+      newPrice: Money.fromYuan(3),
       operatorId: '店主',
       authorizationCode: '8888',
     );
@@ -51,13 +51,13 @@ void main() {
         .cart
         .lines
         .single;
-    expect(line.unitPrice, 3);
-    expect(line.originalPrice, 3.5);
+    expect(line.unitPrice, Money.fromYuan(3));
+    expect(line.originalPrice, Money.fromYuan(3.5));
     expect(line.priceOverriddenBy, '店主');
     expect(productRepository.priceHistory(product.productId), isEmpty);
     expect(
       productRepository.productDetail(product.productId)!.product.currentPrice,
-      3.5,
+      Money.fromYuan(3.5),
     );
     expect(
       store.latest().where(
@@ -68,8 +68,8 @@ void main() {
 
     await controller.checkout(
       operatorId: '店员',
-      payments: const <CheckoutPayment>[
-        CheckoutPayment(method: PaymentMethods.cash, amount: 3),
+      payments: <CheckoutPayment>[
+        CheckoutPayment(method: PaymentMethods.cash, amount: Money.fromYuan(3)),
       ],
     );
 

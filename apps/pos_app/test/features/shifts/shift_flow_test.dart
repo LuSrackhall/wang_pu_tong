@@ -49,9 +49,12 @@ void main() {
       name: '可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 10,
+      initialPrice: Money.fromYuan(10),
     );
-    final shift = shifts.openShift(operatorId: '店员', openingCash: 100);
+    final shift = shifts.openShift(
+      operatorId: '店员',
+      openingCash: Money.fromYuan(100),
+    );
 
     final draft = checkout.createDraft();
     final populated = draft.copyWith(
@@ -62,28 +65,34 @@ void main() {
       draft: populated,
       operatorId: '店员',
       payments: <CheckoutPayment>[
-        CheckoutPayment(method: PaymentMethods.cash, amount: 20),
+        CheckoutPayment(
+          method: PaymentMethods.cash,
+          amount: Money.fromYuan(20),
+        ),
       ],
       shiftId: shift.shiftId,
     );
     expect(commit.duplicate, isFalse);
 
-    final closed = shifts.closeShift(shiftId: shift.shiftId, closingCash: 120);
-    expect(closed.reportedExpectedCash, 120);
-    expect(closed.reportedVariance, 0);
+    final closed = shifts.closeShift(
+      shiftId: shift.shiftId,
+      closingCash: Money.fromYuan(120),
+    );
+    expect(closed.reportedExpectedCash, Money.fromYuan(120));
+    expect(closed.reportedVariance, Money.fromYuan(0));
 
     final bundle = ReportRepository(eventStore: store).loadReports();
     final ShiftCashReport report = bundle.shiftReports.singleWhere(
       (ShiftCashReport entry) => entry.shiftId == shift.shiftId,
     );
     expect(report.operatorId, '店员');
-    expect(report.openingCash, 100);
-    expect(report.expectedCash, 120);
-    expect(report.closingCash, 120);
-    expect(report.variance, 0);
-    expect(report.totals.grossSales, 20);
+    expect(report.openingCash, Money.fromYuan(100));
+    expect(report.expectedCash, Money.fromYuan(120));
+    expect(report.closingCash, Money.fromYuan(120));
+    expect(report.variance, Money.fromYuan(0));
+    expect(report.totals.grossSales, Money.fromYuan(20));
     expect(report.totals.saleCount, 1);
-    expect(bundle.totals.grossSales, 20);
+    expect(bundle.totals.grossSales, Money.fromYuan(20));
   });
 
   test('历史 local-shift 流水生成 unassigned_shift 差异项', () {

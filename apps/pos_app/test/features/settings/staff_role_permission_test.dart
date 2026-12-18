@@ -32,7 +32,7 @@ void main() {
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
     final checkoutRepository = await container.read(
       checkoutRepositoryProvider.future,
@@ -47,7 +47,7 @@ void main() {
     await expectLater(
       controller.overridePrice(
         productId: product.productId,
-        newPrice: 1,
+        newPrice: Money.fromYuan(1),
         operatorId: '店长',
         authorizationCode: '8888',
       ),
@@ -113,7 +113,7 @@ void main() {
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
     CheckoutPermissions(store).setStaffRole(StaffRole.clerk);
 

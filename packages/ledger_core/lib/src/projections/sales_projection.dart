@@ -1,5 +1,6 @@
 import '../event.dart';
 import '../hlc.dart';
+import '../money.dart';
 import 'projection_support.dart';
 
 /// 收银单中的一行商品。
@@ -24,11 +25,11 @@ final class SaleLine {
   final String sku;
   final String name;
   final num qty;
-  final num unitPrice;
-  final num discount;
+  final Money unitPrice;
+  final Money discount;
 
   /// 行金额 = 数量 × 单价 − 折扣。
-  num get total => qty * unitPrice - discount;
+  Money get total => unitPrice * qty - discount;
 
   Map<String, Object?> toJson() => <String, Object?>{
     if (lineId != null) 'line_id': lineId,
@@ -36,8 +37,10 @@ final class SaleLine {
     'sku': sku,
     'name': name,
     'qty': qty,
-    'unit_price': unitPrice,
-    'discount': discount,
+    'unit_price': unitPrice.toYuan(),
+    'unit_price_cents': unitPrice.cents,
+    'discount': discount.toYuan(),
+    'discount_cents': discount.cents,
   };
 
   factory SaleLine.fromJson(
@@ -53,8 +56,8 @@ final class SaleLine {
       sku: projectionString(json, 'sku'),
       name: projectionString(json, 'name'),
       qty: projectionNumber(json, 'qty'),
-      unitPrice: projectionNumber(json, 'unit_price'),
-      discount: projectionNumber(json, 'discount'),
+      unitPrice: projectionMoney(json, 'unit_price'),
+      discount: projectionMoney(json, 'discount'),
     );
   }
 }
@@ -64,16 +67,17 @@ final class PaymentRecord {
   const PaymentRecord({required this.method, required this.amount});
 
   final String method;
-  final num amount;
+  final Money amount;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'method': method,
-    'amount': amount,
+    'amount': amount.toYuan(),
+    'amount_cents': amount.cents,
   };
 
   factory PaymentRecord.fromJson(Map<String, Object?> json) => PaymentRecord(
     method: projectionString(json, 'method'),
-    amount: projectionNumber(json, 'amount'),
+    amount: projectionMoney(json, 'amount'),
   );
 }
 
@@ -99,7 +103,7 @@ final class SaleRecord {
   final String saleId;
   final List<SaleLine> lines;
   final List<PaymentRecord> payments;
-  final num total;
+  final Money total;
   final String operatorId;
   final String shiftId;
   final String eventId;
@@ -111,15 +115,17 @@ final class SaleRecord {
   String? voidEventId;
   DateTime? voidedAt;
 
-  num get lineTotal => lines.fold<num>(0, (sum, line) => sum + line.total);
+  Money get lineTotal =>
+      lines.fold<Money>(Money.zero, (sum, line) => sum + line.total);
 
-  num get netTotal => voided ? 0 : total;
+  Money get netTotal => voided ? Money.zero : total;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'sale_id': saleId,
     'lines': <Object?>[for (final line in lines) line.toJson()],
     'payments': <Object?>[for (final payment in payments) payment.toJson()],
-    'total': total,
+    'total': total.toYuan(),
+    'total_cents': total.cents,
     'operator_id': operatorId,
     'shift_id': shiftId,
     'event_id': eventId,
@@ -157,7 +163,7 @@ final class SaleRecord {
             if (raw is Map)
               PaymentRecord.fromJson(Map<String, Object?>.from(raw)),
       ],
-      total: projectionNumber(json, 'total'),
+      total: projectionMoney(json, 'total'),
       operatorId: projectionString(json, 'operator_id'),
       shiftId: projectionString(json, 'shift_id'),
       eventId: projectionString(json, 'event_id'),
@@ -196,7 +202,8 @@ final class ReturnRecord {
   final Hlc hlc;
   final DateTime occurredAt;
 
-  num get total => lines.fold<num>(0, (sum, line) => sum + line.total);
+  Money get total =>
+      lines.fold<Money>(Money.zero, (sum, line) => sum + line.total);
 
   Map<String, Object?> toJson() => <String, Object?>{
     'return_id': returnId,
@@ -288,24 +295,24 @@ final class SalesSummary {
   });
 
   static const SalesSummary empty = SalesSummary(
-    grossSales: 0,
-    returnsTotal: 0,
-    voidsTotal: 0,
+    grossSales: Money.zero,
+    returnsTotal: Money.zero,
+    voidsTotal: Money.zero,
     saleCount: 0,
     returnCount: 0,
     voidCount: 0,
-    paymentTotals: <String, num>{},
+    paymentTotals: <String, Money>{},
   );
 
-  final num grossSales;
-  final num returnsTotal;
-  final num voidsTotal;
+  final Money grossSales;
+  final Money returnsTotal;
+  final Money voidsTotal;
   final int saleCount;
   final int returnCount;
   final int voidCount;
-  final Map<String, num> paymentTotals;
+  final Map<String, Money> paymentTotals;
 
-  num get netSales => grossSales - returnsTotal - voidsTotal;
+  Money get netSales => grossSales - returnsTotal - voidsTotal;
 
   bool get isEmpty => saleCount == 0 && returnCount == 0 && voidCount == 0;
 }
@@ -367,7 +374,7 @@ final class SalesProjection {
       saleId: saleId,
       lines: lines,
       payments: payments,
-      total: projectionNumber(payload, 'total'),
+      total: projectionMoney(payload, 'total'),
       operatorId: projectionString(payload, 'operator_id'),
       shiftId: projectionString(payload, 'shift_id'),
       eventId: event.eventId,
@@ -435,19 +442,21 @@ final class SalesProjection {
     return _buildSummary(_sales.values, _returns.values);
   }
 
-  num get grossSales =>
-      _sales.values.fold<num>(0, (sum, sale) => sum + sale.total);
+  Money get grossSales =>
+      _sales.values.fold<Money>(Money.zero, (sum, sale) => sum + sale.total);
 
-  num get returnsTotal =>
-      _returns.values.fold<num>(0, (sum, record) => sum + record.total);
+  Money get returnsTotal => _returns.values.fold<Money>(
+    Money.zero,
+    (sum, record) => sum + record.total,
+  );
 
-  num get voidsTotal => _sales.values
+  Money get voidsTotal => _sales.values
       .where((sale) => sale.voided)
-      .fold<num>(0, (sum, sale) => sum + sale.total);
+      .fold<Money>(Money.zero, (sum, sale) => sum + sale.total);
 
-  num get netSales => grossSales - returnsTotal - voidsTotal;
+  Money get netSales => grossSales - returnsTotal - voidsTotal;
 
-  Map<String, num> get paymentTotals =>
+  Map<String, Money> get paymentTotals =>
       _buildPaymentTotals(_sales.values, _returns.values);
 
   /// 指定班次的汇总：退货与冲正归入原收银单所属班次。
@@ -513,14 +522,17 @@ final class SalesProjection {
     final saleList = sales.toList(growable: false);
     final returnList = returns.toList(growable: false);
     return SalesSummary(
-      grossSales: saleList.fold<num>(0, (sum, sale) => sum + sale.total),
-      returnsTotal: returnList.fold<num>(
-        0,
+      grossSales: saleList.fold<Money>(
+        Money.zero,
+        (sum, sale) => sum + sale.total,
+      ),
+      returnsTotal: returnList.fold<Money>(
+        Money.zero,
         (sum, record) => sum + record.total,
       ),
       voidsTotal: saleList
           .where((sale) => sale.voided)
-          .fold<num>(0, (sum, sale) => sum + sale.total),
+          .fold<Money>(Money.zero, (sum, sale) => sum + sale.total),
       saleCount: saleList.length,
       returnCount: returnList.length,
       voidCount: saleList.where((sale) => sale.voided).length,
@@ -528,13 +540,13 @@ final class SalesProjection {
     );
   }
 
-  Map<String, num> _buildPaymentTotals(
+  Map<String, Money> _buildPaymentTotals(
     Iterable<SaleRecord> sales,
     Iterable<ReturnRecord> returns,
   ) {
-    final totals = <String, num>{};
-    void add(String method, num amount) {
-      totals[method] = (totals[method] ?? 0) + amount;
+    final totals = <String, Money>{};
+    void add(String method, Money amount) {
+      totals[method] = (totals[method] ?? Money.zero) + amount;
     }
 
     for (final sale in sales) {
@@ -550,7 +562,7 @@ final class SalesProjection {
     for (final record in returns) {
       add(record.refundMethod, -record.total);
     }
-    return Map<String, num>.unmodifiable(totals);
+    return Map<String, Money>.unmodifiable(totals);
   }
 
   static String _dateKey(DateTime at, int utcOffsetMinutes) {
@@ -607,16 +619,16 @@ final class SalesProjection {
 }
 
 class _MutableSalesSummary {
-  num grossSales = 0;
-  num returnsTotal = 0;
-  num voidsTotal = 0;
+  Money grossSales = Money.zero;
+  Money returnsTotal = Money.zero;
+  Money voidsTotal = Money.zero;
   int saleCount = 0;
   int returnCount = 0;
   int voidCount = 0;
-  final Map<String, num> paymentTotals = <String, num>{};
+  final Map<String, Money> paymentTotals = <String, Money>{};
 
-  void addPayment(String method, num amount) {
-    paymentTotals[method] = (paymentTotals[method] ?? 0) + amount;
+  void addPayment(String method, Money amount) {
+    paymentTotals[method] = (paymentTotals[method] ?? Money.zero) + amount;
   }
 
   SalesSummary toSummary() => SalesSummary(
@@ -626,6 +638,6 @@ class _MutableSalesSummary {
     saleCount: saleCount,
     returnCount: returnCount,
     voidCount: voidCount,
-    paymentTotals: Map<String, num>.unmodifiable(paymentTotals),
+    paymentTotals: Map<String, Money>.unmodifiable(paymentTotals),
   );
 }

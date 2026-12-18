@@ -124,7 +124,7 @@ ProductPackageProduct _toPackageProduct(ProductRecord record) {
 }
 
 /// 统一价格数值表示：固定两位小数的 double，保证导出/再导出内容哈希稳定。
-double _exportPrice(num value) => double.parse(value.toStringAsFixed(2));
+double _exportPrice(Money value) => double.parse(value.toStringAsFixed(2));
 
 String _buildCsv(List<ProductPackageProduct> products) {
   final List<List<String>> records = <List<String>>[

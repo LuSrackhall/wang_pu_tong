@@ -136,14 +136,14 @@ void main() {
       initialStock: <String, num>{'p1': 10},
     );
 
-    expect(projection.products.product('p1')!.currentPrice, 12);
+    expect(projection.products.product('p1')!.currentPrice, Money.fromYuan(12));
     expect(projectionStore.stockFor('p1'), 12);
     expect(projectionStore.stockLevels(), <String, num>{'p1': 12});
     expect(projectionStore.priceHistory('p1'), hasLength(1));
     expect(projectionStore.stockMovements('p1'), hasLength(2));
     expect(projectionStore.productRow('p1')!['sku'], 'SKU-p1');
     expect(projectionStore.salesRows(), hasLength(1));
-    expect(projection.sales.grossSales, 24);
+    expect(projection.sales.grossSales, Money.fromYuan(24));
   });
 
   test('restore 从最新快照恢复并回放快照之后的事件', () {
@@ -162,7 +162,7 @@ void main() {
 
     expect(restoredStore.stockFor('p1'), 11);
     expect(restoredStore.stockLevels(), <String, num>{'p1': 11});
-    expect(restored.sales.grossSales, 20);
+    expect(restored.sales.grossSales, Money.fromYuan(20));
     expect(restored.appliedEventCount, 4);
     expect(
       eventStore.latestSnapshot(SqliteProjectionStore.projectionName),

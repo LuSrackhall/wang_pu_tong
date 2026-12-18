@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger_core/ledger_core.dart';
 import 'package:pos_app/features/checkout/domain/checkout_models.dart';
 import 'package:pos_app/features/checkout/domain/receipt.dart';
 import 'package:pos_app/platform/hardware_settings.dart';
@@ -13,19 +14,19 @@ ReceiptDocument _receipt() {
     saleId: 'sale-001',
     storeId: 'store-001',
     operatorId: 'op-001',
-    lines: const <ReceiptLine>[
+    lines: <ReceiptLine>[
       ReceiptLine(
         name: '矿泉水',
         sku: '6901234567890',
         qty: 2,
-        unitPrice: 2.5,
-        total: 5,
+        unitPrice: Money.fromYuan(2.5),
+        total: Money.fromYuan(5),
       ),
     ],
-    payments: const <CheckoutPayment>[
-      CheckoutPayment(method: PaymentMethods.cash, amount: 5),
+    payments: <CheckoutPayment>[
+      CheckoutPayment(method: PaymentMethods.cash, amount: Money.fromYuan(5)),
     ],
-    total: 5,
+    total: Money.fromYuan(5),
     createdAt: DateTime(2026, 12, 13, 9, 30),
   );
 }
@@ -122,21 +123,30 @@ void main() {
           saleId: 'sale-002',
           storeId: 'store-001',
           operatorId: 'op-001',
-          lines: const <ReceiptLine>[
+          lines: <ReceiptLine>[
             ReceiptLine(
               name: '矿泉水',
               sku: '6901234567890',
               qty: 2,
-              unitPrice: 5,
-              total: 10,
+              unitPrice: Money.fromYuan(5),
+              total: Money.fromYuan(10),
             ),
           ],
-          payments: const <CheckoutPayment>[
-            CheckoutPayment(method: PaymentMethods.cash, amount: 5),
-            CheckoutPayment(method: PaymentMethods.wechat, amount: 3),
-            CheckoutPayment(method: PaymentMethods.bankCard, amount: 2),
+          payments: <CheckoutPayment>[
+            CheckoutPayment(
+              method: PaymentMethods.cash,
+              amount: Money.fromYuan(5),
+            ),
+            CheckoutPayment(
+              method: PaymentMethods.wechat,
+              amount: Money.fromYuan(3),
+            ),
+            CheckoutPayment(
+              method: PaymentMethods.bankCard,
+              amount: Money.fromYuan(2),
+            ),
           ],
-          total: 10,
+          total: Money.fromYuan(10),
           createdAt: DateTime(2026, 12, 13, 9, 30),
         ),
       );

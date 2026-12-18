@@ -127,7 +127,7 @@ class _CheckoutShiftBarState extends ConsumerState<CheckoutShiftBar> {
     final ShiftRepository repository = await ref.read(
       shiftRepositoryProvider.future,
     );
-    final num expectedCash =
+    final Money expectedCash =
         repository.expectedCashFor(shift.shiftId) ?? shift.openingCash;
     if (!context.mounted) {
       return;

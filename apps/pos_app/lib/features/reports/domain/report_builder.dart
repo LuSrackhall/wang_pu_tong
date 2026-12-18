@@ -86,8 +86,8 @@ class LedgerReportBuilder {
   ShiftCashReport _shiftReport(LedgerProjection projection, ShiftRecord shift) {
     final ShiftReport? report = projection.shiftReport(shift.shiftId);
     final SalesSummary summary = report?.sales ?? SalesSummary.empty;
-    final num expectedCash = report?.expectedCash ?? shift.openingCash;
-    final num? closingCash = shift.closingCash;
+    final Money expectedCash = report?.expectedCash ?? shift.openingCash;
+    final Money? closingCash = shift.closingCash;
     return ShiftCashReport(
       shiftId: shift.shiftId,
       operatorId: shift.operatorId,
@@ -182,11 +182,11 @@ class LedgerReportBuilder {
       if (report == null) {
         continue;
       }
-      final num expected = report.expectedCash;
-      final num? closing = shift.closingCash;
+      final Money expected = report.expectedCash;
+      final Money? closing = shift.closingCash;
       if (closing != null) {
-        final num variance = closing - expected;
-        if (variance.abs() >= moneyEpsilon) {
+        final Money variance = closing - expected;
+        if (!variance.isZero) {
           entries.add(
             DiscrepancyEntry(
               code: 'shift_cash_variance',
@@ -201,9 +201,8 @@ class LedgerReportBuilder {
             ),
           );
         }
-        final num? reportedVariance = shift.reportedVariance;
-        if (reportedVariance != null &&
-            (reportedVariance - variance).abs() >= moneyEpsilon) {
+        final Money? reportedVariance = shift.reportedVariance;
+        if (reportedVariance != null && reportedVariance != variance) {
           entries.add(
             DiscrepancyEntry(
               code: 'shift_variance_mismatch',
@@ -219,9 +218,8 @@ class LedgerReportBuilder {
           );
         }
       }
-      final num? reportedExpected = shift.reportedExpectedCash;
-      if (reportedExpected != null &&
-          (reportedExpected - expected).abs() >= moneyEpsilon) {
+      final Money? reportedExpected = shift.reportedExpectedCash;
+      if (reportedExpected != null && reportedExpected != expected) {
         entries.add(
           DiscrepancyEntry(
             code: 'shift_expected_cash_mismatch',
@@ -262,11 +260,11 @@ class LedgerReportBuilder {
       }
     }
     for (final SaleRecord sale in projection.sales.sales.values) {
-      final num paymentTotal = sale.payments.fold<num>(
-        0,
-        (num sum, PaymentRecord payment) => sum + payment.amount,
+      final Money paymentTotal = sale.payments.fold<Money>(
+        Money.zero,
+        (Money sum, PaymentRecord payment) => sum + payment.amount,
       );
-      if ((paymentTotal - sale.total).abs() >= moneyEpsilon) {
+      if (paymentTotal != sale.total) {
         entries.add(
           DiscrepancyEntry(
             code: 'sale_payment_mismatch',
@@ -319,20 +317,20 @@ class LedgerReportBuilder {
     return shifts;
   }
 
-  static String _amount(num value) => value.toStringAsFixed(2);
+  static String _amount(Money value) => value.toStringAsFixed(2);
 }
 
 class _DeviceAccumulator {
-  num grossSales = 0;
-  num returnsTotal = 0;
-  num voidsTotal = 0;
+  Money grossSales = Money.zero;
+  Money returnsTotal = Money.zero;
+  Money voidsTotal = Money.zero;
   int saleCount = 0;
   int returnCount = 0;
   int voidCount = 0;
-  final Map<String, num> paymentTotals = <String, num>{};
+  final Map<String, Money> paymentTotals = <String, Money>{};
 
-  void addPayment(String method, num amount) {
-    paymentTotals[method] = (paymentTotals[method] ?? 0) + amount;
+  void addPayment(String method, Money amount) {
+    paymentTotals[method] = (paymentTotals[method] ?? Money.zero) + amount;
   }
 
   SalesTotals toTotals() => SalesTotals(
@@ -343,6 +341,6 @@ class _DeviceAccumulator {
     saleCount: saleCount,
     returnCount: returnCount,
     voidCount: voidCount,
-    paymentTotals: Map<String, num>.unmodifiable(paymentTotals),
+    paymentTotals: Map<String, Money>.unmodifiable(paymentTotals),
   );
 }

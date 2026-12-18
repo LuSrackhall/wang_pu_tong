@@ -28,21 +28,21 @@ ProductRepository _repositoryWithProducts() {
     name: '可乐',
     category: '饮料',
     unit: '瓶',
-    initialPrice: 3.5,
+    initialPrice: Money.fromYuan(3.5),
   );
   repository.createProduct(
     sku: '00124',
     name: '雪碧',
     category: '饮料',
     unit: '瓶',
-    initialPrice: 3.5,
+    initialPrice: Money.fromYuan(3.5),
   );
   final archived = repository.createProduct(
     sku: '00999',
     name: '旧款矿泉水',
     category: '饮料',
     unit: '瓶',
-    initialPrice: 2,
+    initialPrice: Money.fromYuan(2),
   );
   repository.setActive(archived.productId, false);
   repository.createProduct(
@@ -50,14 +50,14 @@ ProductRepository _repositoryWithProducts() {
     name: '面包',
     category: '烘焙',
     unit: '个',
-    initialPrice: 6.5,
+    initialPrice: Money.fromYuan(6.5),
   );
   repository.createProduct(
     sku: 'A-02',
     name: '牛奶',
     category: '乳品',
     unit: '盒',
-    initialPrice: 12.25,
+    initialPrice: Money.fromYuan(12.25),
   );
   return repository;
 }

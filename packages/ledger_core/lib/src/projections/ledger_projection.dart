@@ -1,5 +1,6 @@
 import '../event.dart';
 import '../hlc.dart';
+import '../money.dart';
 import 'inventory_projection.dart';
 import 'product_projection.dart';
 import 'projection_snapshot.dart';
@@ -19,7 +20,7 @@ final class ShiftReport {
   final SalesSummary sales;
 
   /// 应有现金 = 开班现金 + 该班次现金净额（现金收银 − 现金退货 − 现金冲正）。
-  final num expectedCash;
+  final Money expectedCash;
 }
 
 /// 账本投影聚合。
@@ -175,7 +176,7 @@ final class LedgerProjection {
       return null;
     }
     final summary = sales.summaryForShift(shiftId);
-    final cash = summary.paymentTotals['cash'] ?? 0;
+    final Money cash = summary.paymentTotals['cash'] ?? Money.zero;
     return ShiftReport(
       shift: shift,
       sales: summary,

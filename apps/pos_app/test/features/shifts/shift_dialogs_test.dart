@@ -1,12 +1,13 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger_core/ledger_core.dart';
 import 'package:pos_app/features/shifts/widgets/shift_dialogs.dart';
 
 class _CloseShiftDialogHost extends StatefulWidget {
   const _CloseShiftDialogHost({required this.expectedCash});
 
-  final num expectedCash;
+  final Money expectedCash;
 
   @override
   State<_CloseShiftDialogHost> createState() => _CloseShiftDialogHostState();
@@ -40,7 +41,7 @@ class _CloseShiftDialogHostState extends State<_CloseShiftDialogHost> {
 
 Future<_CloseShiftDialogHostState> _open(
   WidgetTester tester, {
-  required num expectedCash,
+  required Money expectedCash,
 }) async {
   await tester.pumpWidget(
     MaterialApp(home: _CloseShiftDialogHost(expectedCash: expectedCash)),
@@ -58,7 +59,7 @@ void main() {
   testWidgets('实收现金与应有现金一致时直接关班', (WidgetTester tester) async {
     final _CloseShiftDialogHostState state = await _open(
       tester,
-      expectedCash: 507,
+      expectedCash: Money.fromYuan(507),
     );
 
     await tester.enterText(
@@ -69,7 +70,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(state.result, isNotNull);
-    expect(state.result!.closingCash, 507);
+    expect(state.result!.closingCash, Money.fromYuan(507));
     expect(state.result!.varianceReason, isNull);
     expect(
       find.byKey(const ValueKey<String>('shift-close-variance-reason')),
@@ -80,7 +81,7 @@ void main() {
   testWidgets('实收现金存在差异时弹出二次确认并必填差异原因', (WidgetTester tester) async {
     final _CloseShiftDialogHostState state = await _open(
       tester,
-      expectedCash: 507,
+      expectedCash: Money.fromYuan(507),
     );
 
     await tester.enterText(
@@ -117,14 +118,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(state.result, isNotNull);
-    expect(state.result!.closingCash, 500);
+    expect(state.result!.closingCash, Money.fromYuan(500));
     expect(state.result!.varianceReason, '顾客少付');
   });
 
   testWidgets('二次确认返回修改后原关班对话框仍可改金额', (WidgetTester tester) async {
     final _CloseShiftDialogHostState state = await _open(
       tester,
-      expectedCash: 507,
+      expectedCash: Money.fromYuan(507),
     );
 
     await tester.enterText(
@@ -155,6 +156,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('shift-close-submit')));
     await tester.pumpAndSettle();
     expect(state.result, isNotNull);
-    expect(state.result!.closingCash, 507);
+    expect(state.result!.closingCash, Money.fromYuan(507));
   });
 }
