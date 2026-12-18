@@ -21,7 +21,7 @@ const String _usage = '''
   --max-steps <n>       最大步数（默认 30）
   --max-minutes <n>     最大时长分钟（默认 20）
   --output-dir <dir>    产物目录（默认 e2e-artifacts/llm/run）
-  --device <id>         Android 设备 id（默认 emulator-5554）
+  --device <id>         设备 id：Android 设备 id 或 windows（默认 emulator-5554，仅 Android）
   --app-dir <dir>       Flutter 应用目录（默认 apps/pos_app）
   --agent-cli <name>    claude（默认，Claude Code CLI）或 codex（Codex CLI）
   --vm-uri <ws://...>   已有的 VM Service 地址（给了就不再启动 flutter run）
@@ -167,13 +167,12 @@ class FlutterRunSession {
     required String device,
     required AgentLogger logger,
   }) async {
-    final Process process = await Process.start('flutter', <String>[
-      'run',
-      '--machine',
-      '-d',
-      device,
-      '--no-pub',
-    ], workingDirectory: appDir);
+    final Process process = await Process.start(
+      'flutter',
+      <String>['run', '--machine', '-d', device, '--no-pub'],
+      workingDirectory: appDir,
+      runInShell: Platform.isWindows,
+    );
     final FlutterRunSession session = FlutterRunSession._(process, logger);
     process.stdout
         .transform(utf8.decoder)
@@ -250,7 +249,18 @@ class FlutterRunSession {
   }
 
   Future<void> stop() async {
-    _process.kill(ProcessSignal.sigterm);
+    if (Platform.isWindows) {
+      // Windows 的 flutter 是 .bat，runInShell 起的是 cmd 外壳：只 kill 外壳会留下
+      // dart/pos_app 子进程占着 stdout 管道，run_e2e 进程永不退出（30 分钟 step 超时）。
+      await Process.run('taskkill', <String>[
+        '/PID',
+        '${_process.pid}',
+        '/T',
+        '/F',
+      ]);
+    } else {
+      _process.kill(ProcessSignal.sigterm);
+    }
     try {
       await _process.exitCode.timeout(const Duration(seconds: 5));
     } on TimeoutException {
@@ -292,6 +302,33 @@ Future<VmTarget> _resolveVmTarget(String wsUri) async {
   }
 }
 
+/// 构造 Claude Code CLI 的启动参数。
+///
+/// Windows 的 Process.start 走 runInShell（cmd.exe）时，多行 prompt 的换行与引号
+/// 会把其后的 --permission-mode / --allowedTools 等参数整段截掉；promptViaStdin
+/// 为 true 时不把 prompt 放进命令行（`claude -p` 会从 stdin 读）。
+List<String> buildClaudeArgs(String prompt, {required bool promptViaStdin}) {
+  return <String>[
+    'claude',
+    '-p',
+    if (!promptViaStdin) prompt,
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--permission-mode',
+    'acceptEdits',
+    // 无人值守：任何会弹审批的动作直接拒绝，避免挂在 CI 上。
+    '--permission-prompts',
+    'none',
+    // --allowedTools 只传一次（多个值）：重复传可能互相覆盖。
+    // Bash 前缀规则是 `Bash(...:*)`（冒号 + *），空格 + * 匹配不到。
+    '--allowedTools',
+    'Bash(dart run tools/e2e_llm/e2e_tool.dart:*)',
+    'Read',
+    'Write',
+  ];
+}
+
 /// 运行 agent CLI。返回 CLI 的退出码。
 Future<int> _runAgentCli({
   required AgentConfig config,
@@ -301,6 +338,7 @@ Future<int> _runAgentCli({
   required Map<String, String> extraEnv,
 }) async {
   final List<String> command;
+  final bool promptViaStdin = config.agentCli != 'codex' && Platform.isWindows;
   if (config.agentCli == 'codex') {
     command = <String>[
       'codex',
@@ -313,25 +351,7 @@ Future<int> _runAgentCli({
       prompt,
     ];
   } else {
-    command = <String>[
-      'claude',
-      '-p',
-      prompt,
-      '--output-format',
-      'stream-json',
-      '--verbose',
-      '--permission-mode',
-      'acceptEdits',
-      // 无人值守：任何会弹审批的动作直接拒绝，避免挂在 CI 上。
-      '--permission-prompts',
-      'none',
-      '--allowedTools',
-      'Bash(dart run tools/e2e_llm/e2e_tool.dart *)',
-      '--allowedTools',
-      'Read',
-      '--allowedTools',
-      'Write',
-    ];
+    command = buildClaudeArgs(prompt, promptViaStdin: promptViaStdin);
   }
   logger.log(
     '启动 agent CLI（${config.agentCli}），预算 ${config.maxSteps} 步 / ${config.maxMinutes} 分钟',
@@ -344,7 +364,12 @@ Future<int> _runAgentCli({
       'E2E_LLM_STATE_FILE': stateFile,
       ...extraEnv,
     },
+    runInShell: Platform.isWindows,
   );
+  if (promptViaStdin) {
+    process.stdin.add(utf8.encode(prompt));
+    await process.stdin.close();
+  }
   process.stdout
       .transform(utf8.decoder)
       .transform(const LineSplitter())
@@ -406,8 +431,13 @@ Future<int> runE2E(AgentConfig config) async {
   final String sha = Platform.environment['GITHUB_SHA'] ?? '';
   final String modelName = model.isEmpty ? config.agentCli : model;
 
-  if (apiKey.isEmpty || baseUrl.isEmpty || model.isEmpty) {
-    logger.log('模型配置缺失，本次走查未执行（未打印任何凭据）');
+  final List<String> missingConfig = <String>[
+    if (apiKey.isEmpty) 'LLM_E2E_API_KEY',
+    if (baseUrl.isEmpty) 'LLM_E2E_BASE_URL',
+    if (model.isEmpty) 'LLM_E2E_MODEL',
+  ];
+  if (missingConfig.isNotEmpty) {
+    logger.log('模型配置缺失：${missingConfig.join('、')}（本次走查未执行，未打印任何凭据）');
     await writer.writeReport(
       goal: config.goal,
       outcome: '配置缺失，未执行',
@@ -416,8 +446,7 @@ Future<int> runE2E(AgentConfig config) async {
       startedAt: startedAt,
       endedAt: DateTime.now().toUtc().toIso8601String(),
       report: LlmReportData(
-        summary:
-            'LLM_E2E_API_KEY / LLM_E2E_BASE_URL / LLM_E2E_MODEL 未配置，未执行走查。',
+        summary: '模型配置缺失：${missingConfig.join('、')}，未执行走查。',
         suggestedPaths: <ReportFinding>[],
         obsoleteCases: <ReportFinding>[],
         gaps: <ReportFinding>[],
@@ -483,6 +512,7 @@ Future<int> runE2E(AgentConfig config) async {
       maxSteps: config.maxSteps,
       maxMinutes: config.maxMinutes,
       outputDir: outDir.absolute.path,
+      platformLabel: config.device == 'windows' ? 'Windows 电脑' : 'Android 手机',
     );
 
     final int cliExit = await _runAgentCli(
@@ -597,4 +627,8 @@ Future<void> main(List<String> arguments) async {
     return;
   }
   exitCode = await runE2E(config);
+  // 残留子进程持有 stdout 管道时事件循环不会空，主动退出保证失败即退、不挂到 step 超时。
+  await stdout.flush();
+  await stderr.flush();
+  exit(exitCode);
 }
