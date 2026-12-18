@@ -211,8 +211,7 @@ Add-Type -AssemblyName System.Drawing
   }
 }
 
-bool _isAndroidEmulatorDevice(String device) =>
-    device.startsWith('emulator-');
+bool _isAndroidEmulatorDevice(String device) => device.startsWith('emulator-');
 
 Future<bool> _captureScreenshot({
   required String device,
@@ -531,6 +530,13 @@ Future<String> _evaluate(
   return '';
 }
 
+/// VM Service 的 evaluate 可能在任意安全点执行，包括 Flutter 的 build/layout/paint
+/// 阶段（此时 debugBuildingDirtyElements 为 true）。在帧内调用 setState 会触发
+/// 「Build scheduled during frame.」框架断言，因此把注入动作放进 microtask，等当前
+/// 帧结束后再执行。
+String deferToMicrotaskExpression(String body) =>
+    '(() { Future<void>.microtask(() { $body }); return \'ok\'; })()';
+
 /// 语义树坐标是物理像素，PointerEvent 注入要逻辑像素，需按设备 DPR 换算。
 Future<double> _queryDevicePixelRatio(
   VmServiceClient client,
@@ -564,14 +570,18 @@ Future<void> _injectTap(
     client,
     isolateId,
     libraryId,
-    "(() { WidgetsBinding.instance.handlePointerEvent(PointerDownEvent(position: $p, pointer: 7)); return 'ok'; })()",
+    deferToMicrotaskExpression(
+      'WidgetsBinding.instance.handlePointerEvent(PointerDownEvent(position: $p, pointer: 7));',
+    ),
   );
   await Future<void>.delayed(const Duration(milliseconds: 80));
   await _evaluate(
     client,
     isolateId,
     libraryId,
-    "(() { WidgetsBinding.instance.handlePointerEvent(PointerUpEvent(position: $p, pointer: 7)); return 'ok'; })()",
+    deferToMicrotaskExpression(
+      'WidgetsBinding.instance.handlePointerEvent(PointerUpEvent(position: $p, pointer: 7));',
+    ),
   );
   await Future<void>.delayed(const Duration(milliseconds: 250));
 }
@@ -588,7 +598,9 @@ Future<void> _injectScroll(
     client,
     isolateId,
     libraryId,
-    "(() { WidgetsBinding.instance.handlePointerEvent(PointerDownEvent(position: ${_point(x, y)}, pointer: 9)); return 'ok'; })()",
+    deferToMicrotaskExpression(
+      'WidgetsBinding.instance.handlePointerEvent(PointerDownEvent(position: ${_point(x, y)}, pointer: 9));',
+    ),
   );
   const int steps = 12;
   for (int i = 1; i <= steps; i++) {
@@ -598,7 +610,9 @@ Future<void> _injectScroll(
       client,
       isolateId,
       libraryId,
-      "(() { WidgetsBinding.instance.handlePointerEvent(PointerMoveEvent(position: ${_point(x, cy)}, delta: Offset(0, $delta), pointer: 9)); return 'ok'; })()",
+      deferToMicrotaskExpression(
+        'WidgetsBinding.instance.handlePointerEvent(PointerMoveEvent(position: ${_point(x, cy)}, delta: Offset(0, $delta), pointer: 9));',
+      ),
     );
     await Future<void>.delayed(const Duration(milliseconds: 25));
   }
@@ -606,7 +620,9 @@ Future<void> _injectScroll(
     client,
     isolateId,
     libraryId,
-    "(() { WidgetsBinding.instance.handlePointerEvent(PointerUpEvent(position: ${_point(x, y - dy)}, pointer: 9)); return 'ok'; })()",
+    deferToMicrotaskExpression(
+      'WidgetsBinding.instance.handlePointerEvent(PointerUpEvent(position: ${_point(x, y - dy)}, pointer: 9));',
+    ),
   );
   await Future<void>.delayed(const Duration(milliseconds: 400));
 }
@@ -622,11 +638,12 @@ Future<void> _injectText(
     client,
     isolateId,
     libraryId,
-    '(() { final String text = $literal; '
-    "final Map<String, Object?> editing = <String, Object?>{'text': text, 'selectionBase': text.length, 'selectionExtent': text.length, 'composingBase': -1, 'composingExtent': -1}; "
-    "final Map<String, Object?> msg = <String, Object?>{'method': 'TextInputClient.updateEditingState', 'args': <Object?>[-1, editing]}; "
-    "ServicesBinding.instance.channelBuffers.push('flutter/textinput', const JSONMessageCodec().encodeMessage(msg), (ByteData? _) {}); "
-    "return 'ok'; })()",
+    deferToMicrotaskExpression(
+      'final String text = $literal; '
+      "final Map<String, Object?> editing = <String, Object?>{'text': text, 'selectionBase': text.length, 'selectionExtent': text.length, 'composingBase': -1, 'composingExtent': -1}; "
+      "final Map<String, Object?> msg = <String, Object?>{'method': 'TextInputClient.updateEditingState', 'args': <Object?>[-1, editing]}; "
+      "ServicesBinding.instance.channelBuffers.push('flutter/textinput', const JSONMessageCodec().encodeMessage(msg), (ByteData? _) {}); ",
+    ),
   );
   await Future<void>.delayed(const Duration(milliseconds: 200));
 }
@@ -640,9 +657,10 @@ Future<void> _injectSubmit(
     client,
     isolateId,
     libraryId,
-    "(() { final Map<String, Object?> msg = <String, Object?>{'method': 'TextInputClient.performAction', 'args': <Object?>[-1, 'TextInputAction.done']}; "
-    "ServicesBinding.instance.channelBuffers.push('flutter/textinput', const JSONMessageCodec().encodeMessage(msg), (ByteData? _) {}); "
-    "return 'ok'; })()",
+    deferToMicrotaskExpression(
+      "final Map<String, Object?> msg = <String, Object?>{'method': 'TextInputClient.performAction', 'args': <Object?>[-1, 'TextInputAction.done']}; "
+      "ServicesBinding.instance.channelBuffers.push('flutter/textinput', const JSONMessageCodec().encodeMessage(msg), (ByteData? _) {}); ",
+    ),
   );
   await Future<void>.delayed(const Duration(milliseconds: 250));
 }
@@ -757,7 +775,9 @@ Future<String> _executeAction(
           client,
           isolateId,
           libraryId,
-          "(() { WidgetsBinding.instance.handlePopRoute(); return 'ok'; })()",
+          deferToMicrotaskExpression(
+            'WidgetsBinding.instance.handlePopRoute();',
+          ),
         );
         await Future<void>.delayed(const Duration(milliseconds: 300));
         return '已返回';
