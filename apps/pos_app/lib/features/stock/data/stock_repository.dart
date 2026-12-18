@@ -163,6 +163,10 @@ class StockRepository {
       throw ArgumentError('盘点必须填写授权人');
     }
     if (direction == StockDirection.stocktake &&
+        !_permissions.canPerformSensitiveOperations) {
+      throw StockPermissionException('当前员工角色无盘点权限，请切换老板角色');
+    }
+    if (direction == StockDirection.stocktake &&
         !_permissions.verifyManagerPin(authorizationCode)) {
       throw StockPermissionException('管理授权码不正确，操作未生效');
     }

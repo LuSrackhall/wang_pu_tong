@@ -13,6 +13,7 @@ void main() {
 
   setUp(() {
     store = SqliteEventStore(openInMemoryLedgerDatabase());
+    store.setMeta(CheckoutPermissions.managerPinMetaKey, '8888');
     products = ProductRepository(
       eventStore: store,
       projectionStore: SqliteProjectionStore(store),
@@ -56,7 +57,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
 
       final events = store.eventsForDevice('device-test');
@@ -86,7 +87,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
 
       final record = stock.recordMovement(
@@ -97,7 +98,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
 
       final events = store.eventsForDevice('device-test');
@@ -129,7 +130,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
 
       final first = stock.recordMovement(
@@ -140,7 +141,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
       expect(first.qty, 7);
       expect(first.delta, -3);
@@ -153,7 +154,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
       expect(second.delta, 2);
       expect(stock.stockItem(product.productId)!.quantity, 9);
@@ -165,7 +166,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
       expect(unchanged.delta, 0);
       expect(stock.stockItem(product.productId)!.quantity, 9);
@@ -183,7 +184,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
       stock.recordMovement(
         productId: cola.productId,
@@ -192,7 +193,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
       stock.recordMovement(
         productId: cola.productId,
@@ -201,7 +202,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
       stock.recordMovement(
         productId: sprite.productId,
@@ -210,7 +211,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
 
       final items = stock.listStockItems();
@@ -243,7 +244,7 @@ void main() {
 
           operatorId: '店员',
           authorizedBy: '店长',
-          authorizationCode: CheckoutPermissions.defaultManagerPin,
+          authorizationCode: '8888',
         ),
         throwsArgumentError,
       );
@@ -255,7 +256,7 @@ void main() {
 
           operatorId: '店员',
           authorizedBy: '店长',
-          authorizationCode: CheckoutPermissions.defaultManagerPin,
+          authorizationCode: '8888',
         ),
         throwsArgumentError,
       );
@@ -267,7 +268,7 @@ void main() {
 
           operatorId: '店员',
           authorizedBy: '店长',
-          authorizationCode: CheckoutPermissions.defaultManagerPin,
+          authorizationCode: '8888',
         ),
         throwsArgumentError,
       );
@@ -279,7 +280,7 @@ void main() {
 
           operatorId: '店员',
           authorizedBy: '店长',
-          authorizationCode: CheckoutPermissions.defaultManagerPin,
+          authorizationCode: '8888',
         ),
         throwsArgumentError,
       );
@@ -341,7 +342,7 @@ void main() {
           qty: 5,
           operatorId: '店员',
           authorizedBy: '',
-          authorizationCode: CheckoutPermissions.defaultManagerPin,
+          authorizationCode: '8888',
         ),
         throwsArgumentError,
       );
@@ -362,7 +363,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
       expect(record.reason, '入库');
       expect(record.reference, isEmpty);
@@ -401,7 +402,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
       firstStock.recordMovement(
         productId: product.productId,
@@ -410,7 +411,7 @@ void main() {
 
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
       firstDatabase.dispose();
 

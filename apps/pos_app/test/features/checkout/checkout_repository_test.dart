@@ -645,7 +645,8 @@ void main() {
       final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
       addTearDown(harness.store.database.dispose);
 
-      expect(harness.checkoutRepository.verifyManagerPin('8888'), isTrue);
+      // 未设置管理授权码时不再有 8888 默认值，任何授权码都校验失败。
+      expect(harness.checkoutRepository.verifyManagerPin('8888'), isFalse);
       expect(harness.checkoutRepository.verifyManagerPin('0000'), isFalse);
       expect(harness.checkoutRepository.isManagerPinConfigured, isFalse);
 

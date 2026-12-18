@@ -4,12 +4,14 @@ import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/checkout/application/checkout_controller.dart';
 import 'package:pos_app/features/checkout/domain/checkout_models.dart';
+import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository_provider.dart';
 import 'package:pos_app/features/shifts/data/shift_repository_provider.dart';
 
 void main() {
   test('收银台本单优惠价只作用于本单，不写商品价格历史', () async {
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    store.setMeta(CheckoutPermissions.managerPinMetaKey, '8888');
     final container = ProviderContainer(
       overrides: [eventStoreProvider.overrideWith((Ref ref) async => store)],
     );

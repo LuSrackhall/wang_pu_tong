@@ -182,8 +182,12 @@ class CheckoutRepository {
   /// 校验管理授权码。
   bool verifyManagerPin(String pin) => _permissions.verifyManagerPin(pin);
 
-  /// 是否已设置过管理授权码（未设置时使用默认授权码）。
+  /// 是否已设置过管理授权码（未设置时所有授权码校验不通过）。
   bool get isManagerPinConfigured => _permissions.isManagerPinConfigured;
+
+  /// 当前员工角色是否可发起改价等敏感操作。
+  bool get canPerformSensitiveOperations =>
+      _permissions.canPerformSensitiveOperations;
 
   /// 修改管理授权码。
   void setManagerPin(String pin) => _permissions.setManagerPin(pin);
