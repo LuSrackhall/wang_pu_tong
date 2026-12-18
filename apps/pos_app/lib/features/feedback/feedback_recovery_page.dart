@@ -424,9 +424,7 @@ class _RecoveryResultCardState extends ConsumerState<_RecoveryResultCard> {
               Column(
                 key: ValueKey<String>('feedback-recovery-progress-$id'),
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  for (final String note in notes) Text(note),
-                ],
+                children: <Widget>[for (final String note in notes) Text(note)],
               ),
             if (status.fixVersion != null &&
                 status.fixVersion!.trim().isNotEmpty) ...<Widget>[
