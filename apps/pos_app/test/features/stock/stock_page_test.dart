@@ -137,10 +137,6 @@ void main() {
     );
     await tester.drag(find.byType(ListView), const Offset(0, -400));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('stock-pin-field')),
-      CheckoutPermissions.defaultManagerPin,
-    );
     await tester.tap(find.byKey(const ValueKey<String>('stock-submit-button')));
     await tester.pumpAndSettle();
 
@@ -175,10 +171,6 @@ void main() {
     );
     await tester.drag(find.byType(ListView), const Offset(0, -400));
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('stock-pin-field')),
-      CheckoutPermissions.defaultManagerPin,
-    );
     await tester.tap(find.byKey(const ValueKey<String>('stock-submit-button')));
     await tester.pumpAndSettle();
 

@@ -482,8 +482,10 @@ void main() {
 
       expect(harness.checkoutRepository.verifyManagerPin('8888'), isTrue);
       expect(harness.checkoutRepository.verifyManagerPin('0000'), isFalse);
+      expect(harness.checkoutRepository.isManagerPinConfigured, isFalse);
 
       harness.checkoutRepository.setManagerPin('4321');
+      expect(harness.checkoutRepository.isManagerPinConfigured, isTrue);
       expect(harness.checkoutRepository.verifyManagerPin('8888'), isFalse);
       expect(harness.checkoutRepository.verifyManagerPin('4321'), isTrue);
     });

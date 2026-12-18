@@ -176,6 +176,9 @@ class CheckoutRepository {
   /// 校验管理授权码。
   bool verifyManagerPin(String pin) => _permissions.verifyManagerPin(pin);
 
+  /// 是否已设置过管理授权码（未设置时使用默认授权码）。
+  bool get isManagerPinConfigured => _permissions.isManagerPinConfigured;
+
   /// 修改管理授权码。
   void setManagerPin(String pin) => _permissions.setManagerPin(pin);
 
