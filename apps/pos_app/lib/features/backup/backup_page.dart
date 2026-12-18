@@ -211,6 +211,10 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                       '拒绝 ${state.lastImport!.rejectedEvents}',
                       key: const ValueKey<String>('backup-import-report'),
                     ),
+                    Text(
+                      '内容哈希：${state.lastImport!.contentHash}',
+                      key: const ValueKey<String>('backup-import-hash'),
+                    ),
                     for (final ImportConflict conflict
                         in state.lastImport!.conflicts)
                       Text(
@@ -271,9 +275,21 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                       child: ListTile(
                         key: ValueKey<String>('backup-batch-${record.batchId}'),
                         title: Text(record.batchId),
-                        subtitle: Text(
-                          '${record.source} · ${record.eventCount} 条'
-                          '（重复 ${record.duplicateCount}）',
+                        isThreeLine: true,
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              '${record.source} · ${record.eventCount} 条'
+                              '（重复 ${record.duplicateCount}）',
+                            ),
+                            Text(
+                              '内容哈希：${record.contentHash ?? '—'}',
+                              key: ValueKey<String>(
+                                'backup-batch-hash-${record.batchId}',
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
