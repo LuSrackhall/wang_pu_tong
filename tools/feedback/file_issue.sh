@@ -140,7 +140,7 @@ PY
 )"
 
 title="[反馈] $feedback_id $summary"
-labels="source:user-feedback,needs-triage"
+labels="source:user-feedback｜用户反馈来源,needs-triage｜待分诊"
 
 if [ "$dry_run" -eq 1 ]; then
   printf 'REPO: %s\n' "$repo"
@@ -160,5 +160,5 @@ gh issue create \
   --repo "$repo" \
   --title "$title" \
   --body-file "$body_file" \
-  --label source:user-feedback \
-  --label needs-triage
+  --label source:user-feedback｜用户反馈来源 \
+  --label needs-triage｜待分诊

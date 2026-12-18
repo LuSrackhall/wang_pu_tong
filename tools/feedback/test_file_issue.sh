@@ -44,7 +44,7 @@ output="$(bash "$script" --dry-run --repo example-org/wang_pu_tong "$tmp/feedbac
 
 grep -qx 'REPO: example-org/wang_pu_tong' <<<"$output" || fail "repo override missing"
 grep -qx 'TITLE: \[反馈\] WPT-FB-20261213-ABC123 结账打印无响应，请尽快修复' <<<"$output" || fail "title mismatch"
-grep -qx 'LABELS: source:user-feedback,needs-triage' <<<"$output" || fail "labels mismatch"
+grep -qx 'LABELS: source:user-feedback｜用户反馈来源,needs-triage｜待分诊' <<<"$output" || fail "labels mismatch"
 grep -q '^BODY:$' <<<"$output" || fail "body header missing"
 grep -q '反馈编号：WPT-FB-20261213-ABC123' <<<"$output" || fail "body missing feedback id"
 
