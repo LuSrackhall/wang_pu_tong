@@ -123,7 +123,7 @@ class _ProductDetailBody extends ConsumerWidget {
         Text('价格历史', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 4),
         Text(
-          '每次改价都会保留旧价、新价、操作人与时间。',
+          '商品档案改价会保留旧价、新价、操作人与时间；收银台上的「本单优惠价」只作用于本单，不进入价格历史。',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 8),

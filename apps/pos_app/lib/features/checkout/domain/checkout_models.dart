@@ -90,10 +90,10 @@ final class CheckoutLine {
   final num unitPrice;
   final num discount;
 
-  /// 改价前的原始单价；未改价时为 null。
+  /// 本单优惠前的原始单价；未改价时为 null。
   final num? originalPrice;
 
-  /// 本次改价的授权人；未改价时为 null。
+  /// 本单优惠价的授权人；未改价时为 null。
   final String? priceOverriddenBy;
 
   bool get priceOverridden => originalPrice != null;

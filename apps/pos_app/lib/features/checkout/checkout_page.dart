@@ -329,7 +329,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                         key: ValueKey<String>(
                           'checkout-price-${line.productId}',
                         ),
-                        tooltip: '改价',
+                        tooltip: '本单优惠价',
                         visualDensity: VisualDensity.compact,
                         onPressed: _busy
                             ? null
@@ -626,7 +626,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         operatorId: request.operatorId,
         authorizationCode: request.authorizationCode,
       ),
-      successMessage: '改价成功',
+      successMessage: '本单优惠价已生效',
     );
   }
 
