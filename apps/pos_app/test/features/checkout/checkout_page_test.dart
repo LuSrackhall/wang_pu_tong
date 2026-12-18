@@ -25,6 +25,7 @@ void main() {
 
   setUp(() {
     store = SqliteEventStore(openInMemoryLedgerDatabase());
+    store.setMeta(CheckoutPermissions.managerPinMetaKey, '8888');
     productRepository = ProductRepository(
       eventStore: store,
       projectionStore: SqliteProjectionStore(store),

@@ -281,6 +281,9 @@ class ReturnsRepository {
   }
 
   void _requirePermission(String authorizationCode) {
+    if (!_permissions.canPerformSensitiveOperations) {
+      throw ReturnsException('当前员工角色无退货权限，请切换老板角色');
+    }
     if (!_permissions.verifyManagerPin(authorizationCode)) {
       throw ReturnsException('管理授权码不正确，操作未生效');
     }

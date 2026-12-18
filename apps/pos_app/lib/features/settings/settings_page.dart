@@ -11,6 +11,8 @@ import '../../app/logging/app_logger.dart';
 import '../checkout/data/checkout_repository_provider.dart';
 import '../store_identity/application/store_identity_controller.dart';
 import '../store_identity/data/store_identity_service.dart';
+import 'application/staff_role_controller.dart';
+import 'domain/staff_role.dart';
 
 /// 设置页：展示设备信息入口、诊断日志摘要与应用信息。
 class SettingsPage extends ConsumerWidget {
@@ -21,12 +23,17 @@ class SettingsPage extends ConsumerWidget {
     final AsyncValue<DeviceInfo> asyncDevice = ref.watch(deviceInfoProvider);
     final AppLogger logger = ref.watch(appLoggerProvider);
     final AppLogEntry? latest = logger.latestEntry;
+    final StaffRole staffRole =
+        ref.watch(staffRoleProvider).value ?? StaffRole.owner;
+    final bool isOwner = staffRole.isOwner;
 
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
+          const _StaffRoleCard(),
+          if (!isOwner) const _ClerkModeBanner(),
           Card(
             child: ListTile(
               leading: const Icon(Icons.devices_outlined),
@@ -43,77 +50,93 @@ class SettingsPage extends ConsumerWidget {
               onTap: () => context.push('/settings/device'),
             ),
           ),
-          const _StoreIdentityCard(),
-          Card(
-            child: ListTile(
-              key: const ValueKey<String>('settings-shifts'),
-              leading: const Icon(Icons.schedule_outlined),
-              title: const Text('班次管理'),
-              subtitle: const Text('开班、关班与历史班次'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/settings/shifts'),
+          if (isOwner) ...<Widget>[
+            const _StoreIdentityCard(),
+            Card(
+              child: ListTile(
+                key: const ValueKey<String>('settings-shifts'),
+                leading: const Icon(Icons.schedule_outlined),
+                title: const Text('班次管理'),
+                subtitle: const Text('开班、关班与历史班次'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/settings/shifts'),
+              ),
             ),
-          ),
-          Card(
-            child: ListTile(
-              key: const ValueKey<String>('settings-pairing'),
-              leading: const Icon(Icons.qr_code_2_outlined),
-              title: const Text('设备配对'),
-              subtitle: const Text('二维码配对、局域网发现与手动 IP'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/settings/pairing'),
+            Card(
+              child: ListTile(
+                key: const ValueKey<String>('settings-pairing'),
+                leading: const Icon(Icons.qr_code_2_outlined),
+                title: const Text('设备配对'),
+                subtitle: const Text('二维码配对、局域网发现与手动 IP'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/settings/pairing'),
+              ),
             ),
-          ),
-          Card(
-            child: ListTile(
-              key: const ValueKey<String>('settings-sync'),
-              leading: const Icon(Icons.sync_outlined),
-              title: const Text('同步状态'),
-              subtitle: const Text('各设备链路状态、最后同步时间与数据新鲜度'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/settings/sync'),
+            Card(
+              child: ListTile(
+                key: const ValueKey<String>('settings-sync'),
+                leading: const Icon(Icons.sync_outlined),
+                title: const Text('同步状态'),
+                subtitle: const Text('各设备链路状态、最后同步时间与数据新鲜度'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/settings/sync'),
+              ),
             ),
-          ),
-          Card(
-            child: ListTile(
-              key: const ValueKey<String>('settings-hub'),
-              leading: const Icon(Icons.dns_outlined),
-              title: const Text('店主机角色'),
-              subtitle: const Text('店主机模式、终端发现与连接'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/settings/hub'),
+            Card(
+              child: ListTile(
+                key: const ValueKey<String>('settings-hub'),
+                leading: const Icon(Icons.dns_outlined),
+                title: const Text('店主机角色'),
+                subtitle: const Text('店主机模式、终端发现与连接'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/settings/hub'),
+              ),
             ),
-          ),
-          Card(
-            child: ListTile(
-              key: const ValueKey<String>('settings-backup'),
-              leading: const Icon(Icons.backup_outlined),
-              title: const Text('备份与恢复'),
-              subtitle: const Text('导出、导入与换机恢复'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/settings/backup'),
+            Card(
+              child: ListTile(
+                key: const ValueKey<String>('settings-backup'),
+                leading: const Icon(Icons.backup_outlined),
+                title: const Text('备份与恢复'),
+                subtitle: const Text('导出、导入与换机恢复'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/settings/backup'),
+              ),
             ),
-          ),
-          Card(
-            child: ListTile(
-              key: const ValueKey<String>('settings-update'),
-              leading: const Icon(Icons.system_update_alt_outlined),
-              title: const Text('应用更新'),
-              subtitle: const Text('Edge/Stable 渠道与 Windows 安装包更新'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/settings/update'),
+            Card(
+              child: ListTile(
+                key: const ValueKey<String>('settings-update'),
+                leading: const Icon(Icons.system_update_alt_outlined),
+                title: const Text('应用更新'),
+                subtitle: const Text('Edge/Stable 渠道与 Windows 安装包更新'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/settings/update'),
+              ),
             ),
-          ),
-          Card(
-            child: ListTile(
-              key: const ValueKey<String>('settings-hardware'),
-              leading: const Icon(Icons.print_outlined),
-              title: const Text('Windows 外设'),
-              subtitle: const Text('扫码枪、小票打印机、钱箱与客显'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push('/settings/hardware'),
+            Card(
+              child: ListTile(
+                key: const ValueKey<String>('settings-hardware'),
+                leading: const Icon(Icons.print_outlined),
+                title: const Text('Windows 外设'),
+                subtitle: const Text('扫码枪、小票打印机、钱箱与客显'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/settings/hardware'),
+              ),
             ),
-          ),
+            Card(
+              child: ListTile(
+                key: const ValueKey<String>('settings-change-pin'),
+                leading: const Icon(Icons.password_outlined),
+                title: const Text('修改管理授权码'),
+                subtitle: const Text('用于改价、退货、盘点等敏感操作（请先设置）'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => showDialog<void>(
+                  context: context,
+                  builder: (BuildContext context) =>
+                      const _ChangeManagerPinDialog(),
+                ),
+              ),
+            ),
+          ],
           Card(
             child: ListTile(
               key: const ValueKey<String>('settings-feedback'),
@@ -122,20 +145,6 @@ class SettingsPage extends ConsumerWidget {
               subtitle: const Text('问题、建议、使用咨询与诊断信息导出，可在应用内查看处理进度'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => context.push('/settings/feedback'),
-            ),
-          ),
-          Card(
-            child: ListTile(
-              key: const ValueKey<String>('settings-change-pin'),
-              leading: const Icon(Icons.password_outlined),
-              title: const Text('修改管理授权码'),
-              subtitle: const Text('用于改价、退货、盘点等敏感操作（首次使用默认授权码 8888）'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => showDialog<void>(
-                context: context,
-                builder: (BuildContext context) =>
-                    const _ChangeManagerPinDialog(),
-              ),
             ),
           ),
           Card(
@@ -161,6 +170,98 @@ class SettingsPage extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 员工角色卡片：展示当前员工角色并支持在老板/店员之间切换。
+class _StaffRoleCard extends ConsumerWidget {
+  const _StaffRoleCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final StaffRole role =
+        ref.watch(staffRoleProvider).value ?? StaffRole.owner;
+    return Card(
+      key: const ValueKey<String>('settings-staff-role'),
+      child: ListTile(
+        leading: const Icon(Icons.badge_outlined),
+        title: const Text('员工角色'),
+        subtitle: Text('当前：${role.label}'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => showDialog<void>(
+          context: context,
+          builder: (BuildContext context) => const _StaffRoleDialog(),
+        ),
+      ),
+    );
+  }
+}
+
+/// 店员模式提示条：老板专属报表与设置已对店员隐藏。
+class _ClerkModeBanner extends StatelessWidget {
+  const _ClerkModeBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      key: const ValueKey<String>('settings-clerk-banner'),
+      color: Theme.of(context).colorScheme.secondaryContainer,
+      child: const Padding(
+        padding: EdgeInsets.all(12),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.info_outline),
+            SizedBox(width: 8),
+            Expanded(child: Text('当前员工角色：店员。老板专属报表与设置已隐藏，改价、退货、盘点等敏感操作不可用。')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StaffRoleDialog extends ConsumerWidget {
+  const _StaffRoleDialog();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final StaffRole current =
+        ref.watch(staffRoleProvider).value ?? StaffRole.owner;
+    return AlertDialog(
+      title: const Text('员工角色'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const Text(
+            '老板：可查看报表与全部设置，可发起改价、退货、盘点等敏感操作。\n'
+            '店员：不可查看老板专属报表与设置，不能发起敏感操作。',
+          ),
+          const SizedBox(height: 12),
+          for (final StaffRole role in StaffRole.values)
+            ListTile(
+              key: ValueKey<String>('staff-role-option-${role.wireName}'),
+              leading: Icon(
+                current == role
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+              ),
+              title: Text(role.label),
+              onTap: () async {
+                await ref.read(staffRoleProvider.notifier).setRole(role);
+                if (context.mounted) {
+                  Navigator.of(context).pop();
+                }
+              },
+            ),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+      ],
     );
   }
 }
@@ -491,7 +592,7 @@ class _ChangeManagerPinDialogState
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Text(
-            '尚未设置过管理授权码时，旧授权码可留空；初始授权码为 8888。',
+            '尚未设置过管理授权码时，旧授权码可留空，直接设置新授权码即可。',
             key: const ValueKey<String>('change-pin-default-hint'),
             style: Theme.of(context).textTheme.bodySmall,
           ),

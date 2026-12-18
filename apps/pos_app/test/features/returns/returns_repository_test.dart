@@ -10,6 +10,7 @@ import 'package:pos_app/features/returns/domain/return_models.dart';
 
 class _Harness {
   _Harness() : store = SqliteEventStore(openInMemoryLedgerDatabase()) {
+    store.setMeta(CheckoutPermissions.managerPinMetaKey, '8888');
     var current = DateTime.utc(2026, 3, 4, 9, 30);
     DateTime clock() {
       final value = current;
@@ -102,7 +103,7 @@ ReturnAudit _commit(
   String reason = '客户退货',
   String operator = '店员小王',
   String authorizedBy = '店长',
-  String pin = CheckoutPermissions.defaultManagerPin,
+  String pin = '8888',
   String refundMethod = PaymentMethods.cash,
 }) {
   final SaleReturnView view = harness.returns.saleView(saleId)!;
@@ -262,7 +263,7 @@ void main() {
         reason: '误操作',
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
 
       expect(
@@ -284,7 +285,7 @@ void main() {
         reason: '收银员误操作',
         operatorId: '店员小王',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
 
       final voidEvents = harness.store
@@ -317,7 +318,7 @@ void main() {
         reason: '误操作',
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
       expect(
         () => harness.returns.voidSale(
@@ -325,7 +326,7 @@ void main() {
           reason: '再次作废',
           operatorId: '店员',
           authorizedBy: '店长',
-          authorizationCode: CheckoutPermissions.defaultManagerPin,
+          authorizationCode: '8888',
         ),
         throwsA(isA<ReturnsException>()),
       );
@@ -350,7 +351,7 @@ void main() {
           reason: '作废',
           operatorId: '店员',
           authorizedBy: '店长',
-          authorizationCode: CheckoutPermissions.defaultManagerPin,
+          authorizationCode: '8888',
         ),
         throwsA(isA<ReturnsException>()),
       );
@@ -405,7 +406,7 @@ void main() {
         reason: '客户退货',
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
       expect(first.total, 10);
       final SaleReturnView afterFirst = harness.returns.saleView(sale.saleId)!;
@@ -422,7 +423,7 @@ void main() {
         reason: '客户退货',
         operatorId: '店员',
         authorizedBy: '店长',
-        authorizationCode: CheckoutPermissions.defaultManagerPin,
+        authorizationCode: '8888',
       );
       expect(second.total, 10);
       final SaleReturnView afterBoth = harness.returns.saleView(sale.saleId)!;
