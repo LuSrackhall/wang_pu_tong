@@ -11,11 +11,15 @@ import '../../store_identity/data/store_identity_service.dart';
 import '../data/mdns_peer_discovery_service.dart';
 import '../data/pairing_local_store.dart';
 import '../data/pairing_repository.dart';
+import '../data/pairing_secure_store.dart';
 import '../data/peer_discovery_service.dart';
 
-/// 配对资料本地存储。
+/// 配对资料本地存储：优先系统安全存储，并迁移旧版明文文件。
 final pairingLocalStoreProvider = Provider<PairingLocalStore>(
-  (Ref ref) => FilePairingLocalStore(),
+  (Ref ref) => SecurePairingLocalStore(
+    secretStore: const FlutterPairingSecretStore(),
+    legacyStore: FilePairingLocalStore(),
+  ),
 );
 
 /// 本机可被对端尝试的局域网地址（同步默认端口 8765）。
@@ -165,6 +169,7 @@ class PairingController extends AsyncNotifier<PairingState> {
       localDeviceId: config.identity.deviceId,
       localStoreId: repository.storeId,
     );
+    await invite.validateSignature();
     final PairedDevice device = PairedDevice(
       deviceId: invite.deviceId,
       displayName: invite.deviceName,
@@ -225,7 +230,7 @@ class PairingController extends AsyncNotifier<PairingState> {
     final PairingState? current = state.value;
     if (current != null) {
       state = AsyncData(
-        current.copyWith(invite: _createInvite(config.identity)),
+        current.copyWith(invite: await _createInvite(config.identity)),
       );
     }
     final PeerDiscoveryService? discovery = _discovery;
@@ -288,19 +293,21 @@ class PairingController extends AsyncNotifier<PairingState> {
     state = AsyncData(
       current.copyWith(
         identity: updated.identity,
-        invite: _createInvite(updated.identity),
+        invite: await _createInvite(updated.identity),
       ),
     );
   }
 
   /// 重新生成配对码（新 nonce 与有效期）。
-  void refreshInvite() {
+  Future<void> refreshInvite() async {
     final PairingState? current = state.value;
     final PairingConfig? config = _config;
     if (current == null || config == null) {
       return;
     }
-    state = AsyncData(current.copyWith(invite: _createInvite(config.identity)));
+    state = AsyncData(
+      current.copyWith(invite: await _createInvite(config.identity)),
+    );
   }
 
   /// 为已配对设备手工设置 IP 兜底地址。
@@ -391,21 +398,21 @@ class PairingController extends AsyncNotifier<PairingState> {
     return true;
   }
 
-  PairingState _stateFrom(PairingConfig config) {
+  Future<PairingState> _stateFrom(PairingConfig config) async {
     return PairingState(
       identity: config.identity,
-      invite: _createInvite(config.identity),
+      invite: await _createInvite(config.identity),
       pairedDevices: config.registry.devices,
       discoveredPeers: const <DiscoveredPeer>[],
     );
   }
 
-  PairingInvite _createInvite(DeviceIdentity identity) {
+  Future<PairingInvite> _createInvite(DeviceIdentity identity) {
     final PairingRepository? repository = _repository;
     if (repository == null) {
       throw StateError('配对信息尚未加载完成');
     }
-    return PairingInvite.create(
+    return PairingInvite.createSigned(
       identity: identity,
       storeId: repository.storeId,
       addresses: _addresses,

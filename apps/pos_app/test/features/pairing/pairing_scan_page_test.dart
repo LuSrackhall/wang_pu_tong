@@ -42,7 +42,7 @@ void main() {
       deviceId: 'peer-device',
       displayName: '收银副机',
     );
-    final PairingInvite invite = PairingInvite.create(
+    final PairingInvite invite = await PairingInvite.createSigned(
       identity: peerIdentity,
       storeId: 'store-1',
       addresses: const <String>['192.168.1.20:8765'],
@@ -108,7 +108,7 @@ void main() {
       deviceId: 'peer-device',
       displayName: '收银副机',
     );
-    final PairingInvite invite = PairingInvite.create(
+    final PairingInvite invite = await PairingInvite.createSigned(
       identity: peerIdentity,
       storeId: 'store-1',
       addresses: const <String>[],

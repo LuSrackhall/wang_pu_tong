@@ -189,33 +189,48 @@ final class HostRecoveryService {
   /// 导出店主机全量备份文件。
   ///
   /// 只有店主机（[StoreConfig.isStoreHost]）可以导出；其他角色导出的账本
-  /// 可能不完整，不能作为换机恢复源。
-  Future<BackupExportResult> exportHostBackup() async {
+  /// 可能不完整，不能作为换机恢复源。传入 [passphrase] 时加密导出。
+  Future<BackupExportResult> exportHostBackup({String? passphrase}) async {
     final StoreConfig? config = await _storeConfigLoader?.call();
     if (config?.isStoreHost != true) {
       throw const HostRecoveryException('只有店主机可以导出换机备份');
     }
-    return _backupService.export(fileNamePrefix: exportFileNamePrefix);
+    return _backupService.export(
+      fileNamePrefix: exportFileNamePrefix,
+      passphrase: passphrase,
+    );
   }
 
   /// 分享已导出的备份文件。
   Future<void> share(String path) => _fileService.shareFile(path);
 
   /// 选择备份文件执行换机恢复，成功后本机成为新的店主机。
-  Future<HostRecoveryReport> restoreFromFile() async {
+  Future<HostRecoveryReport> restoreFromFile({String? passphrase}) async {
     final String? path = await _fileService.pickImportFile();
     if (path == null) {
       throw const HostRecoveryException('未选择备份文件');
     }
     final String content = await _fileService.readFile(path);
-    return restoreFromContent(content);
+    return restoreFromContent(content, passphrase: passphrase);
   }
 
   /// 从备份文件文本执行换机恢复。
-  Future<HostRecoveryReport> restoreFromContent(String content) async {
+  Future<HostRecoveryReport> restoreFromContent(
+    String content, {
+    String? passphrase,
+  }) async {
+    final String plainContent;
+    try {
+      plainContent = await decryptBackupContentIfNeeded(
+        content,
+        passphrase: passphrase,
+      );
+    } on EncryptedBackupException catch (error) {
+      throw HostRecoveryException(error.message);
+    }
     final Object? decoded;
     try {
-      decoded = jsonDecode(content);
+      decoded = jsonDecode(plainContent);
     } on FormatException catch (error) {
       throw HostRecoveryException('备份文件不是有效 JSON：${error.message}');
     }
