@@ -1,14 +1,14 @@
-// LLM → 固定 E2E 回路：把 LLM 走查的 report.json 变成维护者可取舍的
-// e2e-followup-<run_id>.md。
+// LLM 用户视角 E2E 报告 → 城市 triage：把 LLM 走查的 report.json 变成
+// 交回城市的 triage 记录清单 e2e-followup-<run_id>.md。
 //
 // 用法：
 //   dart run tools/e2e_llm/followup.dart <report.json> \
 //     [--out <path>] [--run-url <url>]
 //
 // 只读 report.json 与同目录的 run-meta.json；不改仓库、不开 PR。
-// 维护者按生成结果取舍后，在 e2e/llm-<run_id> 分支上只改
-// apps/pos_app/integration_test/**，再用 .github/PULL_REQUEST_TEMPLATE/e2e-followup.md
-// 人工发起 PR（BR-010：LLM 结论不能直接改主分支）。
+// 报告交回城市（Gas City）后，为报告建 triage bead（每个发现或汇总一条），
+// 由 Mayor/规划判断：产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它，
+// 再由正常 bead → worker 流程去办。
 
 import 'dart:convert';
 import 'dart:io';
@@ -140,13 +140,12 @@ String _findingBlock({
   required ReportFinding finding,
   required int index,
   required String section,
-  required String defaultCategory,
 }) {
   final StringBuffer buffer = StringBuffer();
   buffer.writeln(
     '- [ ] **${finding.title.isEmpty ? '（未命名条目）' : finding.title}**',
   );
-  buffer.writeln('  - 分类：$defaultCategory / 修改（维护者判定，勾选后填进 PR 模板）');
+  buffer.writeln('  - 待 Mayor/规划 triage 判定：产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它');
   buffer.writeln('  - 对应报告段落：`## $section` 第 $index 条');
   if (finding.why.isNotEmpty) {
     buffer.writeln('  - why：${finding.why}');
@@ -174,20 +173,19 @@ String renderFollowupMarkdown({
   buffer.writeln('# e2e-followup-$runId');
   buffer.writeln();
   buffer.writeln(
-    '> 由 `tools/e2e_llm/followup.dart` 根据 LLM 用户视角 E2E 的 `report.json` 生成。',
+    '> 由 `tools/e2e_llm/followup.dart` 根据 LLM 用户视角 E2E 的 `report.json` 生成，供交回城市（Gas City）做 triage 记录。',
   );
   buffer.writeln(
-    '> 维护者按「建议固化的路径」取舍 → 在 `e2e/llm-$runId` 分支上**只改 '
-    '`apps/pos_app/integration_test/**`** → 用 '
-    '`.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` 人工发起 PR → '
-    '`E2E / Android` 通过 + review 后合入 → 在 `docs/e2e/loop-records.md` 追加一行。',
+    '> LLM 用户视角 E2E 只负责把问题说清楚：报告交回城市（Gas City）→ '
+    '为报告建 triage bead（每个发现或汇总一条）→ 由 Mayor/规划判定：'
+    '产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它 → 再由正常 bead → worker 流程去办。',
   );
   buffer.writeln();
 
   buffer.writeln('## 来源 run');
   buffer.writeln();
   if (runUrl.isEmpty) {
-    buffer.writeln('- run 链接：（未提供；开 PR 前必须补上 LLM 用户视角 E2E 的 run 链接）');
+    buffer.writeln('- run 链接：（未提供；建 triage bead 前必须补上 LLM 用户视角 E2E 的 run 链接）');
   } else {
     buffer.writeln('- run 链接：$runUrl');
   }
@@ -226,9 +224,12 @@ String renderFollowupMarkdown({
   }
   buffer.writeln();
 
-  buffer.writeln('## 待取舍条目');
+  buffer.writeln('## 待 triage 条目');
   buffer.writeln();
-  buffer.writeln('勾选要固化的条目，并把「分类」填进 PR 模板的「分类」一节。');
+  buffer.writeln(
+    '交回城市（Gas City）后，为报告建 triage bead（每个发现或汇总一条），'
+    '由 Mayor/规划判定：产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它。',
+  );
   buffer.writeln();
 
   buffer.writeln('### 建议固化的路径');
@@ -243,7 +244,6 @@ String renderFollowupMarkdown({
           finding: data.suggestedPaths[i],
           index: i + 1,
           section: '建议固化的路径',
-          defaultCategory: '新增',
         ),
       );
     }
@@ -261,7 +261,6 @@ String renderFollowupMarkdown({
           finding: data.obsoleteCases[i],
           index: i + 1,
           section: '过期应删的用例',
-          defaultCategory: '删减',
         ),
       );
     }
@@ -270,8 +269,8 @@ String renderFollowupMarkdown({
   buffer.writeln('### 应修的缺口');
   buffer.writeln();
   buffer.writeln(
-    '缺口是 App 或固定用例覆盖不到的问题，**不进本回路 PR**；先单独修复或开 issue，'
-    '修复后再按「建议固化的路径」固化。',
+    '缺口是 App 或固定用例覆盖不到的问题，同样交回城市（Gas City）做 triage 判定：'
+    '产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它 → 正常 bead → worker 流程去办。',
   );
   buffer.writeln();
   if (data.gaps.isEmpty) {
@@ -280,27 +279,19 @@ String renderFollowupMarkdown({
   } else {
     for (int i = 0; i < data.gaps.length; i++) {
       buffer.write(
-        _findingBlock(
-          finding: data.gaps[i],
-          index: i + 1,
-          section: '应修的缺口',
-          defaultCategory: '缺口（不在本 PR 处理）',
-        ),
+        _findingBlock(finding: data.gaps[i], index: i + 1, section: '应修的缺口'),
       );
     }
   }
 
-  buffer.writeln('## 提交前检查');
+  buffer.writeln('## 城市 triage 入口');
   buffer.writeln();
+  buffer.writeln('- [ ] 为报告建 triage bead（每个发现或汇总一条）');
+  buffer.writeln('- [ ] 由 Mayor/规划判定：产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它');
+  buffer.writeln('- [ ] 判定后走正常 bead → worker 流程去办');
   buffer.writeln(
-    '- [ ] 只改 `apps/pos_app/integration_test/**`（不动 `lib/**`、不动 workflow）',
+    '- [ ] `docs/e2e/loop-records.md` 已追加一行（日期 | LLM run | triage bead | 判定 | 后续 bead | 结论）',
   );
-  buffer.writeln('- [ ] PR 模板三处必填已填：来源 run 链接、分类（新增/修改/删减）、对应报告段落');
-  buffer.writeln('- [ ] `E2E / Android` 通过');
-  buffer.writeln(
-    '- [ ] `docs/e2e/loop-records.md` 已追加一行（日期 | LLM run | 分类 | PR | 评审 | 结论）',
-  );
-  buffer.writeln('- [ ] 本 PR 由人发起并走 review（LLM 结论不能直接改主分支）');
   buffer.writeln();
 
   return buffer.toString();

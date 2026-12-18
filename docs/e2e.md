@@ -5,8 +5,8 @@
 ## 两层 E2E 定位
 
 - **固定 E2E（deterministic，门禁）**：固定脚本、可重复的端到端回归，覆盖核心用户旅程；`E2E / Android` 与 `E2E / Windows` 是 main 分支保护的 required status checks。套件位于 `apps/pos_app/integration_test/`，用 Flutter `integration_test` 驱动真实 App + 真实存储（真实 on-device SQLite 账本），不使用 mock。
-- **LLM 用户视角 E2E（探索式）**：在 runner 里用 Claude Code CLI（`claude -p`，首选）/ Codex CLI（`codex exec`）作为 agent，自己通过 Bash/Read 读界面语义树 + 截图，自主决定每一步点击/输入，站在用户角度走完整流程；不是固定脚本回放，不在 Dart 里自写 LLM 调度循环。产出轨迹 + 截图 + 报告 artifact，可审计。`E2E / LLM 用户视角` 非必需检查。**平台范围**：LLM 用户视角 E2E 只覆盖移动端 Android（移动端主平台代表）与桌面端 Windows（桌面端主平台代表），每个形态只保留一个主平台代表；Apple（macOS/iOS）、HarmonyOS 不做 LLM 用户视角 E2E（LLM 走查按 token 计费、成本高）。固定 E2E 全平台覆盖不变（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005）；LLM → 固定 E2E 回路仍按全平台覆盖去落。
-- **LLM → 固定 E2E 回路**：LLM 走查报告固定列「建议固化的路径 / 过期应删的用例 / 应修的缺口」，发现以 `apps/pos_app/integration_test/**` 的新增/修改/删减 PR 走 review 合入，并记入 [loop-records.md](./e2e/loop-records.md)。
+- **LLM 用户视角 E2E（探索式）**：在 runner 里用 Claude Code CLI（`claude -p`，首选）/ Codex CLI（`codex exec`）作为 agent，自己通过 Bash/Read 读界面语义树 + 截图，自主决定每一步点击/输入，站在用户角度走完整流程；不是固定脚本回放，不在 Dart 里自写 LLM 调度循环。产出轨迹 + 截图 + 报告 artifact，可审计。`E2E / LLM 用户视角` 非必需检查。**平台范围**：LLM 用户视角 E2E 只覆盖移动端 Android（移动端主平台代表）与桌面端 Windows（桌面端主平台代表），每个形态只保留一个主平台代表；Apple（macOS/iOS）、HarmonyOS 不做 LLM 用户视角 E2E（LLM 走查按 token 计费、成本高）。固定 E2E 全平台覆盖不变（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005）；LLM 用户视角 E2E 报告交回城市后的 triage 判定仍按全平台覆盖去落。
+- **LLM 用户视角 E2E 报告 → 城市 triage**：LLM 用户视角 E2E 只负责「把问题说清楚」：report.md / report.json 记录现象、步骤、证据、复现，报告交回城市（Gas City）；为报告建 triage bead（每个发现或汇总一条）→ 由 Mayor/规划判定：产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它 → 再由正常 bead → worker 流程去办。判定记入 [loop-records.md](./e2e/loop-records.md)。
 - **平台分层（沿用 ADR-0005）**：Android（ubuntu-latest 模拟器）和 Windows 是主门禁（同步、阻塞合并）；Apple（macOS/iOS）异步跑（workflow_run、按 commit SHA 追踪、非 required、不阻塞）。HarmonyOS 无 GitHub-hosted 设备/模拟器，不做 GitHub-hosted E2E，平台功能验收按 ADR-0004 走真机验收。异步不等于不管。
 - 所有自动化 E2E 只在 GitHub hosted runner 上运行，不依赖本机（HarmonyOS 的 UI 验收按 ADR-0004 真机验收，不在 CI 中）。
 
@@ -28,8 +28,8 @@
 | `tools/ci/e2e-llm-check-config.sh` | `E2E / LLM 用户视角` 的模型配置预检：缺 `LLM_E2E_API_KEY` / `LLM_E2E_BASE_URL` / `LLM_E2E_MODEL` 时 fail-fast 并指明缺项（不打印值） |
 | `tools/ci/e2e-windows-run.sh` | `E2E / Windows` 的桌面执行脚本：逐文件 `flutter test <file> -d windows`（绕开 flutter/flutter#135673 多文件 desktop 启动失败） |
 | `tools/ci/e2e-apple-run.sh` | `E2E / Apple` 的 Apple 执行脚本：逐文件 `flutter test <file> -d $E2E_DEVICE`（macOS 同 flutter/flutter#135673），并从应用容器拷回 macOS/iOS 截图 |
-| `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` | LLM → 固定 E2E 回路的 PR 模板 |
-| `docs/e2e/loop-records.md` | LLM → 固定 E2E 回路记录表 |
+| `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` | LLM 用户视角 E2E 报告的 triage 记录模板 |
+| `docs/e2e/loop-records.md` | LLM 用户视角 E2E triage 记录表 |
 | `docs/e2e/apple-harmonyos-async.md` | Apple（macOS/iOS）异步 E2E 与 HarmonyOS 真机验收说明 |
 
 公共环境 action（`.github/actions/e2e-android-env/action.yml`）集中定义 Android 模拟器公共环境：`actions/setup-java@v4`（temurin 17）、按 `.fvmrc` 读取 Flutter 版本并 `subosito/flutter-action@v2`、`flutter pub get`、KVM udev 规则（`/etc/udev/rules.d/99-kvm4all.rules`）。模拟器参数统一为 `api-level: 34`、`arch: x86_64`、`target: google_apis`、`profile: pixel_6`、`emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim`；两条 workflow 复用同一套参数，不各自重复定义。
@@ -168,24 +168,18 @@
 6. 更新 `apps/pos_app/integration_test/README.md` 与上表旅程清单；本地单跑命令 `cd apps/pos_app && flutter test integration_test -d emulator-5554`，正式运行走 CI 的 `E2E / Android`。
 7. 开 PR 跑 `E2E / Android` required check；故意改坏核心流程的 mutant PR 必须失败并被 required check 阻止（证明是真门禁）。
 
-## LLM → 固定 E2E 回路
+## LLM 用户视角 E2E 报告 → 城市 triage
 
-回路只做一件事：把 LLM 走查的发现变成 `apps/pos_app/integration_test/**` 的新增/修改/删减，并以人工 PR 走 review 合入。LLM 本身永远不写主分支。
+LLM 用户视角 E2E 只负责「把问题说清楚」：report.md / report.json 记录现象、步骤、证据、复现，报告交回城市（Gas City）。LLM 不直接改固定 E2E 用例，也不直接开 PR。
 
 1. 下载 LLM run 的 artifact `e2e-llm-<run_id>-<run_attempt>`，取出 `report.md` 与 `report.json`（三节固定标题：`## 建议固化的路径` / `## 过期应删的用例` / `## 应修的缺口`）。
-2. 维护者按「建议固化的路径」取舍，生成待办清单：
+2. 城市入口：为报告建 triage bead（每个发现或汇总一条）。可先用 `dart run tools/e2e_llm/followup.dart <report.json> --run-url https://github.com/<owner>/<repo>/actions/runs/<run_id>` 把 `report.json` 渲染成 triage 记录清单 `e2e-followup-<run_id>.md`（默认与 `report.json` 同目录，`--out` 可改；只读，不改仓库、不开 PR）；`--run-url` 缺省时按 `GITHUB_SERVER_URL` / `GITHUB_REPOSITORY` / `GITHUB_RUN_ID` 拼，拼不出就留空待人工补。
+3. 由 Mayor/规划判断：产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它。
+4. 按判定走正常 bead → worker 流程去办：产品缺陷 → worker 修复；固定 E2E 缺口 → worker 补固定 E2E 用例；不采纳 → 记录判定并关闭；其它 → 按判定另行处理。
+5. 判定与后续记入 [loop-records.md](./e2e/loop-records.md) 的固定表（`日期 | LLM run | triage bead | 判定 | 后续 | 结论`）。
+6. 权限只读：LLM 结论不能直接改主分支（`permissions: contents: read`）。
 
-   ```bash
-   dart run tools/e2e_llm/followup.dart <report.json> \
-     --run-url https://github.com/<owner>/<repo>/actions/runs/<run_id>
-   ```
-
-   输出 `e2e-followup-<run_id>.md`（默认与 `report.json` 同目录，`--out` 可改）。脚本只读 `report.json`（并读同目录 `run-meta.json` 的 run_id / sha），不改仓库、不开 PR；`--run-url` 缺省时按 `GITHUB_SERVER_URL` / `GITHUB_REPOSITORY` / `GITHUB_RUN_ID` 拼，拼不出就留空待人工补。清单里「应修的缺口」不进回路 PR，先单独修复或开 issue。
-3. 新分支 `e2e/llm-<run_id>`，只改 `apps/pos_app/integration_test/**`（不动 `lib/**`、不动 workflow）；用 `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` 开 PR，必填「来源 run 链接、分类（新增/修改/删减）、对应报告段落」。
-4. `E2E / Android` 通过 + review 后合入，并往 [loop-records.md](./e2e/loop-records.md) 的固定表（`日期 | LLM run | 分类 | PR | 评审 | 结论`）追加一行，结论填「合入」。
-5. 权限只读：LLM 结论不能直接改主分支（`permissions: contents: read`），PR 只能由人发起、走 review。
-
-一条完整记录要同时具备：LLM run 链接、PR 链接、评审结论、`E2E / Android` 通过。缺任一项时结论记「待办」，补齐后再改成「合入」。
+一条完整记录要同时具备：LLM run 链接、triage bead、判定、后续 bead。缺任一项时结论记「待办」，补齐后再改成「已判定」。
 
 ## 未验证清单
 

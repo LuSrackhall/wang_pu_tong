@@ -1,35 +1,35 @@
-## LLM → 固定 E2E 沉淀
+## LLM 用户视角 E2E triage 记录
 
-> 本模板用于把「LLM 用户视角 E2E」的走查发现固化成固定 E2E（`apps/pos_app/integration_test/**`）。
-> 流程见 `docs/e2e.md` 的「LLM → 固定 E2E 回路」一节；逐条记录见 `docs/e2e/loop-records.md`。
+> 本模板用于把「LLM 用户视角 E2E」的走查报告交回城市（Gas City）做 triage 记录/判定。
+> 流程见 `docs/e2e.md` 的「LLM 用户视角 E2E 报告 → 城市 triage」一节；逐条记录见 `docs/e2e/loop-records.md`。
 
 ### 来源 run（必填）
 
 - LLM 用户视角 E2E run 链接：
 - 对应 `report.json` / `e2e-followup-<run_id>.md`：
 
-### 分类（必填，三选一）
+### triage bead（必填）
 
-- [ ] 新增
-- [ ] 修改
-- [ ] 删减
+- triage bead：
+- 判定人：Mayor/规划
+
+### triage 判定（必填，四选一）
+
+- [ ] 产品缺陷
+- [ ] 固定 E2E 缺口
+- [ ] 不采纳
+- [ ] 其它
 
 ### 对应报告段落（必填）
 
 - 报告小节：`## 建议固化的路径` / `## 过期应删的用例` / `## 应修的缺口`
 - 条目（title / steps / repro）：
 
-### 改动范围（只允许 integration_test）
+### 后续（正常 bead → worker 流程）
 
-- [ ] 只改 `apps/pos_app/integration_test/**`
-- 改动文件：
-- 新增/修改/删减的旅程：
-
-### 验证
-
-- [ ] `E2E / Android` 通过
-- [ ] `docs/e2e/loop-records.md` 已追加一行（日期 | LLM run | 分类 | PR | 评审 | 结论）
+- 后续 bead：
+- 处理说明：
 
 ### 权限说明
 
-LLM 结论不能直接改主分支：本 PR 由人发起、走 review，`E2E / Android` 为 required check。
+LLM 用户视角 E2E 只负责把问题说清楚（report.md / report.json：现象、步骤、证据、复现）→ 交回城市；判定后由正常 bead → worker 流程去办。LLM 结论不能直接改主分支。
