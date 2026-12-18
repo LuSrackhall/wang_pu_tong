@@ -1,5 +1,6 @@
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
+import '../../checkout/data/checkout_local_store.dart';
 import '../../store_identity/data/store_identity_service.dart';
 
 /// 班次业务错误。
@@ -122,6 +123,8 @@ class ShiftRepository {
   }
 
   /// 关班：计算应有现金与差异，写入 `shift.closed`。
+  ///
+  /// 当前购物车还有未结商品时拒绝关班，避免未结草稿被带入下一班次。
   ShiftRecord closeShift({
     required String shiftId,
     required num closingCash,
@@ -137,6 +140,13 @@ class ShiftRepository {
     }
     if (closingCash < 0) {
       throw ShiftException('实收现金不能为负数');
+    }
+    final CheckoutLocalStore checkoutStore = CheckoutLocalStore(
+      _eventStore.database,
+    );
+    final draft = checkoutStore.activeDraft();
+    if (draft != null && draft.lines.isNotEmpty) {
+      throw ShiftException('购物车还有未结商品，请先挂单或清空后再关班');
     }
     final ShiftReport? report = ledger.shiftReport(shiftId);
     final num expectedCash = report?.expectedCash ?? shift.openingCash;
