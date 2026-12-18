@@ -17,7 +17,7 @@ class ProductCatalogController extends AsyncNotifier<List<ProductRecord>> {
     required String name,
     required String category,
     required String unit,
-    required num initialPrice,
+    required Money initialPrice,
     num initialStock = 0,
   }) async {
     final repository = await ref.read(productRepositoryProvider.future);
@@ -61,7 +61,7 @@ class ProductCatalogController extends AsyncNotifier<List<ProductRecord>> {
 
   Future<ProductRecord> changePrice({
     required String productId,
-    required num newPrice,
+    required Money newPrice,
     required String operatorId,
   }) async {
     final repository = await ref.read(productRepositoryProvider.future);

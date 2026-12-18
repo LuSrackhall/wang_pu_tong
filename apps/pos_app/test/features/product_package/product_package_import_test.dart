@@ -79,7 +79,7 @@ void main() {
         name: '旧名称',
         category: '旧分类',
         unit: '瓶',
-        initialPrice: 10,
+        initialPrice: Money.fromYuan(10),
       );
 
       final preview = service.buildPreview(<ProductPackageRow>[
@@ -149,7 +149,7 @@ void main() {
         name: '可口可乐',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 10,
+        initialPrice: Money.fromYuan(10),
       );
 
       final preview = service.buildPreview(<ProductPackageRow>[
@@ -167,7 +167,7 @@ void main() {
 
       final product = repository.listProducts().single;
       expect(product.productId, existing.productId);
-      expect(product.currentPrice, 10);
+      expect(product.currentPrice, Money.fromYuan(10));
       expect(product.name, '可口可乐 500ml');
 
       final types = store
@@ -217,7 +217,7 @@ void main() {
 
       final product = repository.listProducts().single;
       expect(product.active, isFalse);
-      expect(product.currentPrice, 2);
+      expect(product.currentPrice, Money.fromYuan(2));
     });
 
     test('失败时整批回滚，不留下任何事件', () {
@@ -316,7 +316,7 @@ void main() {
         name: '并发建档',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 4,
+        initialPrice: Money.fromYuan(4),
       );
 
       final result = service.confirmImport(preview);

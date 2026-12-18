@@ -1,5 +1,6 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:ledger_core/ledger_core.dart';
 
 import '../domain/checkout_models.dart';
 import '../../products/product_formatters.dart';
@@ -12,7 +13,7 @@ class PriceOverrideRequest {
     required this.authorizationCode,
   });
 
-  final num newPrice;
+  final Money newPrice;
   final String operatorId;
   final String authorizationCode;
 }
@@ -156,11 +157,11 @@ class _CheckoutPriceDialogState extends State<_CheckoutPriceDialog> {
     if (text.isEmpty) {
       return '请输入本单优惠价';
     }
-    final price = double.tryParse(text);
+    final price = Money.tryParseYuan(text);
     if (price == null) {
       return '请输入有效金额';
     }
-    if (price < 0) {
+    if (price.isNegative) {
       return '单价不能为负数';
     }
     return null;
@@ -179,7 +180,7 @@ class _CheckoutPriceDialogState extends State<_CheckoutPriceDialog> {
     }
     Navigator.of(context).pop(
       PriceOverrideRequest(
-        newPrice: double.parse(_priceController.text.trim()),
+        newPrice: Money.tryParseYuan(_priceController.text.trim())!,
         operatorId: _operatorController.text.trim(),
         authorizationCode: authorizationCode,
       ),

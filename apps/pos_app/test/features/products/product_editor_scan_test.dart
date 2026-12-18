@@ -102,7 +102,7 @@ void main() {
       name: '测试商品',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
     await pumpEditor(tester, product: product, platform: android);
     expect(
@@ -295,7 +295,7 @@ void main() {
       name: '已有商品',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
     await pumpEditor(
       tester,
@@ -335,7 +335,7 @@ void main() {
       name: '已有商品',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
     await pumpEditor(
       tester,
@@ -369,7 +369,7 @@ void main() {
       name: '重复商品 A',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 10,
+      initialPrice: Money.fromYuan(10),
     );
     _appendHistoricalDuplicate(store, 'DUP-1');
     await pumpEditor(
@@ -404,7 +404,7 @@ void main() {
       name: '编辑商品',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
     await pumpEditor(
       tester,

@@ -76,7 +76,7 @@ void main() {
       name: '已有商品',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
 
     await pumpEditor(tester, product: product, initialSku: 'SKU-NEW');
@@ -137,7 +137,7 @@ void main() {
     expect(popped, isNotNull);
     expect(popped!.sku, 'NEW-SKU');
     expect(popped!.name, '新建商品');
-    expect(popped!.currentPrice, 9.9);
+    expect(popped!.currentPrice, Money.fromYuan(9.9));
     expect(repository.listProducts(), hasLength(1));
   });
 
@@ -190,7 +190,7 @@ void main() {
       name: '已有商品',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
     ProductRecord? popped;
     bool returned = false;

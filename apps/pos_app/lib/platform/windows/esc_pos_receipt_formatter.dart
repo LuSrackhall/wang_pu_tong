@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:ledger_core/ledger_core.dart';
+
 import '../../features/checkout/domain/checkout_models.dart';
 import '../../features/checkout/domain/receipt.dart';
 import '../hardware_settings.dart';
@@ -87,7 +89,7 @@ class EscPosReceiptFormatter {
 
   String _separator() => List<String>.filled(paperWidth.columns, '-').join();
 
-  String _money(num value) => '￥${value.toStringAsFixed(2)}';
+  String _money(Money value) => '￥${value.toStringAsFixed(2)}';
 
   String _quantity(num value) {
     if (value is int || value == value.roundToDouble()) {

@@ -52,7 +52,7 @@ class _Harness {
   ProductRecord createProduct({
     String sku = '690000000001',
     String name = '可口可乐',
-    num price = 10,
+    Money price = const Money.cents(1000),
   }) {
     return products.createProduct(
       sku: sku,
@@ -66,7 +66,7 @@ class _Harness {
   CommitSaleResult sell(
     ProductRecord product, {
     num qty = 1,
-    num discount = 0,
+    Money discount = Money.zero,
     String operatorId = '店员',
   }) {
     final CartDraft draft = checkout.createDraft();
@@ -150,11 +150,11 @@ void main() {
       expect(line['qty'], 2);
       expect(line['unit_price'], 10);
       expect(line['discount'], 0);
-      expect(audit.total, 20);
+      expect(audit.total, Money.fromYuan(20));
 
       final view = harness.returns.saleView(sale.saleId)!;
       expect(view.status, SaleReturnStatus.partiallyReturned);
-      expect(view.returnedTotal, 20);
+      expect(view.returnedTotal, Money.fromYuan(20));
       expect(view.returns.single.reason, '客户退货');
       expect(view.returns.single.authorizedBy, '店长');
       expect(view.lines.single.returnedQty, 2);
@@ -184,7 +184,7 @@ void main() {
       final view = harness.returns.saleView(sale.saleId)!;
       expect(view.status, SaleReturnStatus.fullyReturned);
       expect(view.returns, hasLength(2));
-      expect(view.returnedTotal, 20);
+      expect(view.returnedTotal, Money.fromYuan(20));
 
       expect(
         () => _commit(harness, sale.saleId, product.productId, qty: 1),
@@ -202,16 +202,16 @@ void main() {
       final harness = _Harness();
       addTearDown(harness.store.database.dispose);
       final product = harness.createProduct();
-      final sale = harness.sell(product, qty: 3, discount: 3);
+      final sale = harness.sell(product, qty: 3, discount: Money.fromYuan(3));
 
       final audit = _commit(harness, sale.saleId, product.productId, qty: 1);
 
-      expect(audit.lines.single.discount, 1);
-      expect(audit.total, 9);
+      expect(audit.lines.single.discount, Money.fromYuan(1));
+      expect(audit.total, Money.fromYuan(9));
       final view = harness.returns.saleView(sale.saleId)!;
       expect(view.lines.single.remainingQty, 2);
-      expect(view.lines.single.remainingDiscount, 2);
-      expect(view.lines.single.remainingTotal, 18);
+      expect(view.lines.single.remainingDiscount, Money.fromYuan(2));
+      expect(view.lines.single.remainingTotal, Money.fromYuan(18));
     });
 
     test('管理授权码错误或必填留痕缺失时拒绝退货', () {
@@ -371,14 +371,14 @@ void main() {
             sku: product.sku,
             name: product.name,
             qty: 1,
-            unitPrice: 10,
+            unitPrice: Money.fromYuan(10),
           ),
           CheckoutLine(
             productId: product.productId,
             sku: product.sku,
             name: product.name,
             qty: 1,
-            unitPrice: 10,
+            unitPrice: Money.fromYuan(10),
           ),
         ],
       );
@@ -387,7 +387,10 @@ void main() {
         draft: populated,
         operatorId: '店员',
         payments: <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: 20),
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(20),
+          ),
         ],
 
         shiftId: 'shift-test',
@@ -408,7 +411,7 @@ void main() {
         authorizedBy: '店长',
         authorizationCode: '8888',
       );
-      expect(first.total, 10);
+      expect(first.total, Money.fromYuan(10));
       final SaleReturnView afterFirst = harness.returns.saleView(sale.saleId)!;
       expect(
         afterFirst.lines.map((ReturnableLine line) => line.remainingQty),
@@ -425,7 +428,7 @@ void main() {
         authorizedBy: '店长',
         authorizationCode: '8888',
       );
-      expect(second.total, 10);
+      expect(second.total, Money.fromYuan(10));
       final SaleReturnView afterBoth = harness.returns.saleView(sale.saleId)!;
       expect(
         afterBoth.lines.map((ReturnableLine line) => line.remainingQty),

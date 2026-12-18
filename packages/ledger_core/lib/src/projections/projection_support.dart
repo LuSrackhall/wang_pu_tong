@@ -1,4 +1,5 @@
 import '../event.dart';
+import '../money.dart';
 
 /// 从事件 payload 读取必填字符串字段。
 String projectionString(Map<String, Object?> payload, String key) {
@@ -16,6 +17,32 @@ num projectionNumber(Map<String, Object?> payload, String key) {
     throw FormatException('payload field "$key" must be a number');
   }
   return value;
+}
+
+/// 从事件 payload 读取必填金额字段。
+///
+/// 新事件以 `*_cents` 整数分字段为准；旧事件没有该字段时，按原有元
+/// 数值换算到分（仅边界兼容）。
+Money projectionMoney(Map<String, Object?> payload, String key) {
+  final cents = payload['${key}_cents'];
+  if (cents is int) {
+    return Money.cents(cents);
+  }
+  return Money.fromYuan(projectionNumber(payload, key));
+}
+
+/// 从事件 payload 读取可选金额字段（缺省返回 null）。
+Money? projectionOptionalMoney(Map<String, Object?> payload, String key) {
+  if (payload.containsKey('${key}_cents')) {
+    final cents = payload['${key}_cents'];
+    if (cents is int) {
+      return Money.cents(cents);
+    }
+  }
+  if (payload[key] == null) {
+    return null;
+  }
+  return projectionMoney(payload, key);
 }
 
 /// 从事件 payload 读取必填映射字段。
