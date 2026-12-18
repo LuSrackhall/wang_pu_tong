@@ -10,6 +10,7 @@ export 'src/device/pairing_invite.dart';
 export 'src/device/peer_discovery.dart';
 export 'src/event.dart';
 export 'src/hlc.dart';
+export 'src/import_export/backup_encryption.dart';
 export 'src/import_export/export_manifest.dart';
 export 'src/import_export/import_report.dart';
 export 'src/import_export/ledger_export_bundle.dart';

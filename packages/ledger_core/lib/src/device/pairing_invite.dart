@@ -10,6 +10,24 @@ enum PairingErrorCode {
   expired,
   selfPairing,
   storeMismatch,
+  invalidSignature,
+}
+
+/// 配对邀请签名串前缀。
+const String pairingInviteSigningPrefix = 'wpt-pair-invite-v1';
+
+/// 配对邀请签名所覆盖的规范串。
+String pairingInviteSigningMessage({
+  required String storeId,
+  required String deviceId,
+  required String deviceName,
+  required String publicKey,
+  required List<String> addresses,
+  required String issuedAt,
+  required String expiresAt,
+  required String nonce,
+}) {
+  return '$pairingInviteSigningPrefix:${jsonEncode(<Object?>[storeId, deviceId, deviceName, publicKey, addresses, issuedAt, expiresAt, nonce])}';
 }
 
 /// 配对流程中的可读错误。
@@ -38,6 +56,7 @@ final class PairingInvite {
     required this.issuedAt,
     required this.expiresAt,
     required this.nonce,
+    this.signature,
   });
 
   /// 协议前缀。
@@ -72,6 +91,34 @@ final class PairingInvite {
     );
   }
 
+  /// 创建带 Ed25519 签名挑战的配对邀请。
+  ///
+  /// 签名覆盖除签名本身外的全部字段（含一次性 [nonce]），扫码方可用
+  /// [publicKey] 验证发起方确实持有对应私钥。
+  static Future<PairingInvite> createSigned({
+    required DeviceIdentity identity,
+    required String storeId,
+    required List<String> addresses,
+    Duration ttl = defaultTtl,
+    DateTime? now,
+    String? nonce,
+    Random? random,
+  }) async {
+    final PairingInvite unsigned = PairingInvite.create(
+      identity: identity,
+      storeId: storeId,
+      addresses: addresses,
+      ttl: ttl,
+      now: now,
+      nonce: nonce,
+      random: random,
+    );
+    final String signature = await identity.keyPair.sign(
+      utf8.encode(unsigned.signingMessage),
+    );
+    return unsigned.withSignature(signature);
+  }
+
   /// 发起方店铺 ID。
   final String storeId;
 
@@ -95,6 +142,62 @@ final class PairingInvite {
 
   /// 一次性随机数，避免重复使用同一配对码。
   final String nonce;
+
+  /// 发起方对 [signingMessage] 的 Ed25519 签名（base64url）；旧版邀请为 null。
+  final String? signature;
+
+  /// 是否携带签名。
+  bool get hasSignature => signature != null && signature!.isNotEmpty;
+
+  /// 签名所覆盖的规范串。
+  String get signingMessage => pairingInviteSigningMessage(
+    storeId: storeId,
+    deviceId: deviceId,
+    deviceName: deviceName,
+    publicKey: publicKey,
+    addresses: addresses,
+    issuedAt: issuedAt.toUtc().toIso8601String(),
+    expiresAt: expiresAt.toUtc().toIso8601String(),
+    nonce: nonce,
+  );
+
+  /// 校验发起方签名；未携带签名或签名不匹配时返回 false。
+  Future<bool> verifySignature() async {
+    final String? value = signature;
+    if (value == null || value.isEmpty) {
+      return false;
+    }
+    return verifyDeviceSignature(
+      publicKey: publicKey,
+      message: utf8.encode(signingMessage),
+      signature: value,
+    );
+  }
+
+  /// 校验发起方签名，失败时抛出 [PairingErrorCode.invalidSignature]。
+  Future<void> validateSignature() async {
+    if (!await verifySignature()) {
+      throw const PairingException(
+        PairingErrorCode.invalidSignature,
+        '配对码签名校验失败，可能被伪造',
+      );
+    }
+  }
+
+  /// 返回附带 [signature] 的邀请副本。
+  PairingInvite withSignature(String signature) {
+    return PairingInvite(
+      storeId: storeId,
+      deviceId: deviceId,
+      deviceName: deviceName,
+      publicKey: publicKey,
+      addresses: addresses,
+      issuedAt: issuedAt,
+      expiresAt: expiresAt,
+      nonce: nonce,
+      signature: signature,
+    );
+  }
 
   /// 是否已过期。
   bool isExpired(DateTime now) => !now.isBefore(expiresAt);
@@ -136,6 +239,7 @@ final class PairingInvite {
     'issued_at': issuedAt.toIso8601String(),
     'expires_at': expiresAt.toIso8601String(),
     'nonce': nonce,
+    if (signature != null) 'signature': signature,
   };
 
   /// 解析二维码或粘贴文本中的配对邀请。
@@ -178,6 +282,7 @@ final class PairingInvite {
     final String? deviceName = _readString(json, 'device_name');
     final String? publicKey = _readString(json, 'public_key');
     final String? nonce = _readString(json, 'nonce');
+    final String? signature = _readString(json, 'signature');
     final DateTime? issuedAt = _readDate(json, 'issued_at');
     final DateTime? expiresAt = _readDate(json, 'expires_at');
     final Object? rawAddresses = json['addresses'];
@@ -210,6 +315,7 @@ final class PairingInvite {
       issuedAt: issuedAt,
       expiresAt: expiresAt,
       nonce: nonce,
+      signature: signature,
     );
   }
 

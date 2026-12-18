@@ -55,7 +55,11 @@ class BackupController extends AsyncNotifier<BackupState> {
   @override
   Future<BackupState> build() async => const BackupState();
 
-  Future<BackupExportResult> export({DateTime? from, DateTime? to}) async {
+  Future<BackupExportResult> export({
+    DateTime? from,
+    DateTime? to,
+    String? passphrase,
+  }) async {
     final BackupService service = await ref.read(backupServiceProvider.future);
     state = AsyncData(
       (state.value ?? const BackupState()).copyWith(busy: true),
@@ -64,6 +68,7 @@ class BackupController extends AsyncNotifier<BackupState> {
       final BackupExportResult result = await service.export(
         from: from,
         to: to,
+        passphrase: passphrase,
       );
       state = AsyncData(
         (state.value ?? const BackupState()).copyWith(
@@ -80,13 +85,15 @@ class BackupController extends AsyncNotifier<BackupState> {
     }
   }
 
-  Future<ImportReport> importBackup() async {
+  Future<ImportReport> importBackup({String? passphrase}) async {
     final BackupService service = await ref.read(backupServiceProvider.future);
     state = AsyncData(
       (state.value ?? const BackupState()).copyWith(busy: true),
     );
     try {
-      final ImportReport report = await service.importFromFile();
+      final ImportReport report = await service.importFromFile(
+        passphrase: passphrase,
+      );
       // 导入可能恢复了店铺身份并写入大量事件：刷新所有仓储与报表缓存。
       ref.invalidate(productRepositoryProvider);
       ref.invalidate(checkoutRepositoryProvider);

@@ -74,17 +74,34 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
     await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'backup-pass-1',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey<String>('backup-export-result')),
       findsOneWidget,
     );
     expect(find.textContaining('2 条事件'), findsOneWidget);
     expect(fileService.files, hasLength(1));
+    expect(isEncryptedBackupContent(fileService.files.values.single), isTrue);
     final String exportPath = fileService.files.keys.single;
 
     // 重复导入同一文件：全部按重复计数。
     fileService.nextImportPath = exportPath;
     await tester.tap(find.byKey(const ValueKey<String>('backup-import')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'backup-pass-1',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
     await tester.pumpAndSettle();
     expect(
       find.textContaining('总事件 2 · 导入 0 · 重复 2 · 冲突 0 · 拒绝 0'),

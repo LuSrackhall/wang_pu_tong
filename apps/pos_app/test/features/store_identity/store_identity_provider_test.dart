@@ -117,7 +117,7 @@ void main() {
       deviceId: 'peer-device',
       displayName: '店主机',
     );
-    final PairingInvite invite = PairingInvite.create(
+    final PairingInvite invite = await PairingInvite.createSigned(
       identity: peerIdentity,
       storeId: 'store-hub-xyz',
       addresses: const <String>[],

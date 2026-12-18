@@ -52,7 +52,7 @@ class SystemBackupFileService implements BackupFileService {
       acceptedTypeGroups: <XTypeGroup>[
         const XTypeGroup(
           label: '账本备份 / 商品档案包',
-          extensions: <String>['json', 'csv'],
+          extensions: <String>['json', 'csv', 'wptbak'],
         ),
       ],
     );

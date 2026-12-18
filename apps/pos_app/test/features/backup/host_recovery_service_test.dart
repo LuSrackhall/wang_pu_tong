@@ -359,4 +359,50 @@ void main() {
     expect(config.role, StoreRole.storeHost);
     expect(config.isStoreHost, isTrue);
   });
+
+  test('店主机加密备份：缺口令被拒绝，正确口令可恢复', () async {
+    final fileService = _FakeBackupFileService();
+    final sourceStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(sourceStore.database.dispose);
+    sourceStore.setMeta('store_id', 'store-1');
+    sourceStore.setMeta('device_id', 'device-old-host');
+    sourceStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-old-host',
+      type: 'product.created',
+      payload: _productPayload(),
+    );
+    final exported = await HostRecoveryService(
+      eventStore: sourceStore,
+      fileService: fileService,
+      storeConfigLoader: () async => _storeHostConfig(),
+    ).exportHostBackup(passphrase: 'host-pass-1');
+
+    expect(exported.encrypted, isTrue);
+    expect(
+      isEncryptedBackupContent(fileService.files[exported.filePath]!),
+      isTrue,
+    );
+
+    final targetStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(targetStore.database.dispose);
+    targetStore.setMeta('device_id', 'device-new-host');
+    final service = HostRecoveryService(
+      eventStore: targetStore,
+      fileService: fileService,
+    );
+    fileService.nextImportPath = exported.filePath;
+
+    await expectLater(
+      service.restoreFromFile(),
+      throwsA(
+        predicate<HostRecoveryException>(
+          (HostRecoveryException error) => error.message.contains('已加密'),
+        ),
+      ),
+    );
+    final report = await service.restoreFromFile(passphrase: 'host-pass-1');
+    expect(report.complete, isTrue);
+    expect(targetStore.count(), 1);
+  });
 }
