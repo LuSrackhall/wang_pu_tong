@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
@@ -14,13 +16,21 @@ import '../data/pairing_repository.dart';
 import '../data/pairing_secure_store.dart';
 import '../data/peer_discovery_service.dart';
 
-/// 配对资料本地存储：优先系统安全存储，并迁移旧版明文文件。
-final pairingLocalStoreProvider = Provider<PairingLocalStore>(
-  (Ref ref) => SecurePairingLocalStore(
+/// 配对资料本地存储：非 macOS 优先系统安全存储，并迁移旧版明文文件。
+///
+/// macOS 的 flutter_secure_storage legacy keychain 在无交互的 CI 会话里会
+/// 弹出系统 keychain 授权对话框并永久阻塞（ad-hoc 构建每次签名身份都变），
+/// 因此 macOS 改用 App Sandbox 容器内的文件存储。
+final pairingLocalStoreProvider = Provider<PairingLocalStore>((Ref ref) {
+  final FilePairingLocalStore fileStore = FilePairingLocalStore();
+  if (defaultTargetPlatform == TargetPlatform.macOS) {
+    return fileStore;
+  }
+  return SecurePairingLocalStore(
     secretStore: const FlutterPairingSecretStore(),
-    legacyStore: FilePairingLocalStore(),
-  ),
-);
+    legacyStore: fileStore,
+  );
+});
 
 /// 本机可被对端尝试的局域网地址（同步默认端口 8765）。
 final localAddressesProvider = FutureProvider<List<String>>((Ref ref) async {
