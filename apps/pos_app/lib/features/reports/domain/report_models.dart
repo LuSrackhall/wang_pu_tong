@@ -200,6 +200,29 @@ class DiscrepancyEntry {
   };
 }
 
+/// 同步差异清单条目：本端账本中某台设备缺失的一段事件序号区间（闭区间）。
+class SyncDiscrepancyEntry {
+  const SyncDiscrepancyEntry({
+    required this.deviceId,
+    required this.startSeq,
+    required this.endSeq,
+  });
+
+  final String deviceId;
+  final int startSeq;
+  final int endSeq;
+
+  /// 该缺口区间内缺失的事件条数。
+  int get missingCount => endSeq - startSeq + 1;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'device_id': deviceId,
+    'start_seq': startSeq,
+    'end_seq': endSeq,
+    'missing_count': missingCount,
+  };
+}
+
 /// 一次报表构建的完整结果。
 class ReportBundle {
   const ReportBundle({
@@ -211,6 +234,7 @@ class ReportBundle {
     required this.shiftReports,
     required this.deviceReports,
     required this.discrepancies,
+    this.syncDiscrepancies = const <SyncDiscrepancyEntry>[],
   });
 
   final DateTime generatedAt;
@@ -221,6 +245,9 @@ class ReportBundle {
   final List<ShiftCashReport> shiftReports;
   final List<DeviceSalesReport> deviceReports;
   final List<DiscrepancyEntry> discrepancies;
+
+  /// 同步差异清单：事件账本中按设备记录的 seq 缺口。
+  final List<SyncDiscrepancyEntry> syncDiscrepancies;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'schema': 'wang_pu_tong.reports.v1',
@@ -239,6 +266,10 @@ class ReportBundle {
     ],
     'discrepancies': <Object?>[
       for (final DiscrepancyEntry entry in discrepancies) entry.toJson(),
+    ],
+    'sync_discrepancies': <Object?>[
+      for (final SyncDiscrepancyEntry entry in syncDiscrepancies)
+        entry.toJson(),
     ],
   };
 }

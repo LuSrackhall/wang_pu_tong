@@ -165,4 +165,32 @@ void main() {
     expect(targetStore.count(), 0);
     expect(targetStore.meta('store_id'), isNull);
   });
+
+  testWidgets('最近导入批次列表展示 content_hash', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    store.recordImportBatch(
+      batchId: 'batch-1',
+      source: 'ledger-export:device-b',
+      eventCount: 3,
+      duplicateCount: 1,
+      contentHash: 'sha256:deadbeef',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [eventStoreProvider.overrideWith((Ref ref) async => store)],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-batch-hash-batch-1')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('sha256:deadbeef'), findsOneWidget);
+  });
 }

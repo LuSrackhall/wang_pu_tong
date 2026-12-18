@@ -140,7 +140,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
               }
               final _ReportsViewData data = snapshot.data!;
               return DefaultTabController(
-                length: 5,
+                length: 6,
                 child: Column(
                   children: <Widget>[
                     _ReportsHeader(
@@ -158,6 +158,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                         Tab(text: '设备'),
                         Tab(text: '支付方式'),
                         Tab(text: '差异'),
+                        Tab(text: '同步差异'),
                       ],
                     ),
                     Expanded(
@@ -168,6 +169,9 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                           _DeviceTab(reports: data.bundle.deviceReports),
                           _PaymentTab(bundle: data.bundle),
                           _DiscrepancyTab(entries: data.bundle.discrepancies),
+                          _SyncDiscrepancyTab(
+                            entries: data.bundle.syncDiscrepancies,
+                          ),
                         ],
                       ),
                     ),
@@ -627,6 +631,57 @@ class _DiscrepancyTab extends StatelessWidget {
                       '差异 ${_optionalMoney(entry.delta)}',
                     ),
                   ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SyncDiscrepancyTab extends StatelessWidget {
+  const _SyncDiscrepancyTab({required this.entries});
+
+  final List<SyncDiscrepancyEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    if (entries.isEmpty) {
+      return const _EmptyState(text: '未发现同步差异');
+    }
+    final Color color = Theme.of(context).colorScheme.error;
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: entries.length,
+      itemBuilder: (BuildContext context, int index) {
+        final SyncDiscrepancyEntry entry = entries[index];
+        return Card(
+          key: ValueKey<String>(
+            'sync-gap-${entry.deviceId}-${entry.startSeq}-${entry.endSeq}',
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(Icons.report_problem_outlined, color: color),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '同步差异 · ${entry.deviceId}',
+                        style: Theme.of(
+                          context,
+                        ).textTheme.titleSmall?.copyWith(color: color),
+                      ),
+                    ),
+                    Text('缺失 ${entry.missingCount} 条'),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text('事件序号缺口：seq ${entry.startSeq}–${entry.endSeq}'),
               ],
             ),
           ),

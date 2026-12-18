@@ -260,5 +260,43 @@ void main() {
       expect(cashVariance.actual, 5);
       expect(cashVariance.delta, -4);
     });
+
+    test('同步差异清单按设备整理账本 seq 缺口', () {
+      final List<LedgerEvent> events = buildFixtureEvents();
+      final LedgerProjection projection = LedgerProjection.rebuild(events);
+      final ReportBundle bundle = const LedgerReportBuilder().build(
+        projection: projection,
+        events: events,
+        syncGaps: <String, List<SyncSeqGap>>{
+          'device-b': <SyncSeqGap>[
+            const SyncSeqGap(deviceId: 'device-b', startSeq: 4, endSeq: 6),
+          ],
+          'device-a': <SyncSeqGap>[
+            const SyncSeqGap(deviceId: 'device-a', startSeq: 2, endSeq: 3),
+          ],
+        },
+        generatedAt: DateTime.utc(2026, 12, 13, 12),
+      );
+
+      expect(bundle.syncDiscrepancies, hasLength(2));
+      expect(bundle.syncDiscrepancies.first.deviceId, 'device-a');
+      expect(bundle.syncDiscrepancies.first.startSeq, 2);
+      expect(bundle.syncDiscrepancies.first.endSeq, 3);
+      expect(bundle.syncDiscrepancies.first.missingCount, 2);
+      expect(bundle.syncDiscrepancies.last.deviceId, 'device-b');
+      expect(bundle.syncDiscrepancies.last.toJson(), <String, Object?>{
+        'device_id': 'device-b',
+        'start_seq': 4,
+        'end_seq': 6,
+        'missing_count': 3,
+      });
+      final List<DiscrepancyEntry> gapEntries = bundle.discrepancies
+          .where((DiscrepancyEntry entry) => entry.code == 'sync_seq_gap')
+          .toList();
+      expect(gapEntries, hasLength(2));
+      expect(gapEntries.first.referenceId, 'device-a:2-3');
+      expect(gapEntries.first.message, contains('缺失 2 条'));
+      expect(gapEntries.first.severity, DiscrepancySeverity.warning);
+    });
   });
 }
