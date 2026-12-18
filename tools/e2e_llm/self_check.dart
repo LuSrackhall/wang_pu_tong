@@ -324,6 +324,23 @@ void main() {
     'FlutterError 栈清理 Eval 无源栈帧',
   );
 
+  // 8) Windows 截图走 Widget Inspector：从 getRootWidget 结果解析根节点 valueId。
+  _check(
+    e2e_tool.findInspectorValueId(<String, Object?>{
+          'result': <String, Object?>{
+            'description': 'root',
+            'valueId': 'valueId-1',
+            'children': <Object?>[],
+          },
+        }) ==
+        'valueId-1',
+    'inspector root widget valueId 解析',
+  );
+  _check(
+    e2e_tool.findInspectorValueId(<String, Object?>{'result': null}) == null,
+    'inspector 无 valueId 返回 null',
+  );
+
   if (_failures > 0) {
     stderr.writeln('SELF-CHECK FAILED: $_failures');
     exitCode = 1;
