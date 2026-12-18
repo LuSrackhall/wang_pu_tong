@@ -12,6 +12,7 @@ CLI 是 agent，Dart 只提供它用 Bash 调用的底层工具。
 
 - Android（移动端主平台）：`--device emulator-5554`，截图走 `adb -s <device> exec-out screencap -p`（原路径，`Platform.isAndroid` 守卫）。
 - Windows（桌面端主平台）：`--device windows`；`e2e_tool.dart` 的 `_captureScreenshot` 在 `Platform.isWindows` 时用 PowerShell `System.Windows.Forms` + `System.Drawing`（`Graphics.CopyFromScreen`）截屏；`run_e2e.dart` 在 Windows 下以 `runInShell: true` 启动 `flutter` 与 agent CLI（.cmd shim），并给 `buildCliPrompt` 传 `platformLabel: 'Windows 电脑'`。
+- Flutter 版本：e2e-llm workflow 两个 job 显式固定 3.51.0-0.3.pre（`ext.flutter.accessibility.*` 3.49.0-0.1.pre 起才有；`.fvmrc` 的 3.41.9 没有）。
 
 ## 文件
 
