@@ -19,7 +19,7 @@ CLI 是 agent，Dart 只提供它用 Bash 调用的底层工具。
 | `prompt.dart` | CLI 提示词（角色 + 目标 + 工具用法 + 预算 + report.agent.json 约定） |
 | `report_writer.dart` | report.md（三个固定小节）、report.json、run-meta.json |
 | `followup.dart` | 回路工具：把 `report.json` 渲染成 `e2e-followup-<run_id>.md` 待办清单（只读，不开 PR） |
-| `goals/*.md` | 4 个走查目标：new-store-first-sale / returns / stock-shift-report / blank-slate-explore |
+| `goals/*.md` | 7 个走查目标：new-store-first-sale / returns / stock-shift-report / blank-slate-explore / pairing-sync / feedback / barcode-sample |
 
 ## 运行
 
