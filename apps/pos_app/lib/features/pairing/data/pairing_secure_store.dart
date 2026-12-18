@@ -14,12 +14,18 @@ abstract class PairingSecretStore {
 /// 基于系统安全存储（Keychain / Keystore / DPAPI 等）的配对资料存储。
 class FlutterPairingSecretStore implements PairingSecretStore {
   const FlutterPairingSecretStore({
-    FlutterSecureStorage storage = const FlutterSecureStorage(),
+    FlutterSecureStorage storage = const FlutterSecureStorage(
+      // 无 provisioning 的 macOS 构建没有 keychain-access-groups entitlement，
+      // data protection keychain 会报 -34018，改用无需该权限的 legacy keychain。
+      mOptions: MacOsOptions(usesDataProtectionKeychain: false),
+    ),
   }) : _storage = storage;
 
   static const String storageKey = 'wang_pu_tong_pairing_config_v1';
 
   final FlutterSecureStorage _storage;
+
+  FlutterSecureStorage get storage => _storage;
 
   @override
   Future<String?> read() => _storage.read(key: storageKey);
