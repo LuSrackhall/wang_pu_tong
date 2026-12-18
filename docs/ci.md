@@ -21,6 +21,10 @@
 
 E2E 各工作流为独立 workflow，不改 `.github/workflows/ci.yml`，不改变既有 CI 的触发与节奏，不降低现有 CI 门禁；平台分层沿用 ADR-0005：Android/Windows 主门禁（同步、阻塞合并），Apple 异步（workflow_run、按 commit SHA 追踪、非 required、不阻塞）；HarmonyOS 无 GitHub-hosted 设备/模拟器，不做 GitHub-hosted E2E，平台功能验收按 ADR-0004 走真机验收。详见 [e2e.md](./e2e.md)。
 
+## 覆盖率门槛
+
+`CI / Ubuntu` 的 `Test ledger_core` 步骤用 `--coverage-path=coverage/ledger_core.lcov --branch-coverage` 生成 LCOV 报告；`tools/ci/check-coverage.sh` 校验 `packages/ledger_core` 行覆盖率 ≥85%、核心同步/投影模块（`lib/src/sync`、`lib/src/projections`）分支覆盖率 ≥75%，不达标即失败。报告以 `ledger-core-coverage` artifact 上传。
+
 ## 平台构建分层
 
 - **主门禁（同步、阻塞合并）**：Android 与 Windows。`CI / Ubuntu`、`CI / Windows` 是 required checks，任何 PR 必须通过。

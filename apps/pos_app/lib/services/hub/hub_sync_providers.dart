@@ -9,6 +9,7 @@ import '../../features/pairing/data/pairing_repository.dart';
 import '../../features/settings/application/store_role_controller.dart';
 import '../../features/settings/data/store_config_repository.dart';
 import '../sync/sqlite_sync_ledger.dart';
+import '../sync/sync_status_store.dart';
 import 'hub_sync_coordinator.dart';
 
 /// 店主机同步使用的账本适配器：应用共享的 SQLite 事件存储。
@@ -20,6 +21,11 @@ final hubSyncLedgerProvider = FutureProvider<SyncLedger>((Ref ref) async {
 /// 店主机服务端监听端口；测试可覆盖为 0 使用临时端口。
 final hubSyncServerPortProvider = Provider<int>(
   (Ref ref) => ManualPeerAddress.defaultPort,
+);
+
+/// 店主机同步状态本地存储；测试可覆盖为内存实现。
+final hubSyncStatusStoreProvider = Provider<SyncStatusStore>(
+  (Ref ref) => FileSyncStatusStore(relativePath: 'sync/hub_sync_status.json'),
 );
 
 /// 店主机档后台同步控制器。
@@ -43,6 +49,7 @@ class HubSyncController extends AsyncNotifier<HubSyncStatus> {
     );
     final PairingConfig pairingConfig = await pairingRepository.load();
     final StoreConfig config = await repository.load();
+    final SyncStatusStore statusStore = ref.watch(hubSyncStatusStoreProvider);
 
     final coordinator = HubSyncCoordinator(
       ledger: ledger,
@@ -55,6 +62,7 @@ class HubSyncController extends AsyncNotifier<HubSyncStatus> {
         }
       },
       beforeServerStart: presenceServer.stop,
+      statusStore: statusStore,
     );
     _coordinator = coordinator;
     _subscription = repository.changes.listen((StoreConfig config) {
@@ -67,6 +75,7 @@ class HubSyncController extends AsyncNotifier<HubSyncStatus> {
       unawaited(coordinator.dispose());
     });
 
+    await coordinator.restoreStatuses();
     await coordinator.applyConfig(config);
     _built = true;
     return coordinator.status;

@@ -7,8 +7,14 @@ import 'package:pos_app/features/pairing/application/pairing_controller.dart';
 import 'package:pos_app/features/pairing/data/pairing_repository.dart';
 import 'package:pos_app/services/sync/sqlite_sync_ledger.dart';
 import 'package:pos_app/services/sync/sync_service.dart';
+import 'package:pos_app/services/sync/sync_status_store.dart';
 
 import '../data/sync_engine.dart';
+
+/// 同步状态本地存储；测试可覆盖为内存实现。
+final syncStatusStoreProvider = Provider<SyncStatusStore>(
+  (Ref ref) => FileSyncStatusStore(),
+);
 
 /// 生产环境同步引擎：SQLite 账本 + WebSocket 传输。
 final syncEngineProvider = FutureProvider<SyncEngine>((Ref ref) async {
@@ -17,10 +23,14 @@ final syncEngineProvider = FutureProvider<SyncEngine>((Ref ref) async {
     pairingRepositoryProvider.future,
   );
   final PairingConfig pairingConfig = await pairingRepository.load();
-  return SyncEngine(
+  final SyncStatusStore statusStore = ref.watch(syncStatusStoreProvider);
+  final SyncEngine engine = SyncEngine(
     ledger: SqliteSyncLedger.fromEventStore(eventStore),
     deviceKeyPair: pairingConfig.identity.keyPair,
+    statusStore: statusStore,
   );
+  await engine.restoreStatuses();
+  return engine;
 });
 
 /// 当前已配对设备列表。
