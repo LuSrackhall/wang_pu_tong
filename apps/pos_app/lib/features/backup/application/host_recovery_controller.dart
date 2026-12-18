@@ -86,7 +86,7 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
   @override
   Future<HostRecoveryState> build() async => const HostRecoveryState();
 
-  Future<BackupExportResult> exportHostBackup() async {
+  Future<BackupExportResult> exportHostBackup({String? passphrase}) async {
     final HostRecoveryService service = await ref.read(
       hostRecoveryServiceProvider.future,
     );
@@ -94,7 +94,9 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
       (state.value ?? const HostRecoveryState()).copyWith(busy: true),
     );
     try {
-      final BackupExportResult result = await service.exportHostBackup();
+      final BackupExportResult result = await service.exportHostBackup(
+        passphrase: passphrase,
+      );
       state = AsyncData(
         (state.value ?? const HostRecoveryState()).copyWith(
           lastExport: result,
@@ -117,7 +119,7 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
     await service.share(path);
   }
 
-  Future<HostRecoveryReport> restoreFromFile() async {
+  Future<HostRecoveryReport> restoreFromFile({String? passphrase}) async {
     final HostRecoveryService service = await ref.read(
       hostRecoveryServiceProvider.future,
     );
@@ -125,7 +127,9 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
       (state.value ?? const HostRecoveryState()).copyWith(busy: true),
     );
     try {
-      final HostRecoveryReport report = await service.restoreFromFile();
+      final HostRecoveryReport report = await service.restoreFromFile(
+        passphrase: passphrase,
+      );
       _invalidateLedgerConsumers();
       state = AsyncData(
         (state.value ?? const HostRecoveryState()).copyWith(

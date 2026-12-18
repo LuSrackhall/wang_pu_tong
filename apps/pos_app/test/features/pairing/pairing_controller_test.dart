@@ -67,7 +67,7 @@ void main() {
       deviceId: deviceId,
       displayName: displayName,
     );
-    return PairingInvite.create(
+    return PairingInvite.createSigned(
       identity: identity,
       storeId: storeId,
       addresses: const <String>['192.168.1.20:8765'],
@@ -281,5 +281,31 @@ void main() {
     expect(after.identity.displayName, '前台收银机');
     expect(after.invite.deviceName, '前台收银机');
     expect(after.invite.nonce, isNot(before.invite.nonce));
+  });
+
+  test('拒绝签名被篡改的配对码', () async {
+    await loadState();
+    final PairingInvite invite = await peerInvite();
+    final Map<String, Object?> tampered = Map<String, Object?>.from(
+      invite.toJson(),
+    );
+    tampered['device_name'] = '冒名设备';
+    final String code = PairingInvite.fromJson(tampered).encode();
+
+    await expectLater(
+      container.read(pairingControllerProvider.notifier).pairWithCode(code),
+      throwsA(
+        isA<PairingException>().having(
+          (PairingException error) => error.code,
+          'code',
+          PairingErrorCode.invalidSignature,
+        ),
+      ),
+    );
+    expect(
+      container.read(pairingControllerProvider).requireValue.pairedDevices,
+      isEmpty,
+    );
+    expect((await repository.load()).registry.devices, isEmpty);
   });
 }

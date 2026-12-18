@@ -150,5 +150,60 @@ void main() {
         throwsA(isA<PairingException>()),
       );
     });
+
+    test('createSigned 生成可验签的配对邀请并可完整解析', () async {
+      final DeviceIdentity identity = await createIdentity('device-a');
+      final PairingInvite invite = await PairingInvite.createSigned(
+        identity: identity,
+        storeId: 'store-1',
+        addresses: const <String>['192.168.1.10:8765'],
+        now: DateTime.utc(2026, 12, 13, 1, 0, 0),
+        nonce: 'nonce-1',
+      );
+
+      expect(invite.hasSignature, isTrue);
+      expect(await invite.verifySignature(), isTrue);
+      final PairingInvite parsed = PairingInvite.parse(invite.encode());
+      expect(parsed.signature, invite.signature);
+      expect(await parsed.verifySignature(), isTrue);
+    });
+
+    test('篡改签名覆盖的字段后验签失败', () async {
+      final DeviceIdentity identity = await createIdentity('device-a');
+      final PairingInvite invite = await PairingInvite.createSigned(
+        identity: identity,
+        storeId: 'store-1',
+        addresses: const <String>['192.168.1.10:8765'],
+      );
+      final Map<String, Object?> tampered = Map<String, Object?>.from(
+        invite.toJson(),
+      );
+      tampered['device_name'] = '冒名设备';
+      final PairingInvite parsed = PairingInvite.fromJson(tampered);
+
+      expect(await parsed.verifySignature(), isFalse);
+      await expectLater(
+        parsed.validateSignature(),
+        throwsA(
+          isA<PairingException>().having(
+            (PairingException error) => error.code,
+            'code',
+            PairingErrorCode.invalidSignature,
+          ),
+        ),
+      );
+    });
+
+    test('无签名的旧格式邀请验签失败', () async {
+      final DeviceIdentity identity = await createIdentity('device-a');
+      final PairingInvite invite = PairingInvite.create(
+        identity: identity,
+        storeId: 'store-1',
+        addresses: const <String>[],
+      );
+
+      expect(invite.hasSignature, isFalse);
+      expect(await invite.verifySignature(), isFalse);
+    });
   });
 }
