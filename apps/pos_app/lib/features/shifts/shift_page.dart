@@ -6,14 +6,22 @@ import 'package:ledger_core/ledger_core.dart';
 import 'application/shift_controller.dart';
 import 'data/shift_repository.dart';
 import 'data/shift_repository_provider.dart';
+import 'widgets/shift_close_result_panel.dart';
 import 'widgets/shift_dialogs.dart';
 
 /// 班次管理页：查看当前班次与历史班次，执行开班/关班。
-class ShiftPage extends ConsumerWidget {
+class ShiftPage extends ConsumerStatefulWidget {
   const ShiftPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ShiftPage> createState() => _ShiftPageState();
+}
+
+class _ShiftPageState extends ConsumerState<ShiftPage> {
+  ShiftReport? _lastClosedReport;
+
+  @override
+  Widget build(BuildContext context) {
     final AsyncValue<List<ShiftRecord>> shifts = ref.watch(shiftsProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('班次管理')),
@@ -42,7 +50,7 @@ class ShiftPage extends ConsumerWidget {
                       if (current == null)
                         FilledButton(
                           key: const ValueKey<String>('shift-page-open'),
-                          onPressed: () => _open(context, ref),
+                          onPressed: () => _open(context),
                           child: const Text('开班'),
                         )
                       else ...<Widget>[
@@ -53,7 +61,7 @@ class ShiftPage extends ConsumerWidget {
                         const SizedBox(height: 8),
                         FilledButton(
                           key: const ValueKey<String>('shift-page-close'),
-                          onPressed: () => _close(context, ref, current),
+                          onPressed: () => _close(context, current),
                           child: const Text('关班'),
                         ),
                       ],
@@ -61,6 +69,13 @@ class ShiftPage extends ConsumerWidget {
                   ),
                 ),
               ),
+              if (_lastClosedReport != null) ...<Widget>[
+                const SizedBox(height: 8),
+                ShiftCloseResultPanel(
+                  report: _lastClosedReport!,
+                  onDismiss: () => setState(() => _lastClosedReport = null),
+                ),
+              ],
               const SizedBox(height: 8),
               Text('历史班次', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
@@ -94,7 +109,7 @@ class ShiftPage extends ConsumerWidget {
     );
   }
 
-  Future<void> _open(BuildContext context, WidgetRef ref) async {
+  Future<void> _open(BuildContext context) async {
     final OpenShiftRequest? request = await showOpenShiftDialog(context);
     if (request == null) {
       return;
@@ -106,6 +121,9 @@ class ShiftPage extends ConsumerWidget {
             operatorId: request.operatorId,
             openingCash: request.openingCash,
           );
+      if (mounted) {
+        setState(() => _lastClosedReport = null);
+      }
     } on ShiftException catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(
@@ -115,11 +133,7 @@ class ShiftPage extends ConsumerWidget {
     }
   }
 
-  Future<void> _close(
-    BuildContext context,
-    WidgetRef ref,
-    ShiftRecord shift,
-  ) async {
+  Future<void> _close(BuildContext context, ShiftRecord shift) async {
     final ShiftRepository repository = await ref.read(
       shiftRepositoryProvider.future,
     );
@@ -137,13 +151,18 @@ class ShiftPage extends ConsumerWidget {
       return;
     }
     try {
-      await ref
+      final ShiftRecord closed = await ref
           .read(shiftsProvider.notifier)
           .closeShift(
             shiftId: shift.shiftId,
             closingCash: request.closingCash,
             varianceReason: request.varianceReason,
           );
+      if (mounted) {
+        setState(
+          () => _lastClosedReport = repository.shiftReportFor(closed.shiftId),
+        );
+      }
     } on ShiftException catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(

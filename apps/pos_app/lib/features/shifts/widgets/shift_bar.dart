@@ -6,16 +6,24 @@ import 'package:ledger_core/ledger_core.dart';
 import '../application/shift_controller.dart';
 import '../data/shift_repository.dart';
 import '../data/shift_repository_provider.dart';
+import 'shift_close_result_panel.dart';
 import 'shift_dialogs.dart';
 
 /// 收银页顶部班次条：显示当前班次并提供开班/关班入口。
-class CheckoutShiftBar extends ConsumerWidget {
+class CheckoutShiftBar extends ConsumerStatefulWidget {
   const CheckoutShiftBar({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CheckoutShiftBar> createState() => _CheckoutShiftBarState();
+}
+
+class _CheckoutShiftBarState extends ConsumerState<CheckoutShiftBar> {
+  ShiftReport? _lastClosedReport;
+
+  @override
+  Widget build(BuildContext context) {
     final AsyncValue<ShiftRecord?> current = ref.watch(currentShiftProvider);
-    return current.when(
+    final Widget bar = current.when(
       loading: () => const SizedBox.shrink(),
       error: (Object error, StackTrace stackTrace) => const SizedBox.shrink(),
       data: (ShiftRecord? shift) {
@@ -31,7 +39,7 @@ class CheckoutShiftBar extends ConsumerWidget {
                 const Expanded(child: Text('当前没有打开的班次，请先开班才能结账')),
                 TextButton(
                   key: const ValueKey<String>('shift-open-button'),
-                  onPressed: () => _open(context, ref),
+                  onPressed: () => _open(context),
                   child: const Text('开班'),
                 ),
               ],
@@ -55,7 +63,7 @@ class CheckoutShiftBar extends ConsumerWidget {
               ),
               TextButton(
                 key: const ValueKey<String>('shift-close-button'),
-                onPressed: () => _close(context, ref, shift),
+                onPressed: () => _close(context, shift),
                 child: const Text('关班'),
               ),
             ],
@@ -63,9 +71,23 @@ class CheckoutShiftBar extends ConsumerWidget {
         );
       },
     );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        bar,
+        if (_lastClosedReport != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: ShiftCloseResultPanel(
+              report: _lastClosedReport!,
+              onDismiss: () => setState(() => _lastClosedReport = null),
+            ),
+          ),
+      ],
+    );
   }
 
-  Future<void> _open(BuildContext context, WidgetRef ref) async {
+  Future<void> _open(BuildContext context) async {
     final OpenShiftRequest? request = await showOpenShiftDialog(context);
     if (request == null) {
       return;
@@ -91,11 +113,7 @@ class CheckoutShiftBar extends ConsumerWidget {
     }
   }
 
-  Future<void> _close(
-    BuildContext context,
-    WidgetRef ref,
-    ShiftRecord shift,
-  ) async {
+  Future<void> _close(BuildContext context, ShiftRecord shift) async {
     final ShiftRepository repository = await ref.read(
       shiftRepositoryProvider.future,
     );
@@ -113,14 +131,16 @@ class CheckoutShiftBar extends ConsumerWidget {
       return;
     }
     try {
-      await ref
+      final ShiftRecord closed = await ref
           .read(shiftsProvider.notifier)
           .closeShift(
             shiftId: shift.shiftId,
             closingCash: request.closingCash,
             varianceReason: request.varianceReason,
           );
+      final ShiftReport? report = repository.shiftReportFor(closed.shiftId);
       if (context.mounted) {
+        setState(() => _lastClosedReport = report);
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('已关班')));
