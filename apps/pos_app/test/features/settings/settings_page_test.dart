@@ -154,7 +154,7 @@ void main() {
 
     await tester.enterText(
       find.byKey(const ValueKey<String>('change-pin-old')),
-      CheckoutPermissions.defaultManagerPin,
+      '8888',
     );
     await tester.enterText(
       find.byKey(const ValueKey<String>('change-pin-new')),
@@ -169,12 +169,7 @@ void main() {
 
     expect(find.text('管理授权码已更新'), findsOneWidget);
     expect(checkoutRepository.verifyManagerPin('4321'), isTrue);
-    expect(
-      checkoutRepository.verifyManagerPin(
-        CheckoutPermissions.defaultManagerPin,
-      ),
-      isFalse,
-    );
+    expect(checkoutRepository.verifyManagerPin('8888'), isFalse);
   });
 
   testWidgets('设置页可首次设置管理授权码（旧授权码留空）', (WidgetTester tester) async {
@@ -241,7 +236,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('settings-change-pin')));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('8888'), findsWidgets);
+    expect(find.textContaining('尚未设置过管理授权码'), findsWidgets);
     await tester.enterText(
       find.byKey(const ValueKey<String>('change-pin-new')),
       '2468',

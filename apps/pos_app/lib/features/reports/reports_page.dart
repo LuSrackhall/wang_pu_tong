@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../backup/data/backup_file_service.dart';
+import '../settings/application/staff_role_controller.dart';
+import '../settings/domain/staff_role.dart';
 import 'data/report_export_service.dart';
 import 'data/report_repository.dart';
 import 'data/report_repository_provider.dart';
@@ -47,6 +49,24 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final StaffRole staffRole =
+        ref.watch(staffRoleProvider).value ?? StaffRole.owner;
+    if (!staffRole.canViewReports) {
+      return _scaffold(
+        const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.lock_outline, size: 48),
+              SizedBox(height: 12),
+              Text('仅老板可查看报表', key: ValueKey<String>('reports-owner-only')),
+              SizedBox(height: 4),
+              Text('请先在设置页切换为老板角色'),
+            ],
+          ),
+        ),
+      );
+    }
     final ReportDataSource? injected = widget.dataSource;
     if (injected != null) {
       if (!identical(_boundDataSource, injected)) {

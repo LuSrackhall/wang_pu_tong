@@ -43,7 +43,10 @@ Future<void> resetLedger() async {
     '${directory.path}/$ledgerDatabaseFileName',
   );
   try {
-    SqliteEventStore(database).setMeta('device_id', newEventId());
+    final SqliteEventStore store = SqliteEventStore(database);
+    store.setMeta('device_id', newEventId());
+    // 管理授权码不再提供 8888 默认值，E2E 显式预置一个已设置的授权码。
+    store.setMeta('checkout.manager_pin', '8888');
   } finally {
     database.dispose();
   }
