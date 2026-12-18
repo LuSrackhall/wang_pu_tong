@@ -108,7 +108,10 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
 
   Future<void> removeLine(String productId) => setQty(productId, 0);
 
-  /// 改价：必须通过管理授权码校验，并在行上记录授权人。
+  /// 本单优惠价：必须通过管理授权码校验，并在行上记录授权人。
+  ///
+  /// 只改本单当前行的成交价（随 sale.committed 的 price_override 留痕），
+  /// 不修改商品档案售价，也不产生 price.changed。
   Future<void> overridePrice({
     required String productId,
     required num newPrice,
@@ -117,7 +120,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
   }) async {
     final repository = await _repository();
     if (!repository.verifyManagerPin(authorizationCode)) {
-      throw CheckoutException('管理授权码不正确，改价未生效');
+      throw CheckoutException('管理授权码不正确，本单优惠价未生效');
     }
     final current = _current;
     if (current == null) {
