@@ -256,12 +256,36 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('管理授权码不正确，改价未生效'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('管理授权码不正确，改价未生效'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('改价（需管理授权）'), findsOneWidget);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))
           .data,
       '¥3.50',
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('checkout-price-pin-field')),
+      '8888',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-price-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('改价成功'), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))
+          .data,
+      '¥3.00',
     );
   });
 
