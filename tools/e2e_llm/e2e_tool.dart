@@ -211,6 +211,9 @@ Add-Type -AssemblyName System.Drawing
   }
 }
 
+bool _isAndroidEmulatorDevice(String device) =>
+    device.startsWith('emulator-');
+
 Future<bool> _captureScreenshot({
   required String device,
   required String path,
@@ -218,7 +221,8 @@ Future<bool> _captureScreenshot({
   if (Platform.isWindows) {
     return _captureScreenshotWindows(path: path);
   }
-  if (!Platform.isAndroid) {
+  // CI 宿主是 Linux，Platform.isAndroid 只反映宿主平台；Android 模拟器按设备 id 判定走 adb。
+  if (!Platform.isAndroid && !_isAndroidEmulatorDevice(device)) {
     stdout.writeln('截图失败（不支持的平台：${Platform.operatingSystem}）');
     return false;
   }
