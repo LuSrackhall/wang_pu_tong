@@ -17,6 +17,7 @@ import 'package:pos_app/features/returns/returns_page.dart';
 
 class _Harness {
   _Harness() : store = SqliteEventStore(openInMemoryLedgerDatabase()) {
+    store.setMeta(CheckoutPermissions.managerPinMetaKey, '8888');
     var current = DateTime.utc(2026, 3, 4, 9, 30);
     DateTime clock() {
       final value = current;
@@ -203,7 +204,7 @@ void main() {
     );
     await tester.enterText(
       find.byKey(const ValueKey<String>('return-pin-field')),
-      CheckoutPermissions.defaultManagerPin,
+      '8888',
     );
     await tester.drag(find.byType(ListView), const Offset(0, -300));
     await tester.pumpAndSettle();
@@ -249,7 +250,7 @@ void main() {
     );
     await tester.enterText(
       find.byKey(const ValueKey<String>('void-pin-field')),
-      CheckoutPermissions.defaultManagerPin,
+      '8888',
     );
     await tester.tap(find.byKey(const ValueKey<String>('void-confirm')));
     await tester.pumpAndSettle();

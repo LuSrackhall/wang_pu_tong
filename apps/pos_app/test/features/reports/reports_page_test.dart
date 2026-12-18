@@ -2,12 +2,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ledger_core/ledger_core.dart';
+import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/app/ledger/ledger_providers.dart';
+import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/reports/data/report_export_service.dart';
 import 'package:pos_app/features/reports/data/report_repository.dart';
 import 'package:pos_app/features/reports/data/report_repository_provider.dart';
 import 'package:pos_app/features/reports/domain/report_models.dart';
 import 'package:pos_app/features/reports/reports_page.dart';
+import 'package:pos_app/features/settings/domain/staff_role.dart';
 
 import 'report_test_fixtures.dart';
 
@@ -132,5 +135,33 @@ void main() {
     expect(find.text('报表'), findsOneWidget);
     expect(find.text('净销售'), findsWidgets);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('店员角色不可查看老板专属报表', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta(
+      CheckoutPermissions.staffRoleMetaKey,
+      StaffRole.clerk.wireName,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [eventStoreProvider.overrideWith((Ref ref) async => store)],
+        child: MaterialApp(
+          home: ReportsPage(
+            dataSource: _FakeReportDataSource(buildFixtureBundle()),
+            exportService: _FakeReportExportService(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('reports-owner-only')),
+      findsOneWidget,
+    );
+    expect(find.text('净销售'), findsNothing);
   });
 }

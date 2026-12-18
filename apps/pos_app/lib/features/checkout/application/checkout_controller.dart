@@ -108,7 +108,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
 
   Future<void> removeLine(String productId) => setQty(productId, 0);
 
-  /// 本单优惠价：必须通过管理授权码校验，并在行上记录授权人。
+  /// 本单优惠价：仅老板角色可发起，且必须通过管理授权码校验并记录授权人。
   ///
   /// 只改本单当前行的成交价（随 sale.committed 的 price_override 留痕），
   /// 不修改商品档案售价，也不产生 price.changed。
@@ -119,6 +119,12 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     required String authorizationCode,
   }) async {
     final repository = await _repository();
+    if (!repository.canPerformSensitiveOperations) {
+      throw CheckoutException('当前员工角色无改价权限，请切换老板角色');
+    }
+    if (!repository.isManagerPinConfigured) {
+      throw CheckoutException('尚未设置管理授权码，请先在设置页「修改管理授权码」中设置');
+    }
     if (!repository.verifyManagerPin(authorizationCode)) {
       throw CheckoutException('管理授权码不正确，本单优惠价未生效');
     }
