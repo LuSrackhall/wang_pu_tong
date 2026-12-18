@@ -283,12 +283,21 @@ void main() {
   }
 
   // 7) 注入表达式：状态修改动作放进 microtask，避免在 Flutter 帧内 setState 触发
-  //    「Build scheduled during frame.」框架断言。
+  //    「Build scheduled during frame.」框架断言；执行期间临时接管 FlutterError.onError，
+  //    规避 evaluate 栈帧（Eval.<anonymous closure> ()）触发的 StackFrame 解析断言。
   final String deferred = e2e_tool.deferToMicrotaskExpression('foo();');
   _check(
-    deferred.contains('Future<void>.microtask(() { foo(); })') &&
+    deferred.contains('Future<void>.microtask(') &&
+        deferred.contains('foo();') &&
+        deferred.contains('FlutterError.onError = (details)') &&
+        deferred.contains('captured.add(details.exceptionAsString())') &&
         deferred.contains("return 'ok';"),
-    '注入动作延迟到 microtask 执行',
+    '注入动作延迟到 microtask 并捕获 FlutterError 原文',
+  );
+  _check(
+    deferred.contains('details.copyWith(stack:') &&
+        deferred.contains("endsWith('()')"),
+    'FlutterError 栈清理 Eval 无源栈帧',
   );
 
   if (_failures > 0) {
