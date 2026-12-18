@@ -52,6 +52,7 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
   @override
   Widget build(BuildContext context) {
     final AsyncValue<List<StockItem>> items = ref.watch(stockProvider);
+    final List<StockItem>? loaded = items.asData?.value;
     return Scaffold(
       appBar: AppBar(title: const Text('录入库存变动')),
       body: items.when(
@@ -70,6 +71,28 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
                 ),
               )
             : _buildForm(context, list),
+      ),
+      bottomNavigationBar: loaded == null || loaded.isEmpty
+          ? null
+          : _buildSubmitBar(loaded),
+    );
+  }
+
+  Widget _buildSubmitBar(List<StockItem> items) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 8,
+          bottom: 12 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: FilledButton(
+          key: const ValueKey<String>('stock-submit-button'),
+          onPressed: _submitting ? null : () => _submit(items),
+          child: Text(_submitting ? '保存中…' : '保存'),
+        ),
       ),
     );
   }
@@ -220,12 +243,6 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
               }
               return (value ?? '').trim().isEmpty ? '请填写管理授权码' : null;
             },
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            key: const ValueKey<String>('stock-submit-button'),
-            onPressed: _submitting ? null : () => _submit(items),
-            child: Text(_submitting ? '保存中…' : '保存'),
           ),
         ],
       ),

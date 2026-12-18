@@ -188,6 +188,45 @@ void main() {
     );
   });
 
+  testWidgets('键盘弹起时保存按钮仍可见且可直接点按', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final product = createProduct();
+    await pumpStockPage(tester);
+    await tester.tap(find.byKey(const ValueKey<String>('stock-movement-fab')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('stock-qty-field')),
+      '24',
+    );
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+
+    final Finder submit = find.byKey(
+      const ValueKey<String>('stock-submit-button'),
+    );
+    expect(submit, findsOneWidget);
+    expect(tester.getRect(submit).bottom, lessThanOrEqualTo(900 - 300));
+    expect(submit.hitTestable(), findsOneWidget);
+
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(ValueKey<String>('stock-quantity-${product.productId}')),
+          )
+          .data,
+      '24 瓶',
+    );
+  });
+
   testWidgets('无商品时显示空态引导', (WidgetTester tester) async {
     await pumpStockPage(tester);
     expect(find.text('暂无商品'), findsOneWidget);
