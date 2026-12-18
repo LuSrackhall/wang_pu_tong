@@ -129,7 +129,7 @@ class SettingsPage extends ConsumerWidget {
               key: const ValueKey<String>('settings-change-pin'),
               leading: const Icon(Icons.password_outlined),
               title: const Text('修改管理授权码'),
-              subtitle: const Text('用于改价、退货、盘点等敏感操作'),
+              subtitle: const Text('用于改价、退货、盘点等敏感操作（首次使用默认授权码 8888）'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => showDialog<void>(
                 context: context,
@@ -456,7 +456,8 @@ class _ChangeManagerPinDialogState
     });
     try {
       final repository = await ref.read(checkoutRepositoryProvider.future);
-      if (!repository.verifyManagerPin(oldPin)) {
+      if (repository.isManagerPinConfigured &&
+          !repository.verifyManagerPin(oldPin)) {
         setState(() {
           _saving = false;
           _errorText = '旧授权码不正确';
@@ -489,6 +490,12 @@ class _ChangeManagerPinDialogState
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
+          Text(
+            '尚未设置过管理授权码时，旧授权码可留空；初始授权码为 8888。',
+            key: const ValueKey<String>('change-pin-default-hint'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
           TextField(
             key: const ValueKey<String>('change-pin-old'),
             controller: _oldController,

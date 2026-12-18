@@ -17,6 +17,10 @@ class CheckoutPermissions {
 
   final SqliteEventStore _eventStore;
 
+  /// 是否已设置过管理授权码（未设置时使用 [defaultManagerPin]）。
+  bool get isManagerPinConfigured =>
+      (_eventStore.meta(managerPinMetaKey) ?? '').trim().isNotEmpty;
+
   String get _managerPin =>
       _eventStore.meta(managerPinMetaKey) ?? defaultManagerPin;
 

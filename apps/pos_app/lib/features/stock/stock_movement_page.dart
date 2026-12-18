@@ -204,13 +204,22 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
           TextFormField(
             key: const ValueKey<String>('stock-pin-field'),
             controller: _pinController,
-            decoration: const InputDecoration(
-              labelText: '管理授权码',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              labelText: _direction == StockDirection.stocktake
+                  ? '管理授权码（盘点必填）'
+                  : '管理授权码（仅盘点需要）',
+              helperText: _direction == StockDirection.stocktake
+                  ? null
+                  : '入库、出库无需管理授权码',
+              border: const OutlineInputBorder(),
             ),
             obscureText: true,
-            validator: (String? value) =>
-                (value ?? '').trim().isEmpty ? '请填写管理授权码' : null,
+            validator: (String? value) {
+              if (_direction != StockDirection.stocktake) {
+                return null;
+              }
+              return (value ?? '').trim().isEmpty ? '请填写管理授权码' : null;
+            },
           ),
           const SizedBox(height: 24),
           FilledButton(

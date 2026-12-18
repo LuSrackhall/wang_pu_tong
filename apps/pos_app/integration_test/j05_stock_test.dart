@@ -58,7 +58,6 @@ void main() {
       await tapByKey(tester, 'stock-direction-in');
       await enterTextByKey(tester, 'stock-qty-field', '10');
       await enterTextByKey(tester, 'stock-operator-field', '店员');
-      await enterTextByKey(tester, 'stock-pin-field', _managerPin);
       await tapByKey(tester, 'stock-submit-button');
       await pumpUntilVisible(tester, find.text('10 瓶'));
       expect(
@@ -82,7 +81,6 @@ void main() {
       await tapByKey(tester, 'stock-direction-out');
       await enterTextByKey(tester, 'stock-qty-field', '3');
       await enterTextByKey(tester, 'stock-operator-field', '店员');
-      await enterTextByKey(tester, 'stock-pin-field', _managerPin);
       await tapByKey(tester, 'stock-submit-button');
       await pumpUntilVisible(tester, find.text('7 瓶'));
     });
