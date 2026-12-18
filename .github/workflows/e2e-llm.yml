@@ -34,9 +34,9 @@ env:
   # 固定 CLI 版本，避免上游漂移导致走查结果不可复现。
   CLAUDE_CODE_CLI_VERSION: "2.1.348"
   CODEX_CLI_VERSION: "0.178.0"
-  # 语义树走 ext.flutter.accessibility.*（3.49.0-0.1.pre 起才有）：.fvmrc 的 3.41.9 没有，
-  # 两个 LLM job 显式用与 e2e-apple 相同的 3.51.0-0.3.pre。
-  LLM_E2E_FLUTTER_VERSION: "3.51.0-0.3.pre"
+  # 语义树走 ext.flutter.accessibility.*（3.49.0-0.1.pre 起才有）：.fvmrc 的 3.41.9 没有。
+  # 3.51.0-0.3.pre 要求 Gradle 9.3.1（本仓库 8.14）→ 用 3.49.0-0.1.pre（最低要求与仓库一致）。
+  LLM_E2E_FLUTTER_VERSION: "3.49.0-0.1.pre"
 
 jobs:
   llm-e2e:
