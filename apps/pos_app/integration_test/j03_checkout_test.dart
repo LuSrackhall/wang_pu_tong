@@ -76,14 +76,14 @@ void main() {
 
     await driver.step('改价', () async {
       await tapByKey(tester, 'checkout-price-$productId');
-      await pumpUntilVisible(tester, find.text('改价（需管理授权）'));
+      await pumpUntilVisible(tester, find.text('本单优惠价（需管理授权）'));
       await enterTextByKey(tester, 'checkout-price-field', '3.00');
       await enterTextByKey(tester, 'checkout-price-operator-field', '店长');
       await enterTextByKey(tester, 'checkout-price-pin-field', '8888');
       await tapByKey(tester, 'checkout-price-confirm');
-      await pumpUntilVisible(tester, find.text('改价成功'));
+      await pumpUntilVisible(tester, find.text('本单优惠价已生效'));
       expectCheckoutTotal(tester, '¥6.00');
-      expect(find.text('授权：店长'), findsOneWidget);
+      expect(find.text('本单优惠价 · 授权：店长'), findsOneWidget);
     });
 
     await driver.step('挂单', () async {
