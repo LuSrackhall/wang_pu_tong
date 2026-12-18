@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_core/ledger_core.dart';
 import 'package:pos_app/services/sync/sync_service.dart';
+import 'package:pos_app/services/sync/sync_status_store.dart';
 
 void main() {
   group('SyncService', () {
@@ -125,6 +126,127 @@ void main() {
       expect(status.lastSuccessAt, isNull);
       expect(status.lastRejected, hasLength(1));
       expect(status.lastError, contains('rejected'));
+    });
+
+    test('同步状态落盘，新实例启动后可恢复最后同步时间', () async {
+      final server = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'server-device',
+      );
+      final client = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'client-device',
+      );
+      appendEvents(server, 1);
+      final pair = _MemoryChannelPair();
+      final serverFuture = SyncServerSession(
+        ledger: server,
+        timeout: const Duration(seconds: 5),
+        snapshotPolicy: SyncSnapshotPolicy.disabled,
+      ).serve(pair.server);
+      var now = DateTime.utc(2026, 12, 18, 8);
+      final store = _MemorySyncStatusStore();
+      final service = SyncService(
+        ledger: client,
+        clock: () => now,
+        clientFactory: () =>
+            SyncClient(ledger: client, timeout: const Duration(seconds: 5)),
+        statusStore: store,
+      );
+
+      await service.syncWith('peer-1', pair.client);
+      await serverFuture;
+
+      final restarted = SyncService(
+        ledger: client,
+        clock: () => now,
+        statusStore: store,
+      );
+      await restarted.restoreStatuses();
+
+      final status = restarted.statusFor('peer-1');
+      expect(status.lastAttemptAt, now);
+      expect(status.lastSuccessAt, now);
+      expect(status.consecutiveFailures, 0);
+      expect(status.peerVector, <String, int>{'server-device': 1});
+      expect(restarted.stateFor('peer-1', now: now), SyncLinkState.fresh);
+
+      now = now.add(const Duration(minutes: 10));
+      expect(restarted.stateFor('peer-1', now: now), SyncLinkState.stale);
+    });
+
+    test('同步失败状态落盘后新实例恢复为连接失败', () async {
+      final ledger = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'client-device',
+      );
+      final now = DateTime.utc(2026, 12, 18, 8);
+      final store = _MemorySyncStatusStore();
+      final service = SyncService(
+        ledger: ledger,
+        clock: () => now,
+        statusStore: store,
+      );
+
+      await expectLater(
+        service.syncWith('peer-2', _FailingChannel()),
+        throwsA(isA<SyncException>()),
+      );
+
+      final restarted = SyncService(
+        ledger: ledger,
+        clock: () => now,
+        statusStore: store,
+      );
+      await restarted.restoreStatuses();
+      final status = restarted.statusFor('peer-2');
+      expect(status.consecutiveFailures, 1);
+      expect(status.lastError, contains('injected failure'));
+      expect(restarted.stateFor('peer-2', now: now), SyncLinkState.unreachable);
+    });
+
+    test('损坏的状态文件不阻塞恢复，按初始状态处理', () async {
+      final ledger = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'client-device',
+      );
+      final store = _MemorySyncStatusStore()..content = '{broken json';
+      final service = SyncService(ledger: ledger, statusStore: store);
+
+      await service.restoreStatuses();
+
+      expect(service.peers, isEmpty);
+    });
+
+    test('SyncPeerStatus JSON 往返保留状态字段', () {
+      final status = SyncPeerStatus(peerId: 'peer-1')
+        ..lastAttemptAt = DateTime.utc(2026, 12, 18, 8)
+        ..lastSuccessAt = DateTime.utc(2026, 12, 18, 8)
+        ..lastFailureAt = DateTime.utc(2026, 12, 18, 8, 1)
+        ..consecutiveFailures = 2
+        ..lastError = '出错了'
+        ..lastMissingPeerEvents = 3
+        ..lastRejected = const <SyncRejectedEvent>[
+          SyncRejectedEvent(
+            eventId: 'event-1',
+            code: 'rejected',
+            message: '被拒绝',
+          ),
+        ]
+        ..peerVector = <String, int>{'server-device': 2};
+
+      final decoded = SyncPeerStatus.fromJson(status.toJson());
+
+      expect(decoded.peerId, 'peer-1');
+      expect(decoded.lastAttemptAt, status.lastAttemptAt);
+      expect(decoded.lastSuccessAt, status.lastSuccessAt);
+      expect(decoded.lastFailureAt, status.lastFailureAt);
+      expect(decoded.consecutiveFailures, 2);
+      expect(decoded.lastError, '出错了');
+      expect(decoded.lastMissingPeerEvents, 3);
+      expect(decoded.lastRejected, hasLength(1));
+      expect(decoded.lastRejected.single.code, 'rejected');
+      expect(decoded.peerVector, <String, int>{'server-device': 2});
     });
   });
 }
@@ -295,4 +417,16 @@ final class _FailingChannel implements SyncMessageChannel {
 
   @override
   Future<void> close() async {}
+}
+
+final class _MemorySyncStatusStore implements SyncStatusStore {
+  String? content;
+
+  @override
+  Future<String?> read() async => content;
+
+  @override
+  Future<void> write(String content) async {
+    this.content = content;
+  }
 }
