@@ -4,9 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_app/features/checkout/widgets/payment_dialog.dart';
 
 void main() {
-  testWidgets('收款金额补足到应收金额后清除「收款金额合计必须等于应收金额」提示', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('收款金额补足到应收金额后清除「收款金额合计必须等于应收金额」提示', (WidgetTester tester) async {
     PaymentDialogResult? result;
 
     await tester.pumpWidget(
@@ -36,7 +34,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('收款金额合计必须等于应收金额'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey<String>('checkout-payment-add')));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-payment-add')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('已收 ¥3.50 · 剩余 ¥0.00'), findsOneWidget);
     expect(find.text('收款金额合计必须等于应收金额'), findsNothing);
