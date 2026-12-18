@@ -19,10 +19,10 @@ Phase 6 建立了无服务端的反馈渠道：应用本地生成反馈包，用
 
 1. **反馈编号作为追溯锚点**：应用为每条反馈生成唯一编号 `WPT-FB-YYYYMMDD-XXXXXX`（Crockford Base32 六位随机码），写入反馈包 YAML frontmatter（`feedback_id`）与可见正文。
 2. **本地「我的反馈」历史**：应用在本地应用支持目录保存 `feedback/history.json`，最多 100 条，按反馈编号 upsert，按创建时间倒序展示；文件缺失或损坏时回退空表，不影响应用使用。
-3. **公开 Issue 状态源**：应用通过 GitHub Search API 按反馈编号查询公开仓库 `LuSrackhall/wang_pu_tong` 的 Issue；优先按 `status:accepted` / `status:in-progress` / `status:fixed` / `status:wontfix` 标签映射，无状态标签时按 Issue state 映射（open=已受理、closed completed=已修复、closed not planned=已关闭）；网络错误与超时展示缓存状态。
-4. **单命令 Issue 建档**：提供 `tools/feedback/file_issue.sh`，从导出的反馈包解析 frontmatter、生成标题 `[反馈] <编号> <摘要>`、移除联系方式行、自动附加 `source:user-feedback` 与 `needs-triage` 标签；支持 `--dry-run` 与 `--repo`。Issue 模板增加 `feedback-id` 输入并删除 `contact` 输入。
+3. **公开 Issue 状态源**：应用通过 GitHub Search API 按反馈编号查询公开仓库 `LuSrackhall/wang_pu_tong` 的 Issue；优先按 `status:accepted｜已受理` / `status:in-progress｜处理中` / `status:fixed｜已修复` / `status:wontfix｜不处理` 标签映射，无状态标签时按 Issue state 映射（open=已受理、closed completed=已修复、closed not planned=已关闭）；网络错误与超时展示缓存状态。
+4. **单命令 Issue 建档**：提供 `tools/feedback/file_issue.sh`，从导出的反馈包解析 frontmatter、生成标题 `[反馈] <编号> <摘要>`、移除联系方式行、自动附加 `source:user-feedback｜用户反馈来源` 与 `needs-triage｜待分诊` 标签；支持 `--dry-run` 与 `--repo`。Issue 模板增加 `feedback-id` 输入并删除 `contact` 输入。
 5. **隐私边界不变**：不建设反馈服务端，不做自动遥测；联系方式只保留在本地反馈包，不进入公开 Issue；诊断包继续使用白名单字段与短哈希。
-6. **修复版本回写**：修复类反馈关闭时，在 Issue 正文末尾追加 `修复版本：x.y.z`（与发布版本一致）并打 `status:fixed` 标签；应用从 Issue 正文解析修复版本并展示，供用户升级验证。
+6. **修复版本回写**：修复类反馈关闭时，在 Issue 正文末尾追加 `修复版本：x.y.z`（与发布版本一致）并打 `status:fixed｜已修复` 标签；应用从 Issue 正文解析修复版本并展示，供用户升级验证。
 
 ## 理由
 
@@ -43,7 +43,7 @@ Phase 6 建立了无服务端的反馈渠道：应用本地生成反馈包，用
 ## 验证方式
 
 - `bash tools/ci/check-feedback-template.sh`：模板包含 `feedback-id` 输入、不含 `contact` 输入，标签与 triage rubric 词表齐全，并断言 `docs/feedback.md` 与 `docs/feedback/triage-rubric.md` 包含修复版本回写约定（`修复版本：`）。
-- `bash tools/feedback/test_file_issue.sh`：固定夹具断言标题为 `[反馈] <编号> <摘要>`、标签为 `source:user-feedback` / `needs-triage`，且 dry-run 输出不含联系方式。
+- `bash tools/feedback/test_file_issue.sh`：固定夹具断言标题为 `[反馈] <编号> <摘要>`、标签为 `source:user-feedback｜用户反馈来源` / `needs-triage｜待分诊`，且 dry-run 输出不含联系方式。
 - CI Ubuntu job 在每次 PR 执行上述脚本自测。
 - 应用侧状态查询与「我的反馈」页面由 Phase 7 其他任务实现并由单元/widget 测试覆盖。
 

@@ -19,9 +19,9 @@
 每条反馈在应用内生成唯一编号 `WPT-FB-YYYYMMDD-XXXXXX`，作为从本地反馈包到公开 GitHub Issue 的追溯锚点：
 
 1. 应用生成反馈编号，并写入本地「我的反馈」历史（`feedback/history.json`，最多保留 100 条，按编号 upsert）。
-2. 用户导出反馈包后，内部人员运行 `bash tools/feedback/file_issue.sh <反馈包文件>` 一键创建公开 Issue：标题为 `[反馈] <编号> <摘要>`，自动带上 `source:user-feedback` 与 `needs-triage` 标签，正文自动移除联系方式行。`--dry-run` 可先预览，`--repo` 可覆盖目标仓库。
+2. 用户导出反馈包后，内部人员运行 `bash tools/feedback/file_issue.sh <反馈包文件>` 一键创建公开 Issue：标题为 `[反馈] <编号> <摘要>`，自动带上 `source:user-feedback｜用户反馈来源` 与 `needs-triage｜待分诊` 标签，正文自动移除联系方式行。`--dry-run` 可先预览，`--repo` 可覆盖目标仓库。
 3. Issue 模板包含 `feedback-id` 字段且不再包含 `contact` 字段；反馈编号把公开 Issue 与本地反馈包对应起来。
-4. 分诊与修复进展通过 Issue 状态体现：受理/处理中通过 `status:accepted`/`status:in-progress` 标签体现；修复类反馈关闭时打 `status:fixed` 标签，并在 **Issue 正文**末尾追加一行 `修复版本：x.y.z`（与发布版本号一致）。应用「我的反馈」按反馈编号查询并展示状态与修复版本。
+4. 分诊与修复进展通过 Issue 状态体现：受理/处理中通过 `status:accepted｜已受理`/`status:in-progress｜处理中` 标签体现；修复类反馈关闭时打 `status:fixed｜已修复` 标签，并在 **Issue 正文**末尾追加一行 `修复版本：x.y.z`（与发布版本号一致）。应用「我的反馈」按反馈编号查询并展示状态与修复版本。
 
 ## 我的反馈
 
@@ -36,9 +36,9 @@
 | --- | --- | --- |
 | 未录入 | 尚未在 GitHub 找到该反馈编号对应的 Issue | 搜索无结果 |
 | 已受理 | Issue 已创建，尚未开始处理 | Issue `open`，且无状态标签 |
-| 处理中 | 正在处理 | Issue 带 `status:in-progress`（或 `status:in_progress`）标签 |
-| 已修复 | 修复已完成 | Issue 带 `status:fixed` 标签，或已关闭且原因为 completed；修复版本由 Issue 正文 `修复版本：x.y.z` 行提供，正文缺失时仅显示状态 |
-| 已关闭 | 不再处理 | Issue 带 `status:wontfix`（或 `status:wont-fix`）标签，或已关闭且原因为 not planned |
+| 处理中 | 正在处理 | Issue 带 `status:in-progress｜处理中`（或 `status:in_progress`）标签 |
+| 已修复 | 修复已完成 | Issue 带 `status:fixed｜已修复` 标签，或已关闭且原因为 completed；修复版本由 Issue 正文 `修复版本：x.y.z` 行提供，正文缺失时仅显示状态 |
+| 已关闭 | 不再处理 | Issue 带 `status:wontfix｜不处理`（或 `status:wont-fix`）标签，或已关闭且原因为 not planned |
 | 未知 | 无法识别状态或查询失败 | 响应异常、网络错误或标签无法映射，展示上次缓存状态 |
 
 ## 用户侧流程
@@ -80,11 +80,11 @@
 1. 收到用户反馈包后，先按「隐私边界」检查内容；发现敏感信息先脱敏再转交。
 2. 优先运行 `bash tools/feedback/file_issue.sh <反馈包文件>` 一键创建 Issue；也可以打开 GitHub「新建 Issue」手动选择「用户反馈」表单。
 3. 按字段录入：反馈编号、类型、描述、复现步骤、诊断信息。**不要填写联系方式**——联系方式只保留在本地反馈包中，不得写入公开 Issue。
-4. 问题类反馈提交后由 `github-issue-triage` 按 [triage-rubric.md](./feedback/triage-rubric.md) 给出 verdict、priority 与 needs_info 判定；建议类打 `enhancement` 标签，由产品评估与排期，不进缺陷分诊流程。
+4. 问题类反馈提交后由 `github-issue-triage` 按 [triage-rubric.md](./feedback/triage-rubric.md) 给出 verdict、priority 与 needs_info 判定；建议类打 `enhancement｜功能增强` 标签，由产品评估与排期，不进缺陷分诊流程。
 5. 分诊结果进入研发队列；needs_info 的 Issue 由跟进人向用户补充收集信息。
-6. 修复版本发布后：将 `修复版本：x.y.z` 追加到 Issue 正文末尾（与发布 tag 一致），打 `status:fixed` 标签，评论修复内容与关闭结论后关闭 Issue；应用「我的反馈」据此展示修复版本。
+6. 修复版本发布后：将 `修复版本：x.y.z` 追加到 Issue 正文末尾（与发布 tag 一致），打 `status:fixed｜已修复` 标签，评论修复内容与关闭结论后关闭 Issue；应用「我的反馈」据此展示修复版本。
 
-通过「用户反馈」表单或 `file_issue.sh` 创建的 Issue 会自动带上 `source:user-feedback`（来源标记）与 `needs-triage`（待分诊队列）标签。若仓库尚未创建这两个标签，需先在仓库设置的 Labels 中创建，否则 GitHub 会忽略不存在的标签；可运行 `bash tools/ci/check-feedback-template.sh` 验证模板标签配置。
+通过「用户反馈」表单或 `file_issue.sh` 创建的 Issue 会自动带上 `source:user-feedback｜用户反馈来源`（来源标记）与 `needs-triage｜待分诊`（待分诊队列）标签。若仓库尚未创建这两个标签，需先在仓库设置的 Labels 中创建，否则 GitHub 会忽略不存在的标签；可运行 `bash tools/ci/check-feedback-template.sh` 验证模板标签配置。
 
 ## Issue 字段说明
 

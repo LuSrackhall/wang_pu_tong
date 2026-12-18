@@ -249,7 +249,7 @@ abstract interface class SyncTransport {
 - 诊断字段：应用版本、`GC_BUILD_COMMIT`/`GC_BUILD_TIMESTAMP`（`String.fromEnvironment`）、平台与系统版本、处理器数、设备型号（平台可获取时）、store_id/device_id 的 SHA-256 前 12 位、`StoreTopology`/`StoreRole`、配对设备数、最近成功同步时间、失败/缺口计数、事件总数、最后事件时间、`AppLogger` 最近 100 条（堆栈截断 4KB）。
 - 隐私：诊断 DTO 只含白名单字段，不读取销售、商品、顾客数据；store_id/device_id 哈希截断；单元测试断言输出中不出现金额、商品名、密钥与完整 ID。
 - 设置入口：`settings_page.dart` 增加「意见反馈」卡片（key `settings-feedback`），`router.dart` 增加 `/settings/feedback` 路由。
-- 工程侧：`.github/ISSUE_TEMPLATE/user_feedback.yml`（Issue Form，标签 `source:user-feedback`、`needs-triage`）、`docs/feedback.md`（流程与隐私说明）、`docs/feedback/triage-rubric.md`（供 `github-issue-triage --var triage_rubric_path=...`）、`docs/decisions/ADR-0006-feedback-channel.md`（无服务端、本地导出、人工转 issue 的决策记录）。
+- 工程侧：`.github/ISSUE_TEMPLATE/user_feedback.yml`（Issue Form，标签 `source:user-feedback｜用户反馈来源`、`needs-triage｜待分诊`）、`docs/feedback.md`（流程与隐私说明）、`docs/feedback/triage-rubric.md`（供 `github-issue-triage --var triage_rubric_path=...`）、`docs/decisions/ADR-0006-feedback-channel.md`（无服务端、本地导出、人工转 issue 的决策记录）。
 - 构建元数据：`edge.yml` 的 Android 构建、`build-apple.yml`、`build-harmony.yml` 补 `--dart-define=GC_APP_VERSION/GC_BUILD_COMMIT/GC_BUILD_TIMESTAMP`；`build-windows.yml` 已有，校验不回归。
 - 测试：单元测试覆盖诊断采集、脱敏与 Markdown 渲染；widget 测试覆盖反馈页表单、诊断开关与设置入口。
 
@@ -260,7 +260,7 @@ abstract interface class SyncTransport {
   - `FeedbackPackage` 增加 `feedbackId`、`createdAt`；`toMarkdown()` 输出 YAML frontmatter（`feedback_id`/`feedback_kind`/`created_at`/`app_version`/`platform`）并在「反馈内容」章节显示反馈编号；新增 `toIssueMarkdown()` 供公开 Issue 使用，自动去除联系方式。
 - `domain/feedback_status.dart`：`FeedbackIssueState`（`notFound`/`accepted`/`inProgress`/`fixed`/`closed`/`unknown`）与 `FeedbackIssueStatus`（issueNumber、htmlUrl、title、labels、updatedAt）。
 - `data/feedback_history_store.dart`：`FeedbackHistoryEntry`（编号、类型、描述、联系方式、创建时间、Issue 编号/URL、状态快照、最后检查时间）+ `FeedbackHistoryStore` 接口 + `FileFeedbackHistoryStore`（应用支持目录 `feedback/history.json`，最多 100 条，按编号 upsert，文件损坏回退空表）。
-- `data/feedback_status_source.dart`：`FeedbackStatusSource` 接口 + `GitHubFeedbackStatusSource`；调用 `GET https://api.github.com/search/issues?q=<编号>+repo:LuSrackhall/wang_pu_tong&per_page=5`，`HttpClient` 可注入、8 秒超时；优先按 `status:accepted`/`status:in-progress`/`status:fixed`/`status:wontfix` 标签映射，无标签时按 Issue state 映射（open=已受理，closed completed=已处理，closed not_planned=已关闭）。
+- `data/feedback_status_source.dart`：`FeedbackStatusSource` 接口 + `GitHubFeedbackStatusSource`；调用 `GET https://api.github.com/search/issues?q=<编号>+repo:LuSrackhall/wang_pu_tong&per_page=5`，`HttpClient` 可注入、8 秒超时；优先按 `status:accepted｜已受理`/`status:in-progress｜处理中`/`status:fixed｜已修复`/`status:wontfix｜不处理` 标签映射，无标签时按 Issue state 映射（open=已受理，closed completed=已处理，closed not_planned=已关闭）。
 - `feedback_page.dart`：进入页面生成一次反馈编号并在表单顶部展示；发送或导出任一路径成功后 upsert 本地历史；提示用户可在「我的反馈」查询进度。
 - `feedback_history_page.dart` + 路由 `/settings/feedback/history`：倒序列出记录（编号、类型、摘要、状态 chip、Issue 编号、更新时间）；支持单条刷新与全部刷新；空态说明；离线/API 失败展示缓存状态与错误提示。
 - `settings_page.dart`：意见反馈入口副标题补充「可在应用内查看处理进度」。
@@ -273,7 +273,7 @@ abstract interface class SyncTransport {
 
 - `services/feedback_relay/`：
   - `wrangler.toml`：Worker 名称 `wangputong-feedback-relay`、`main = "src/index.js"`、`compatibility_date = "2026-12-13"`、`GITHUB_REPO = "LuSrackhall/wang_pu_tong"`；仅使用 Workers 免费计划（无 R2/D1/Queues/Durable Objects）。
-  - `src/index.js`：`POST /v1/feedback` 接收 JSON（`feedback_id`/`kind`/`created_at`/`description`/`body`/`app_version`/`platform`）；校验反馈编号 `WPT-FB-YYYYMMDD-XXXXXX`、类型白名单、描述非空、正文 ≤ 60KB；校验通过后调用 GitHub `POST /repos/<repo>/issues`（服务端 Secret `GITHUB_TOKEN`），标题 `[反馈] <编号> <摘要>`、标签 `source:user-feedback`/`needs-triage`，正文使用 App 生成的公开版 Markdown；返回 `{ok, issue_number, issue_url}`。`GET /health` 返回 `{ok:true}`。不记录请求正文与联系方式；无 CORS 需求（原生 App）。
+  - `src/index.js`：`POST /v1/feedback` 接收 JSON（`feedback_id`/`kind`/`created_at`/`description`/`body`/`app_version`/`platform`）；校验反馈编号 `WPT-FB-YYYYMMDD-XXXXXX`、类型白名单、描述非空、正文 ≤ 60KB；校验通过后调用 GitHub `POST /repos/<repo>/issues`（服务端 Secret `GITHUB_TOKEN`），标题 `[反馈] <编号> <摘要>`、标签 `source:user-feedback｜用户反馈来源`/`needs-triage｜待分诊`，正文使用 App 生成的公开版 Markdown；返回 `{ok, issue_number, issue_url}`。`GET /health` 返回 `{ok:true}`。不记录请求正文与联系方式；无 CORS 需求（原生 App）。
   - `test/worker.test.js`：Node `node:test` 覆盖请求校验、标题摘要、GitHub 请求体、错误映射与健康检查（注入 mock fetch）。
   - `package.json`：仅 devDependency `wrangler`；`npm test` 运行 node --test。
 - `tools/feedback/deploy_relay.sh`：校验 `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID`/`GITHUB_TOKEN`/`FEEDBACK_APP_TOKEN`，在 `services/feedback_relay` 执行 `npx wrangler deploy`，再用 `wrangler secret put` 写入 `GITHUB_TOKEN` 与 `APP_TOKEN`；支持 `--dry-run` 检查。
