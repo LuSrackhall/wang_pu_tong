@@ -1,5 +1,6 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:ledger_core/ledger_core.dart';
 
 import '../../products/product_formatters.dart';
 import '../data/checkout_repository.dart';
@@ -21,11 +22,11 @@ class CheckoutSuccessPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final receipt = commit.receipt;
-    final num paid = receipt.payments.fold<num>(
-      0,
-      (num sum, CheckoutPayment payment) => sum + payment.amount,
+    final Money paid = receipt.payments.fold<Money>(
+      Money.zero,
+      (Money sum, CheckoutPayment payment) => sum + payment.amount,
     );
-    final num change = roundMoney(paid - receipt.total);
+    final Money change = paid - receipt.total;
     final String paymentText = receipt.payments
         .map(
           (CheckoutPayment payment) =>

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger_core/ledger_core.dart';
 import 'package:pos_app/features/reports/data/report_export_service.dart';
 import 'package:pos_app/features/reports/domain/report_exporter.dart';
 import 'package:pos_app/features/reports/domain/report_models.dart';
@@ -63,14 +64,14 @@ void main() {
         utcOffsetMinutes: 0,
         eventCount: 0,
         totals: const SalesTotals(
-          grossSales: 1.5,
-          returnsTotal: 0,
-          voidsTotal: 0,
-          netSales: 1.5,
+          grossSales: Money.cents(150),
+          returnsTotal: Money.zero,
+          voidsTotal: Money.zero,
+          netSales: Money.cents(150),
           saleCount: 1,
           returnCount: 0,
           voidCount: 0,
-          paymentTotals: <String, num>{'cash,drawer': 1.5},
+          paymentTotals: <String, Money>{'cash,drawer': Money.cents(150)},
         ),
         dailyReports: const <DailySalesReport>[],
         shiftReports: const <ShiftCashReport>[],

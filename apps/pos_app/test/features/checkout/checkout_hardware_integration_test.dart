@@ -144,13 +144,13 @@ Future<_FakePosHardware> _pumpCheckoutPage(
     deviceId: 'device-test',
     clock: _fixedClock,
   );
-  shiftRepository.openShift(operatorId: '店员', openingCash: 0);
+  shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
   productRepository.createProduct(
     sku: '6901234567890',
     name: '可口可乐',
     category: '饮料',
     unit: '瓶',
-    initialPrice: 3.5,
+    initialPrice: Money.fromYuan(3.5),
   );
   final _FakePosHardware hardware =
       hardwareHolder?.value ?? existingHardware ?? _FakePosHardware();
@@ -207,7 +207,7 @@ void main() {
 
     expect(find.textContaining('结账成功'), findsOneWidget);
     expect(hardware.fakePrinter.receipts, hasLength(1));
-    expect(hardware.fakePrinter.receipts.single.total, 3.5);
+    expect(hardware.fakePrinter.receipts.single.total, Money.fromYuan(3.5));
     expect(hardware.fakeDrawer.opens, 1);
   });
 

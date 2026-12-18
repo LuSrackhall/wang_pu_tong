@@ -476,16 +476,22 @@ void main() {
   group('黄金账目：一天营业数据', () {
     test('商品与价格历史符合手工账', () {
       final cola = projection.products.product('p1')!;
-      expect(cola.currentPrice, 3.5);
+      expect(cola.currentPrice, Money.fromYuan(3.5));
       expect(cola.name, '可口可乐 330ml');
 
       final history = projection.products.priceHistory('p1');
       expect(history, hasLength(1));
-      expect(history.single.oldPrice, 3);
-      expect(history.single.newPrice, 3.5);
+      expect(history.single.oldPrice, Money.fromYuan(3));
+      expect(history.single.newPrice, Money.fromYuan(3.5));
 
-      expect(projection.products.product('p2')!.currentPrice, 6);
-      expect(projection.products.product('p3')!.currentPrice, 8);
+      expect(
+        projection.products.product('p2')!.currentPrice,
+        Money.fromYuan(6),
+      );
+      expect(
+        projection.products.product('p3')!.currentPrice,
+        Money.fromYuan(8),
+      );
     });
 
     test('库存 = 初始 + Σ(入库 − 出库 + 盘点差额)', () {
@@ -509,58 +515,58 @@ void main() {
 
     test('销售汇总：收银、退货、冲正与支付方式', () {
       final summary = projection.sales.summary;
-      expect(summary.grossSales, 53);
-      expect(summary.returnsTotal, 9);
-      expect(summary.voidsTotal, 3);
-      expect(summary.netSales, 41);
+      expect(summary.grossSales, Money.fromYuan(53));
+      expect(summary.returnsTotal, Money.fromYuan(9));
+      expect(summary.voidsTotal, Money.fromYuan(3));
+      expect(summary.netSales, Money.fromYuan(41));
       expect(summary.saleCount, 5);
       expect(summary.returnCount, 2);
       expect(summary.voidCount, 1);
-      expect(summary.paymentTotals['cash'], 17);
-      expect(summary.paymentTotals['wechat'], 16);
-      expect(summary.paymentTotals['card'], 0);
-      expect(summary.paymentTotals['alipay'], 8);
+      expect(summary.paymentTotals['cash'], Money.fromYuan(17));
+      expect(summary.paymentTotals['wechat'], Money.fromYuan(16));
+      expect(summary.paymentTotals['card'], Money.fromYuan(0));
+      expect(summary.paymentTotals['alipay'], Money.fromYuan(8));
     });
 
     test('班次报表：应有现金与差异', () {
       final first = projection.shiftReport('shift-1')!;
       expect(first.shift.openedEventId, isNotEmpty);
       expect(first.shift.closed, isTrue);
-      expect(first.sales.grossSales, 35);
-      expect(first.sales.returnsTotal, 3);
-      expect(first.sales.voidsTotal, 0);
-      expect(first.sales.netSales, 32);
-      expect(first.sales.paymentTotals['cash'], 8);
-      expect(first.expectedCash, 508);
-      expect(first.shift.closingCash, 508);
-      expect(first.shift.reportedVariance, 0);
+      expect(first.sales.grossSales, Money.fromYuan(35));
+      expect(first.sales.returnsTotal, Money.fromYuan(3));
+      expect(first.sales.voidsTotal, Money.fromYuan(0));
+      expect(first.sales.netSales, Money.fromYuan(32));
+      expect(first.sales.paymentTotals['cash'], Money.fromYuan(8));
+      expect(first.expectedCash, Money.fromYuan(508));
+      expect(first.shift.closingCash, Money.fromYuan(508));
+      expect(first.shift.reportedVariance, Money.fromYuan(0));
 
       final second = projection.shiftReport('shift-2')!;
-      expect(second.sales.grossSales, 18);
-      expect(second.sales.returnsTotal, 6);
-      expect(second.sales.voidsTotal, 3);
-      expect(second.sales.netSales, 9);
-      expect(second.sales.paymentTotals['cash'], 9);
-      expect(second.expectedCash, 309);
-      expect(second.shift.closingCash, 309);
-      expect(second.shift.reportedVariance, 0);
+      expect(second.sales.grossSales, Money.fromYuan(18));
+      expect(second.sales.returnsTotal, Money.fromYuan(6));
+      expect(second.sales.voidsTotal, Money.fromYuan(3));
+      expect(second.sales.netSales, Money.fromYuan(9));
+      expect(second.sales.paymentTotals['cash'], Money.fromYuan(9));
+      expect(second.expectedCash, Money.fromYuan(309));
+      expect(second.shift.closingCash, Money.fromYuan(309));
+      expect(second.shift.reportedVariance, Money.fromYuan(0));
     });
 
     test('日结：按自然日汇总与净销售', () {
       final summaries = projection.dailySummaries();
       final day = summaries['2026-03-01']!;
-      expect(day.grossSales, 53);
-      expect(day.returnsTotal, 9);
-      expect(day.voidsTotal, 3);
-      expect(day.netSales, 41);
+      expect(day.grossSales, Money.fromYuan(53));
+      expect(day.returnsTotal, Money.fromYuan(9));
+      expect(day.voidsTotal, Money.fromYuan(3));
+      expect(day.netSales, Money.fromYuan(41));
       expect(day.saleCount, 5);
       expect(day.returnCount, 2);
       expect(day.voidCount, 1);
-      expect(day.paymentTotals, <String, num>{
-        'cash': 17,
-        'wechat': 16,
-        'card': 0,
-        'alipay': 8,
+      expect(day.paymentTotals, <String, Money>{
+        'cash': Money.fromYuan(17),
+        'wechat': Money.fromYuan(16),
+        'card': Money.fromYuan(0),
+        'alipay': Money.fromYuan(8),
       });
     });
 

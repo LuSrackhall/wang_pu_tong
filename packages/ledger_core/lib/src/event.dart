@@ -256,18 +256,27 @@ abstract final class EventSchemaRegistry {
             'name': PayloadFieldKind.string,
             'qty': PayloadFieldKind.number,
             'unit_price': PayloadFieldKind.number,
+            'unit_price_cents': PayloadFieldKind.integer,
             'discount': PayloadFieldKind.number,
+            'discount_cents': PayloadFieldKind.integer,
           },
-          listElementOptionalFields: <String>{'line_id'},
+          listElementOptionalFields: <String>{
+            'line_id',
+            'unit_price_cents',
+            'discount_cents',
+          },
         ),
         'payments': PayloadField(
           PayloadFieldKind.list,
           listElementFields: <String, PayloadFieldKind>{
             'method': PayloadFieldKind.string,
             'amount': PayloadFieldKind.number,
+            'amount_cents': PayloadFieldKind.integer,
           },
+          listElementOptionalFields: <String>{'amount_cents'},
         ),
         'total': PayloadField(PayloadFieldKind.number),
+        'total_cents': PayloadField(PayloadFieldKind.integer, required: false),
         'operator_id': PayloadField(PayloadFieldKind.string),
         'shift_id': PayloadField(PayloadFieldKind.string),
       },
@@ -294,9 +303,15 @@ abstract final class EventSchemaRegistry {
             'name': PayloadFieldKind.string,
             'qty': PayloadFieldKind.number,
             'unit_price': PayloadFieldKind.number,
+            'unit_price_cents': PayloadFieldKind.integer,
             'discount': PayloadFieldKind.number,
+            'discount_cents': PayloadFieldKind.integer,
           },
-          listElementOptionalFields: <String>{'line_id'},
+          listElementOptionalFields: <String>{
+            'line_id',
+            'unit_price_cents',
+            'discount_cents',
+          },
         ),
         'refund_method': PayloadField(PayloadFieldKind.string),
         'operator_id': PayloadField(PayloadFieldKind.string),
@@ -328,6 +343,10 @@ abstract final class EventSchemaRegistry {
         'category': PayloadField(PayloadFieldKind.string),
         'unit': PayloadField(PayloadFieldKind.string),
         'initial_price': PayloadField(PayloadFieldKind.number),
+        'initial_price_cents': PayloadField(
+          PayloadFieldKind.integer,
+          required: false,
+        ),
       },
     ),
     LedgerEventType.productUpdated: EventPayloadSchema(
@@ -343,7 +362,15 @@ abstract final class EventSchemaRegistry {
       fields: <String, PayloadField>{
         'product_id': PayloadField(PayloadFieldKind.string),
         'old_price': PayloadField(PayloadFieldKind.number),
+        'old_price_cents': PayloadField(
+          PayloadFieldKind.integer,
+          required: false,
+        ),
         'new_price': PayloadField(PayloadFieldKind.number),
+        'new_price_cents': PayloadField(
+          PayloadFieldKind.integer,
+          required: false,
+        ),
         'effective_at': PayloadField(PayloadFieldKind.string),
         'operator_id': PayloadField(PayloadFieldKind.string),
       },
@@ -354,6 +381,10 @@ abstract final class EventSchemaRegistry {
         'shift_id': PayloadField(PayloadFieldKind.string),
         'operator_id': PayloadField(PayloadFieldKind.string),
         'opening_cash': PayloadField(PayloadFieldKind.number),
+        'opening_cash_cents': PayloadField(
+          PayloadFieldKind.integer,
+          required: false,
+        ),
       },
     ),
     LedgerEventType.shiftClosed: EventPayloadSchema(
@@ -361,8 +392,20 @@ abstract final class EventSchemaRegistry {
       fields: <String, PayloadField>{
         'shift_id': PayloadField(PayloadFieldKind.string),
         'closing_cash': PayloadField(PayloadFieldKind.number),
+        'closing_cash_cents': PayloadField(
+          PayloadFieldKind.integer,
+          required: false,
+        ),
         'expected_cash': PayloadField(PayloadFieldKind.number),
+        'expected_cash_cents': PayloadField(
+          PayloadFieldKind.integer,
+          required: false,
+        ),
         'variance': PayloadField(PayloadFieldKind.number),
+        'variance_cents': PayloadField(
+          PayloadFieldKind.integer,
+          required: false,
+        ),
         'variance_reason': PayloadField(
           PayloadFieldKind.string,
           required: false,

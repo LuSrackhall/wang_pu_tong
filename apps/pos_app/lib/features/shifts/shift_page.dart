@@ -137,7 +137,7 @@ class _ShiftPageState extends ConsumerState<ShiftPage> {
     final ShiftRepository repository = await ref.read(
       shiftRepositoryProvider.future,
     );
-    final num expectedCash =
+    final Money expectedCash =
         repository.expectedCashFor(shift.shiftId) ?? shift.openingCash;
     if (!context.mounted) {
       return;

@@ -197,7 +197,7 @@ void main() {
       name: '可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
     final fileService = _FakeBackupFileService();
     await tester.pumpWidget(

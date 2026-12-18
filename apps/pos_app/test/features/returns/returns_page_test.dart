@@ -61,7 +61,7 @@ class _Harness {
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 10,
+      initialPrice: Money.fromYuan(10),
     );
   }
 

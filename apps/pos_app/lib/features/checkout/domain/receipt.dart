@@ -1,3 +1,5 @@
+import 'package:ledger_core/ledger_core.dart';
+
 import 'checkout_models.dart';
 
 /// 小票中的一行。
@@ -13,15 +15,17 @@ final class ReceiptLine {
   final String name;
   final String sku;
   final num qty;
-  final num unitPrice;
-  final num total;
+  final Money unitPrice;
+  final Money total;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'name': name,
     'sku': sku,
     'qty': qty,
-    'unit_price': unitPrice,
-    'total': total,
+    'unit_price': unitPrice.toYuan(),
+    'unit_price_cents': unitPrice.cents,
+    'total': total.toYuan(),
+    'total_cents': total.cents,
   };
 }
 
@@ -69,7 +73,7 @@ final class ReceiptDocument {
   final String operatorId;
   final List<ReceiptLine> lines;
   final List<CheckoutPayment> payments;
-  final num total;
+  final Money total;
   final DateTime createdAt;
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -78,7 +82,8 @@ final class ReceiptDocument {
     'operator_id': operatorId,
     'lines': <Object?>[for (final line in lines) line.toJson()],
     'payments': <Object?>[for (final payment in payments) payment.toJson()],
-    'total': total,
+    'total': total.toYuan(),
+    'total_cents': total.cents,
     'created_at': createdAt.toUtc().toIso8601String(),
   };
 }

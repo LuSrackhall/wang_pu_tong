@@ -1,6 +1,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger_core/ledger_core.dart';
 import 'package:pos_app/features/checkout/widgets/payment_dialog.dart';
 
 void main() {
@@ -13,7 +14,10 @@ void main() {
           builder: (BuildContext context) => FilledButton(
             key: const ValueKey<String>('open-payment-dialog'),
             onPressed: () async {
-              result = await showCheckoutPaymentDialog(context, total: 3.5);
+              result = await showCheckoutPaymentDialog(
+                context,
+                total: Money.fromYuan(3.5),
+              );
             },
             child: const Text('打开收款对话框'),
           ),
@@ -55,7 +59,8 @@ void main() {
         home: Builder(
           builder: (BuildContext context) => FilledButton(
             key: const ValueKey<String>('open-payment-dialog'),
-            onPressed: () => showCheckoutPaymentDialog(context, total: 3.5),
+            onPressed: () =>
+                showCheckoutPaymentDialog(context, total: Money.fromYuan(3.5)),
             child: const Text('打开收款对话框'),
           ),
         ),

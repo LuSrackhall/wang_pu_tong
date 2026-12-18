@@ -163,7 +163,7 @@ void main() {
     required String name,
     String category = '饮料',
     String unit = '瓶',
-    num initialPrice = 3.5,
+    Money initialPrice = const Money.cents(350),
   }) {
     return productRepository.createProduct(
       sku: sku,
@@ -278,16 +278,16 @@ void main() {
       (ProductRecord product) => product.sku == '6900000000002',
     );
     expect(created.name, '新商品');
-    expect(created.currentPrice, 12.5);
+    expect(created.currentPrice, Money.fromYuan(12.5));
 
     final CartDraft after = checkoutRepository.loadOrCreateActiveDraft();
     expect(after.lines, hasLength(2));
     expect(after.lineFor(existing.productId)?.lineId, originalLineId);
     expect(after.lineFor(existing.productId)?.qty, 1);
-    expect(after.lineFor(existing.productId)?.unitPrice, 3.5);
+    expect(after.lineFor(existing.productId)?.unitPrice, Money.fromYuan(3.5));
     expect(after.lineFor(created.productId)?.qty, 1);
-    expect(after.lineFor(created.productId)?.unitPrice, 12.5);
-    expect(after.total, 16.0);
+    expect(after.lineFor(created.productId)?.unitPrice, Money.fromYuan(12.5));
+    expect(after.total, Money.fromYuan(16.0));
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))

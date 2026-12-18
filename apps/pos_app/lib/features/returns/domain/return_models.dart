@@ -1,7 +1,5 @@
 import 'package:ledger_core/ledger_core.dart';
 
-import '../../checkout/domain/checkout_models.dart' show roundMoney;
-
 /// 退货与冲正业务错误。
 final class ReturnsException implements Exception {
   ReturnsException(this.message);
@@ -38,17 +36,16 @@ final class ReturnableLine {
 
   final SaleLine line;
   final num returnedQty;
-  final num returnedDiscount;
+  final Money returnedDiscount;
 
   /// 尚未退货的数量。
   num get remainingQty => line.qty - returnedQty;
 
   /// 尚未退货部分对应的折扣。
-  num get remainingDiscount => line.discount - returnedDiscount;
+  Money get remainingDiscount => line.discount - returnedDiscount;
 
   /// 剩余可退金额 = 剩余数量 × 单价 − 剩余折扣。
-  num get remainingTotal =>
-      roundMoney(remainingQty * line.unitPrice - remainingDiscount);
+  Money get remainingTotal => line.unitPrice * remainingQty - remainingDiscount;
 
   bool get canReturn => remainingQty > 0;
 }
@@ -110,7 +107,8 @@ final class ReturnAudit {
   /// 旧事件没有行标识，只能按原单同商品行顺序回退匹配。
   final bool legacy;
 
-  num get total => lines.fold<num>(0, (sum, line) => sum + line.total);
+  Money get total =>
+      lines.fold<Money>(Money.zero, (sum, line) => sum + line.total);
 }
 
 /// 一次冲正（作废收银单）事件的审计视图。
@@ -183,7 +181,10 @@ final class SaleReturnView {
           .add(index);
     }
     final List<num> returnedQty = List<num>.filled(sale.lines.length, 0);
-    final List<num> returnedDiscount = List<num>.filled(sale.lines.length, 0);
+    final List<Money> returnedDiscount = List<Money>.filled(
+      sale.lines.length,
+      Money.zero,
+    );
     final Map<String, int> legacyCursor = <String, int>{};
     for (final ReturnAudit record in returns) {
       for (final SaleLine line in record.lines) {
@@ -210,13 +211,13 @@ final class SaleReturnView {
             continue;
           }
           final num take = qtyLeft < available ? qtyLeft : available;
-          final num takeDiscount = take == qtyLeft
+          final Money takeDiscount = take == qtyLeft
               ? discountLeft
-              : roundMoney(discountLeft * take / qtyLeft);
+              : discountLeft * take / qtyLeft;
           returnedQty[index] += take;
           returnedDiscount[index] += takeDiscount;
           qtyLeft -= take;
-          discountLeft = roundMoney(discountLeft - takeDiscount);
+          discountLeft = discountLeft - takeDiscount;
           if (available <= take) {
             cursor++;
           }
@@ -262,8 +263,8 @@ final class SaleReturnView {
 
   bool get canVoid => !isVoided && !hasReturns;
 
-  num get returnedTotal =>
-      returns.fold<num>(0, (sum, record) => sum + record.total);
+  Money get returnedTotal =>
+      returns.fold<Money>(Money.zero, (sum, record) => sum + record.total);
 
   SaleReturnStatus get status {
     if (isVoided) {

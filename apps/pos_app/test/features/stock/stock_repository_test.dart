@@ -39,7 +39,7 @@ void main() {
       name: name,
       category: '饮料',
       unit: unit,
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
   }
 
@@ -386,7 +386,7 @@ void main() {
         name: '可口可乐',
         category: '饮料',
         unit: '瓶',
-        initialPrice: 3.5,
+        initialPrice: Money.fromYuan(3.5),
       );
       final firstStock = StockRepository(
         eventStore: firstStore,

@@ -136,13 +136,15 @@ class ProductRepository {
     required String name,
     required String category,
     required String unit,
-    required num initialPrice,
+    required Money initialPrice,
     num initialStock = 0,
     String? operatorId,
   }) {
     final normalizedSku = _requiredText(sku, 'SKU');
     final normalizedName = _requiredText(name, '商品名称');
-    _requireNonNegative(initialPrice, '初始售价');
+    if (initialPrice.isNegative) {
+      throw ArgumentError('初始售价不能为负数');
+    }
     _requireNonNegative(initialStock, '初始库存');
     _requireUniqueSku(normalizedSku);
     final productId = newEventId();
@@ -156,7 +158,8 @@ class ProductRepository {
         'name': normalizedName,
         'category': category.trim(),
         'unit': unit.trim(),
-        'initial_price': initialPrice,
+        'initial_price': initialPrice.toYuan(),
+        'initial_price_cents': initialPrice.cents,
         if (operatorId != null && operatorId.trim().isNotEmpty)
           'operator_id': operatorId.trim(),
       },
@@ -263,13 +266,15 @@ class ProductRepository {
   /// 改价：追加 `price.changed` 事件，保留旧价、新价与操作人。
   ProductRecord changePrice({
     required String productId,
-    required num newPrice,
+    required Money newPrice,
     required String operatorId,
     DateTime? effectiveAt,
   }) {
     final current = _requireProduct(productId);
     final operator = _requiredText(operatorId, '操作人');
-    _requireNonNegative(newPrice, '新价格');
+    if (newPrice.isNegative) {
+      throw ArgumentError('新价格不能为负数');
+    }
     if (newPrice == current.currentPrice) {
       throw ArgumentError('新价格与当前价格相同');
     }
@@ -279,8 +284,10 @@ class ProductRepository {
       type: LedgerEventType.priceChanged.wireName,
       payload: <String, Object?>{
         'product_id': productId,
-        'old_price': current.currentPrice,
-        'new_price': newPrice,
+        'old_price': current.currentPrice.toYuan(),
+        'old_price_cents': current.currentPrice.cents,
+        'new_price': newPrice.toYuan(),
+        'new_price_cents': newPrice.cents,
         'effective_at': (effectiveAt ?? _clock()).toUtc().toIso8601String(),
         'operator_id': operator,
       },
@@ -339,7 +346,10 @@ class ProductRepository {
     for (final ProductPackageProduct product in createList) {
       final String sku = _requiredText(product.sku, 'SKU');
       final String name = _requiredText(product.name, '商品名称');
-      _requireNonNegative(product.initialPrice, '初始售价');
+      final Money initialPrice = Money.fromYuan(product.initialPrice);
+      if (initialPrice.isNegative) {
+        throw ArgumentError('初始售价不能为负数');
+      }
       if (productsBySku.containsKey(sku)) {
         throw ProductValidationException('SKU 已存在：$sku');
       }
@@ -352,7 +362,8 @@ class ProductRepository {
           'name': name,
           'category': product.category.trim(),
           'unit': product.unit.trim(),
-          'initial_price': product.initialPrice,
+          'initial_price': initialPrice.toYuan(),
+          'initial_price_cents': initialPrice.cents,
           if (operatorId != null && operatorId.trim().isNotEmpty)
             'operator_id': operatorId.trim(),
         },

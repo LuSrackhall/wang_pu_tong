@@ -84,7 +84,7 @@ void main() {
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
   }
 
@@ -101,7 +101,7 @@ void main() {
 
   testWidgets('扫码/手输条码→改数量→授权改价→现金结账完整流程', (WidgetTester tester) async {
     final product = createProduct();
-    shiftRepository.openShift(operatorId: '店员', openingCash: 0);
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     await pumpCheckout(tester);
 
     expect(find.text('购物车为空'), findsOneWidget);
@@ -318,7 +318,7 @@ void main() {
 
   testWidgets('结账成功后显示收款成功确认：流水号、找零与查看小票入口', (WidgetTester tester) async {
     createProduct();
-    shiftRepository.openShift(operatorId: '店员', openingCash: 0);
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     await pumpCheckout(tester);
     await addBarcode(tester);
 
