@@ -70,7 +70,14 @@ class SemanticNodeView {
 }
 
 /// 归一化语义树（[data] 是 getSemanticsTree 返回的 data 字段）。
-List<SemanticNodeView> normalizeSemanticsTree(Map<String, Object?> data) {
+///
+/// getSemanticsTree 的 rect/transform 是物理像素（根变换带 devicePixelRatio
+/// 缩放），而 handlePointerEvent 注入用逻辑像素：按 [devicePixelRatio] 换算。
+List<SemanticNodeView> normalizeSemanticsTree(
+  Map<String, Object?> data, {
+  double devicePixelRatio = 1.0,
+}) {
+  final double scale = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
   final Map<int, Map<String, Object?>> raw = <int, Map<String, Object?>>{};
   for (final MapEntry<String, Object?> entry in data.entries) {
     final int? id = int.tryParse(entry.key);
@@ -136,10 +143,10 @@ List<SemanticNodeView> normalizeSemanticsTree(Map<String, Object?> data) {
         tooltip: _asString(node['tooltip']),
         flags: _asStringList(node['flags']),
         actions: _asStringList(node['actions']),
-        left: _min(topLeft[0], bottomRight[0]),
-        top: _min(topLeft[1], bottomRight[1]),
-        width: (bottomRight[0] - topLeft[0]).abs(),
-        height: (bottomRight[1] - topLeft[1]).abs(),
+        left: _min(topLeft[0], bottomRight[0]) / scale,
+        top: _min(topLeft[1], bottomRight[1]) / scale,
+        width: (bottomRight[0] - topLeft[0]).abs() / scale,
+        height: (bottomRight[1] - topLeft[1]).abs() / scale,
       ),
     );
   }

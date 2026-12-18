@@ -68,6 +68,20 @@ void main() {
     (button.centerX - 75).abs() < 0.01 && (button.centerY - 100).abs() < 0.01,
     'transform 合成后的中心坐标 (${button.centerX}, ${button.centerY})',
   );
+  final List<SemanticNodeView> scaled = normalizeSemanticsTree(
+    tree,
+    devicePixelRatio: 2.0,
+  );
+  final SemanticNodeView scaledButton = scaled.firstWhere(
+    (SemanticNodeView n) => n.id == 1,
+  );
+  _check(
+    (scaledButton.centerX - 37.5).abs() < 0.01 &&
+        (scaledButton.centerY - 50).abs() < 0.01 &&
+        (scaledButton.width - 15).abs() < 0.01 &&
+        (scaledButton.height - 20).abs() < 0.01,
+    'DPR 换算后的逻辑坐标 (${scaledButton.centerX}, ${scaledButton.centerY})',
+  );
   final String summary = summarizeSemantics(nodes);
   _check(summary.contains('结账') && summary.contains('center='), '语义树摘要文本');
 
