@@ -137,7 +137,7 @@ test('合法请求创建 Issue 并返回编号与 URL', async (t) => {
   assert.match(calls[0].url, /\/repos\/owner\/repo\/issues$/);
   const sent = JSON.parse(calls[0].init.body);
   assert.equal(sent.labels.length, 2);
-  assert.deepEqual(sent.labels, ['source:user-feedback', 'needs-triage']);
+  assert.deepEqual(sent.labels, ['source:user-feedback｜用户反馈来源', 'needs-triage｜待分诊']);
   assert.match(sent.title, new RegExp(`^\\[反馈\\] ${FEEDBACK_ID} `));
 });
 

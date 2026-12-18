@@ -18,7 +18,7 @@
 1. **无服务端**：第一版不建设任何反馈收集服务端、账号体系或自动遥测通道；反馈内容只在设备本地生成与保存。
 2. **本地导出**：应用内「设置 → 意见反馈」生成 Markdown 反馈包，支持「发送反馈」（系统分享）、「复制」与「导出反馈包」；反馈类型包含问题、建议、使用咨询与其他四类；可附加最多 3 张图片（相册/文件选择、预览与删除），系统分享与导出反馈包会携带图片附件，导出时在 Markdown 同目录写入附件副本；分享不可用时回退为复制或保存文件。
 3. **诊断包脱敏与可预览**：诊断包只包含应用版本与构建提交、平台/系统版本、处理器数、设备型号（平台可获取时）、店铺身份短哈希（`store_id` / `device_id` 仅 SHA-256 前 12 位）、拓扑档位与设备角色、同步状态摘要、脱敏后的最近日志；不含顾客信息、账目明细、商品名称、密钥与完整 `store_id` / `device_id`；提供完整反馈包预览（含最近日志与附件清单），提交前可预览、可关闭。设备型号采集异步执行，避免设置页首开阻塞。
-4. **GitHub Issues 为唯一可执行队列**：外部反馈由内部支持或实施人员按 `.github/ISSUE_TEMPLATE/user_feedback.yml` 整理为 Issue；问题类由 `github-issue-triage` 按 `docs/feedback/triage-rubric.md` 分诊（verdict / priority / needs_info），建议类打 `enhancement` 标签由产品评估。
+4. **GitHub Issues 为唯一可执行队列**：外部反馈由内部支持或实施人员按 `.github/ISSUE_TEMPLATE/user_feedback.yml` 整理为 Issue；问题类由 `github-issue-triage` 按 `docs/feedback/triage-rubric.md` 分诊（verdict / priority / needs_info），建议类打 `enhancement｜功能增强` 标签由产品评估。
 5. **联系方式可选**：仅用于回访确认，不进入诊断包，不作为必填项。
 
 ## 理由

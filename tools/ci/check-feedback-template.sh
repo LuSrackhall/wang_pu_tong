@@ -43,12 +43,12 @@ labels="$(awk '
   }
 ' "$template")"
 
-if ! grep -qx 'source:user-feedback' <<<"$labels"; then
-  fail "labels missing source:user-feedback"
+if ! grep -qx 'source:user-feedback｜用户反馈来源' <<<"$labels"; then
+  fail "labels missing source:user-feedback｜用户反馈来源"
 fi
 
-if ! grep -qx 'needs-triage' <<<"$labels"; then
-  fail "labels missing needs-triage"
+if ! grep -qx 'needs-triage｜待分诊' <<<"$labels"; then
+  fail "labels missing needs-triage｜待分诊"
 fi
 
 if grep -qx 'feedback' <<<"$labels"; then

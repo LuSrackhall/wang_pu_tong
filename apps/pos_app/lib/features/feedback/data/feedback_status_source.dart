@@ -169,7 +169,7 @@ class GitHubFeedbackStatusSource implements FeedbackStatusSource {
     String? stateReason,
   }) {
     final Set<String> normalized = <String>{
-      for (final String label in labels) label.trim().toLowerCase(),
+      for (final String label in labels) _labelSlug(label),
     };
     if (normalized.contains('status:accepted')) {
       return FeedbackIssueState.accepted;
@@ -194,6 +194,13 @@ class GitHubFeedbackStatusSource implements FeedbackStatusSource {
       _ => FeedbackIssueState.unknown,
     };
   }
+}
+
+// 双语标签形如「原 slug｜中文」，匹配时只取 ｜ 前的原 slug。
+String _labelSlug(String label) {
+  final String normalized = label.trim().toLowerCase();
+  final int separator = normalized.indexOf('｜');
+  return separator < 0 ? normalized : normalized.substring(0, separator);
 }
 
 String? _stringOrNull(Object? value) => value is String ? value : null;

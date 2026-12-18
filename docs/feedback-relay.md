@@ -32,7 +32,7 @@ Phase 6/7 的反馈渠道要求用户手动导出反馈包，再由内部人员�
 
 - **传输**：App 通过 HTTPS 调用 `POST <relay>/v1/feedback`，请求体为公开版反馈字段与图片（`images: [{name, mime_type, data_base64}]`）；除 `/health` 外所有请求须带 `Authorization: Bearer <APP_TOKEN>`，缺失/错误返回 `401 unauthorized`，Worker 未配置 `APP_TOKEN` 返回 `503 relay_not_configured`；成功返回 `201 {ok, issue_number, issue_url}`。
 - **图片**：Worker 校验图片（最多 3 张、单张 ≤4MB、总量 ≤8MB、合法 base64），创建或复用 tag 为 `feedback-assets` 的 GitHub Release，通过 `uploads.github.com` 上传为资产，再把 `![图片N](资产URL)` 与附件清单写入 Issue 正文；任一上传失败返回 `502 image_upload_failed`，**不创建缺图 Issue**。
-- **建 Issue**：中继用服务端 Secret `GITHUB_TOKEN`（GitHub PAT）调用 GitHub REST API 创建 Issue，标题 `[反馈] <编号> <摘要>`，标签 `source:user-feedback`、`needs-triage`，正文为 App 生成的公开版 Markdown（不含联系方式，图片以公开链接引用）。
+- **建 Issue**：中继用服务端 Secret `GITHUB_TOKEN`（GitHub PAT）调用 GitHub REST API 创建 Issue，标题 `[反馈] <编号> <摘要>`，标签 `source:user-feedback｜用户反馈来源`、`needs-triage｜待分诊`，正文为 App 生成的公开版 Markdown（不含联系方式，图片以公开链接引用）。
 - **健康检查**：`GET <relay>/health` 返回 `{status:"ok"}`，供部署流水线与运维探活。
 - **无状态**：Worker 不持久化任何请求正文、联系方式或附件；日志只保留无敏感信息的计数与状态。图片落在 GitHub Release（公开存储），不在 Worker 内保存。
 

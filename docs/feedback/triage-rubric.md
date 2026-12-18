@@ -2,7 +2,7 @@
 
 本规则用于 `github-issue-triage` 对通过「用户反馈」Issue 表单进入的**问题类（缺陷）反馈**做一致性分诊。每次分诊输出 verdict、priority 与 recommended_next_action，并据此回复或转交处理。渠道流程与隐私边界见 [docs/feedback.md](../feedback.md)，决策背景见 [ADR-0006](../decisions/ADR-0006-feedback-channel.md) 与 [ADR-0007](../decisions/ADR-0007-feedback-loop.md)。
 
-> 说明：Gas City `github-issue-triage` 的 verdict/action 词表是固定机器契约（`reproduced` / `not_reproduced` / `needs_info` / `not_a_bug` / `duplicate` / `security_sensitive`；动作 `fix` / `test_hardening` / `close` / `ask_reporter` / `defer` / `security_process`），本规则不得扩展或改名。新功能建议不走本分诊流程：打 `enhancement` 标签，由产品评估与排期。
+> 说明：Gas City `github-issue-triage` 的 verdict/action 词表是固定机器契约（`reproduced` / `not_reproduced` / `needs_info` / `not_a_bug` / `duplicate` / `security_sensitive`；动作 `fix` / `test_hardening` / `close` / `ask_reporter` / `defer` / `security_process`），本规则不得扩展或改名。新功能建议不走本分诊流程：打 `enhancement｜功能增强` 标签，由产品评估与排期。
 
 ## 输入
 
@@ -20,7 +20,7 @@
 2. **查重**：搜索相同现象或相同诉求的既有 Issue；确认为重复时判 `duplicate`，关联原 Issue 后关闭。
 3. **判定 verdict**：按下方映射表选择唯一 verdict。
 4. **确定 priority**：`reproduced` 与 `not_reproduced` 按业务影响定级；其余 verdict 默认 `p3`（`security_sensitive` 除外，可能为 `p0`/`p1`）。
-5. **输出结果**：按「输出格式」在 Issue 评论；若仓库已配置 `verdict:*`、`priority:*`、`needs_info` 标签，可同步添加（标签缺失不影响评论结论）。
+5. **输出结果**：按「输出格式」在 Issue 评论；若仓库已配置 `verdict:*`、`priority:*`、`needs_info｜信息不足` 标签，可同步添加（标签缺失不影响评论结论）。
 
 ## Verdict 映射
 
@@ -61,16 +61,16 @@
 
 needs_info 处理约定：
 
-- 打 `needs_info` 标签并评论，**一次性**列出需要补充的具体信息（类型、复现步骤、诊断包、平台版本等）。
+- 打 `needs_info｜信息不足` 标签并评论，**一次性**列出需要补充的具体信息（类型、复现步骤、诊断包、平台版本等）。
 - 用户 14 天内未补充则关闭为 `not_a_bug`（not planned）；再次反馈可重新开启或新建。
-- 补充信息后重新分诊，更新 verdict/priority 并移除 `needs_info` 标签。
+- 补充信息后重新分诊，更新 verdict/priority 并移除 `needs_info｜信息不足` 标签。
 
 ## 修复关闭与修复版本回写
 
 `reproduced` → `fix` 的反馈在修复版本发布后关闭时，必须完成：
 
 1. 在 Issue **正文**末尾追加一行 `修复版本：x.y.z`（与发布 tag 一致，如 `修复版本：0.2.0`）；
-2. 打 `status:fixed` 标签；
+2. 打 `status:fixed｜已修复` 标签；
 3. 评论说明修复内容与关闭结论后关闭 Issue。
 
 > 说明：应用通过 GitHub Search API 仅能读取 Issue 正文（不额外请求评论），**只写在评论中不可被应用读取，正文行是必需载体**。
@@ -89,7 +89,7 @@ recommended_next_action: <fix|test_hardening|close|ask_reporter|defer|security_p
 reason: <一句话依据>
 ```
 
-同时更新标签（若已配置）：`verdict:<verdict>`、`priority:<p0..p3>`、`needs_info`（如适用）。
+同时更新标签（若已配置）：`verdict:<verdict>`、`priority:<p0..p3>`、`needs_info｜信息不足`（如适用）。
 
 ## 示例
 

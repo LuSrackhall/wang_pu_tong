@@ -37,7 +37,10 @@ void main() {
                 number: 42,
                 state: 'open',
                 title: '[反馈] WPT-FB-20261213-ABC123 收银页闪退',
-                labels: <String>['source:user-feedback', 'status:in-progress'],
+                labels: <String>[
+                  'source:user-feedback｜用户反馈来源',
+                  'status:in-progress｜处理中',
+                ],
                 updatedAt: '2026-12-13T06:00:00Z',
               ),
             ],
@@ -50,7 +53,7 @@ void main() {
         'https://github.com/LuSrackhall/wang_pu_tong/issues/42',
       );
       expect(status.title, contains('WPT-FB-20261213-ABC123'));
-      expect(status.labels, contains('status:in-progress'));
+      expect(status.labels, contains('status:in-progress｜处理中'));
       expect(status.updatedAt, DateTime.utc(2026, 12, 13, 6));
     });
 
@@ -195,6 +198,39 @@ void main() {
       expect(
         GitHubFeedbackStatusSource.mapIssueState(
           labels: <String>['status:wontfix'],
+          issueState: 'closed',
+          stateReason: 'completed',
+        ),
+        FeedbackIssueState.closed,
+      );
+    });
+
+    test('双语 status 标签按原 slug 前缀匹配', () {
+      expect(
+        GitHubFeedbackStatusSource.mapIssueState(
+          labels: <String>['status:accepted｜已受理'],
+          issueState: 'closed',
+          stateReason: 'not_planned',
+        ),
+        FeedbackIssueState.accepted,
+      );
+      expect(
+        GitHubFeedbackStatusSource.mapIssueState(
+          labels: <String>['status:in-progress｜处理中'],
+          issueState: 'open',
+        ),
+        FeedbackIssueState.inProgress,
+      );
+      expect(
+        GitHubFeedbackStatusSource.mapIssueState(
+          labels: <String>['status:fixed｜已修复'],
+          issueState: 'open',
+        ),
+        FeedbackIssueState.fixed,
+      );
+      expect(
+        GitHubFeedbackStatusSource.mapIssueState(
+          labels: <String>['status:wontfix｜不处理'],
           issueState: 'closed',
           stateReason: 'completed',
         ),
