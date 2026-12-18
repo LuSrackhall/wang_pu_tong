@@ -33,6 +33,10 @@ class FeedbackIssueStatus {
     this.labels = const <String>[],
     this.updatedAt,
     this.fixVersion,
+    this.body,
+    this.progressNotes = const <String>[],
+    this.createdAt,
+    this.feedbackId,
   });
 
   /// 按反馈编号未搜索到 Issue。
@@ -54,6 +58,18 @@ class FeedbackIssueStatus {
 
   /// 来自 Issue 正文 `修复版本：x.y.z` 约定行；未回写时为 null。
   final String? fixVersion;
+
+  /// Issue 正文原文（截断到 200 字）；取不到时为 null。
+  final String? body;
+
+  /// 处理进展条目（Issue 正文与评论处理说明，每条最多 200 字、最多 5 条）。
+  final List<String> progressNotes;
+
+  /// Issue 创建时间。
+  final DateTime? createdAt;
+
+  /// 从 `[反馈] <编号>` 标题解析出的反馈编号。
+  final String? feedbackId;
 
   bool get hasIssue => issueNumber != null;
 }

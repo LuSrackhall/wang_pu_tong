@@ -287,6 +287,177 @@ void main() {
       );
     });
   });
+
+  group('FeedbackIssueStatus 可选字段', () {
+    test('新字段全部可选且默认值向后兼容', () {
+      const FeedbackIssueStatus status = FeedbackIssueStatus(
+        state: FeedbackIssueState.unknown,
+      );
+
+      expect(status.body, isNull);
+      expect(status.progressNotes, isEmpty);
+      expect(status.createdAt, isNull);
+      expect(status.feedbackId, isNull);
+    });
+
+    test('parseSearchResponse 解析正文、创建时间与标题反馈编号', () {
+      final FeedbackIssueStatus status =
+          GitHubFeedbackStatusSource.parseSearchResponse(<String, Object?>{
+            'items': <Object?>[
+              _issue(
+                number: 42,
+                title: '[反馈] WPT-FB-20261213-ABC123 收银页闪退',
+                body: '反馈编号：WPT-FB-20261213-ABC123\n处理进展：已定位',
+                createdAt: '2026-12-02T03:04:05Z',
+              ),
+            ],
+          }, feedbackId: 'WPT-FB-20261213-ABC123');
+
+      expect(status.feedbackId, 'WPT-FB-20261213-ABC123');
+      expect(status.createdAt, DateTime.utc(2026, 12, 2, 3, 4, 5));
+      expect(status.body, contains('处理进展：已定位'));
+      expect(status.progressNotes, isNotEmpty);
+    });
+  });
+
+  group('GitHubFeedbackStatusSource.searchByFeedbackId', () {
+    test('返回全部匹配项并沿用编号查询参数', () async {
+      final _FakeHttpClient client = _FakeHttpClient((Uri uri) async {
+        return _FakeHttpClientResponse(
+          jsonEncode(<String, Object?>{
+            'total_count': 3,
+            'items': <Object?>[
+              _issue(number: 42, title: '[反馈] WPT-FB-20261213-ABC123 收银页闪退'),
+              _issue(number: 43, title: '[反馈] WPT-FB-20261213-ABC123 另一条'),
+              _issue(
+                number: 44,
+                title: '[反馈] WPT-FB-20261213-OTHER1 无关',
+                body: '反馈编号：WPT-FB-20261213-OTHER1',
+              ),
+            ],
+          }),
+        );
+      });
+      final GitHubFeedbackStatusSource source = GitHubFeedbackStatusSource(
+        httpClient: client,
+      );
+
+      final List<FeedbackIssueStatus> results = await source.searchByFeedbackId(
+        'WPT-FB-20261213-ABC123',
+      );
+
+      expect(results.length, 2);
+      expect(
+        results.map((FeedbackIssueStatus status) => status.issueNumber),
+        <int?>[42, 43],
+      );
+      expect(client.lastUri!.path, '/search/issues');
+      expect(
+        client.lastUri!.queryParameters['q'],
+        '"WPT-FB-20261213-ABC123" repo:LuSrackhall/wang_pu_tong',
+      );
+      expect(client.lastUri!.queryParameters['per_page'], '5');
+    });
+  });
+
+  group('GitHubFeedbackStatusSource.listPublicFeedback', () {
+    test('请求分页参数并只保留 [反馈] <编号> 标题的 Issue', () async {
+      final _FakeHttpClient client = _FakeHttpClient((Uri uri) async {
+        return _FakeHttpClientResponse(
+          jsonEncode(<String, Object?>{
+            'total_count': 5,
+            'items': <Object?>[
+              _issue(
+                number: 7,
+                title: '[反馈] WPT-FB-20261213-ABC123 收银页闪退',
+                labels: <String>['source:user-feedback'],
+                createdAt: '2026-12-13T01:00:00Z',
+              ),
+              _issue(number: 8, title: '[反馈] WPT-FB-20261213-ILOU00 非法字符'),
+              _issue(number: 9, title: '与反馈无关的 Issue 标题'),
+            ],
+          }),
+        );
+      });
+      final GitHubFeedbackStatusSource source = GitHubFeedbackStatusSource(
+        httpClient: client,
+      );
+
+      final FeedbackIssueSearchPage page = await source.listPublicFeedback(
+        page: 2,
+        perPage: 50,
+      );
+
+      expect(page.totalCount, 5);
+      expect(page.items.length, 1);
+      expect(page.items.single.feedbackId, 'WPT-FB-20261213-ABC123');
+      expect(page.items.single.createdAt, DateTime.utc(2026, 12, 13, 1));
+      expect(client.lastUri!.path, '/search/issues');
+      expect(
+        client.lastUri!.queryParameters['q'],
+        'repo:LuSrackhall/wang_pu_tong label:source:user-feedback',
+      );
+      expect(client.lastUri!.queryParameters['sort'], 'updated');
+      expect(client.lastUri!.queryParameters['order'], 'desc');
+      expect(client.lastUri!.queryParameters['per_page'], '50');
+      expect(client.lastUri!.queryParameters['page'], '2');
+    });
+  });
+
+  group('GitHubFeedbackStatusSource.fetchIssueComments', () {
+    test('读取评论正文并以 apiRoot 为基址', () async {
+      final _FakeHttpClient client = _FakeHttpClient((Uri uri) async {
+        return _FakeHttpClientResponse(
+          jsonEncode(<Object?>[
+            <String, Object?>{'body': '已定位问题'},
+            <String, Object?>{'body': '已修复，请更新'},
+          ]),
+        );
+      });
+      final GitHubFeedbackStatusSource source = GitHubFeedbackStatusSource(
+        httpClient: client,
+      );
+
+      final List<String> comments = await source.fetchIssueComments(42);
+
+      expect(comments, <String>['已定位问题', '已修复，请更新']);
+      expect(
+        client.lastUri!.path,
+        '/repos/LuSrackhall/wang_pu_tong/issues/42/comments',
+      );
+      expect(client.lastUri!.queryParameters['per_page'], '20');
+    });
+
+    test('HTTP 错误或非法 JSON 时软返回空列表', () async {
+      final GitHubFeedbackStatusSource failed = GitHubFeedbackStatusSource(
+        httpClient: _FakeHttpClient((Uri uri) async {
+          return _FakeHttpClientResponse('{}', statusCode: 500);
+        }),
+      );
+      final GitHubFeedbackStatusSource invalid = GitHubFeedbackStatusSource(
+        httpClient: _FakeHttpClient((Uri uri) async {
+          return _FakeHttpClientResponse('not-json');
+        }),
+      );
+
+      expect(await failed.fetchIssueComments(42), isEmpty);
+      expect(await invalid.fetchIssueComments(42), isEmpty);
+    });
+  });
+
+  group('GitHubFeedbackStatusSource.buildProgressNotes', () {
+    test('每条截断 200 字、最多 5 条', () {
+      final String long = List<String>.filled(250, '长').join();
+      final List<String> notes = GitHubFeedbackStatusSource.buildProgressNotes(
+        body: long,
+        comments: <String>['一', '二', '三', '四', '五'],
+      );
+
+      expect(notes.length, 5);
+      expect(notes.first.length, 200);
+      expect(notes, <String>[long.substring(0, 200), '一', '二', '三', '四']);
+    });
+  });
 }
 
 Map<String, Object?> _issue({
@@ -297,6 +468,7 @@ Map<String, Object?> _issue({
   String body = '反馈编号：WPT-FB-20261213-ABC123',
   List<String> labels = const <String>[],
   String updatedAt = '2026-12-13T05:00:00Z',
+  String createdAt = '2026-12-13T04:00:00Z',
 }) {
   return <String, Object?>{
     'number': number,
@@ -309,6 +481,7 @@ Map<String, Object?> _issue({
       for (final String label in labels) <String, Object?>{'name': label},
     ],
     'updated_at': updatedAt,
+    'created_at': createdAt,
   };
 }
 
