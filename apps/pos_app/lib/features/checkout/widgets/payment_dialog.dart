@@ -95,6 +95,7 @@ class _CheckoutPaymentDialogState extends State<_CheckoutPaymentDialog> {
             TextFormField(
               key: const ValueKey<String>('checkout-payment-operator'),
               controller: _operatorController,
+              onChanged: (_) => setState(() => _errorText = null),
               decoration: const InputDecoration(
                 labelText: '操作人',
                 border: OutlineInputBorder(),
@@ -125,7 +126,10 @@ class _CheckoutPaymentDialogState extends State<_CheckoutPaymentDialog> {
                         ],
                         onChanged: (String? value) {
                           if (value != null) {
-                            setState(() => _rows[index].method = value);
+                            setState(() {
+                              _rows[index].method = value;
+                              _errorText = null;
+                            });
                           }
                         },
                       ),
@@ -144,7 +148,7 @@ class _CheckoutPaymentDialogState extends State<_CheckoutPaymentDialog> {
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) => setState(() => _errorText = null),
                       ),
                     ),
                     if (_rows.length > 1)
@@ -155,6 +159,7 @@ class _CheckoutPaymentDialogState extends State<_CheckoutPaymentDialog> {
                           setState(() {
                             final removed = _rows.removeAt(index);
                             removed.controller.dispose();
+                            _errorText = null;
                           });
                         },
                         icon: const Icon(Icons.remove_circle_outline),
@@ -201,6 +206,7 @@ class _CheckoutPaymentDialogState extends State<_CheckoutPaymentDialog> {
   void _addPaymentRow() {
     final remaining = _remaining;
     setState(() {
+      _errorText = null;
       _rows.add(
         _PaymentRow(
           method: PaymentMethods.wechat,
