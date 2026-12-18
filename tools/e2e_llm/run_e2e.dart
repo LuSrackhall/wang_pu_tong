@@ -302,6 +302,33 @@ Future<VmTarget> _resolveVmTarget(String wsUri) async {
   }
 }
 
+/// 构造 Claude Code CLI 的启动参数。
+///
+/// Windows 的 Process.start 走 runInShell（cmd.exe）时，多行 prompt 的换行与引号
+/// 会把其后的 --permission-mode / --allowedTools 等参数整段截掉；promptViaStdin
+/// 为 true 时不把 prompt 放进命令行（`claude -p` 会从 stdin 读）。
+List<String> buildClaudeArgs(String prompt, {required bool promptViaStdin}) {
+  return <String>[
+    'claude',
+    '-p',
+    if (!promptViaStdin) prompt,
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--permission-mode',
+    'acceptEdits',
+    // 无人值守：任何会弹审批的动作直接拒绝，避免挂在 CI 上。
+    '--permission-prompts',
+    'none',
+    // --allowedTools 只传一次（多个值）：重复传可能互相覆盖。
+    // Bash 前缀规则是 `Bash(...:*)`（冒号 + *），空格 + * 匹配不到。
+    '--allowedTools',
+    'Bash(dart run tools/e2e_llm/e2e_tool.dart:*)',
+    'Read',
+    'Write',
+  ];
+}
+
 /// 运行 agent CLI。返回 CLI 的退出码。
 Future<int> _runAgentCli({
   required AgentConfig config,
@@ -311,6 +338,7 @@ Future<int> _runAgentCli({
   required Map<String, String> extraEnv,
 }) async {
   final List<String> command;
+  final bool promptViaStdin = config.agentCli != 'codex' && Platform.isWindows;
   if (config.agentCli == 'codex') {
     command = <String>[
       'codex',
@@ -323,25 +351,7 @@ Future<int> _runAgentCli({
       prompt,
     ];
   } else {
-    command = <String>[
-      'claude',
-      '-p',
-      prompt,
-      '--output-format',
-      'stream-json',
-      '--verbose',
-      '--permission-mode',
-      'acceptEdits',
-      // 无人值守：任何会弹审批的动作直接拒绝，避免挂在 CI 上。
-      '--permission-prompts',
-      'none',
-      '--allowedTools',
-      'Bash(dart run tools/e2e_llm/e2e_tool.dart *)',
-      '--allowedTools',
-      'Read',
-      '--allowedTools',
-      'Write',
-    ];
+    command = buildClaudeArgs(prompt, promptViaStdin: promptViaStdin);
   }
   logger.log(
     '启动 agent CLI（${config.agentCli}），预算 ${config.maxSteps} 步 / ${config.maxMinutes} 分钟',
@@ -356,6 +366,10 @@ Future<int> _runAgentCli({
     },
     runInShell: Platform.isWindows,
   );
+  if (promptViaStdin) {
+    process.stdin.add(utf8.encode(prompt));
+    await process.stdin.close();
+  }
   process.stdout
       .transform(utf8.decoder)
       .transform(const LineSplitter())

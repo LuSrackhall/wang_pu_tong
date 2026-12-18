@@ -43,6 +43,8 @@ dart run tools/e2e_llm/run_e2e.dart \
 - Windows 桌面（`--device windows`）：由 `tools/ci/e2e-llm-windows-run.sh` 调用；截图走
   PowerShell `System.Windows.Forms` + `System.Drawing` 的 `Graphics.CopyFromScreen`，提示词平台描述为「Windows 电脑」，
   `run_e2e.dart` 在 Windows 下用 `runInShell: true` 启动 `flutter` 与 agent CLI。
+  Claude CLI 的 `--allowedTools` 只传一次（`Bash(dart run tools/e2e_llm/e2e_tool.dart:*)` + `Read` + `Write`），
+  Windows 下 prompt 走 stdin（runInShell 的 cmd 命令行带多行 prompt 会截断后续参数）。
 - `E2E / LLM 用户视角` workflow 通过 `tools/ci/e2e-llm-run.sh` 调本脚本，并在起模拟器前用
   `tools/ci/e2e-llm-check-config.sh` 预检 `LLM_E2E_API_KEY` / `LLM_E2E_BASE_URL` / `LLM_E2E_MODEL`（缺项 fail-fast 指明缺项）。
 - `run_e2e.dart` 自己 `flutter run --machine -d <device>`（在 `--app-dir`，默认 `apps/pos_app`），

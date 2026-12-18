@@ -8,6 +8,7 @@ import 'dart:io';
 import 'followup.dart';
 import 'prompt.dart';
 import 'report_writer.dart';
+import 'run_e2e.dart' as run_e2e;
 import 'semantics.dart';
 
 int _failures = 0;
@@ -105,6 +106,30 @@ void main() {
         !windowsPrompt.contains('Android 手机'),
     'CLI 提示词支持 Windows 平台描述',
   );
+
+  // 2b) Claude CLI 参数：--allowedTools 只传一次（多个值），Bash 规则用 `:*` 语法；
+  // Windows 下 prompt 不走命令行（runInShell 的 cmd 会截断多行 prompt 之后的参数）。
+  final List<String> claudeArgs = run_e2e.buildClaudeArgs(
+    '提示词',
+    promptViaStdin: false,
+  );
+  _check(
+    claudeArgs.where((String a) => a == '--allowedTools').length == 1,
+    'Claude CLI --allowedTools 只传一次',
+  );
+  _check(
+    claudeArgs.contains('Bash(dart run tools/e2e_llm/e2e_tool.dart:*)'),
+    'Claude CLI Bash 允许规则用冒号通配语法',
+  );
+  _check(
+    claudeArgs.contains('Read') && claudeArgs.contains('Write'),
+    'Claude CLI allowedTools 含 Read/Write',
+  );
+  final List<String> windowsClaudeArgs = run_e2e.buildClaudeArgs(
+    '提示词',
+    promptViaStdin: true,
+  );
+  _check(!windowsClaudeArgs.contains('提示词'), 'Windows Claude CLI prompt 不走命令行');
 
   // 3) 报告渲染：三个固定小节标题都存在且顺序固定。
   final String markdown = renderReportMarkdown(
