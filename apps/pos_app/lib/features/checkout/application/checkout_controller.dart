@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
 import '../../shifts/data/shift_repository_provider.dart';
+import '../../stock/application/stock_controller.dart';
 import '../data/checkout_repository.dart';
 import '../data/checkout_repository_provider.dart';
 import '../domain/checkout_models.dart';
@@ -218,6 +219,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     state = AsyncData(
       CheckoutState(cart: fresh, heldOrders: repository.heldDrafts()),
     );
+    ref.invalidate(stockProvider);
     return result;
   }
 }
