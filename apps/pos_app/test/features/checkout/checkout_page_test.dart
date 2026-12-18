@@ -376,4 +376,26 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('小屏键盘弹起时本单优惠价对话框可滚动不溢出', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(402 * 3, 874 * 3);
+    tester.view.devicePixelRatio = 3.0;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 400 * 3);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+
+    final product = createProduct();
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
+    await pumpCheckout(tester);
+    await addBarcode(tester);
+
+    await tester.tap(
+      find.byKey(ValueKey<String>('checkout-price-${product.productId}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('本单优惠价（需管理授权）'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
