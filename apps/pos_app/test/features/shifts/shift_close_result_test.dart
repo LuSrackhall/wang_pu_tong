@@ -149,6 +149,22 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          checkoutRepositoryProvider.overrideWith(
+            (Ref ref) async => CheckoutRepository(
+              eventStore: store,
+              localStore: CheckoutLocalStore(store.database),
+              productRepository: ProductRepository(
+                eventStore: store,
+                projectionStore: SqliteProjectionStore(store),
+                storeId: 'store-test',
+                deviceId: 'device-test',
+                clock: () => DateTime.utc(2026, 2, 3, 10, 30),
+              ),
+              permissions: CheckoutPermissions(store),
+              storeId: 'store-test',
+              deviceId: 'device-test',
+            ),
+          ),
           shiftRepositoryProvider.overrideWith(
             (Ref ref) async => shiftRepository,
           ),

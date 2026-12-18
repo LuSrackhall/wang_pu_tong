@@ -106,6 +106,12 @@ class CheckoutRepository {
     return _localStore.activeDraft() ?? createDraft();
   }
 
+  /// 当前购物车草稿是否还有未结商品。
+  bool hasPendingCart() {
+    final CartDraft? draft = _localStore.activeDraft();
+    return draft != null && draft.lines.isNotEmpty;
+  }
+
   /// 新建空购物车草稿并立即落盘。
   CartDraft createDraft() {
     final now = _clock();

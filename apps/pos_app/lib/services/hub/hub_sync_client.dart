@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:ledger_core/ledger_core.dart';
 
 import '../sync/sync_service.dart';
+import '../sync/sync_status_store.dart';
 import '../sync/websocket_sync_transport.dart';
 
 /// 建立到单个店主机地址的同步通道。
@@ -20,11 +21,13 @@ final class HubSyncClient {
     DateTime Function()? clock,
     Duration freshFor = const Duration(minutes: 5),
     DeviceKeyPair? deviceKeyPair,
+    SyncStatusStore? statusStore,
   }) : _service = SyncService(
          ledger: ledger,
          clock: clock,
          freshFor: freshFor,
          deviceKeyPair: deviceKeyPair,
+         statusStore: statusStore,
        ),
        _connector = connector ?? const WebSocketSyncTransport().connect;
 
@@ -40,6 +43,9 @@ final class HubSyncClient {
   SyncPeerStatus statusFor(StoreHubEndpoint hub) {
     return _service.statusFor(peerIdFor(hub));
   }
+
+  /// 从本地存储恢复上次保存的店主机同步状态（应用启动时调用）。
+  Future<void> restoreStatuses() => _service.restoreStatuses();
 
   /// 与店主机执行一次完整同步。
   ///

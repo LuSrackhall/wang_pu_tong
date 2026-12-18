@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/features/checkout/data/checkout_local_store.dart';
+import 'package:pos_app/features/checkout/domain/checkout_models.dart';
 import 'package:pos_app/features/shifts/data/shift_repository.dart';
 
 Map<String, Object?> _salePayload({
@@ -175,6 +177,42 @@ void main() {
     expect(event.payload['closing_cash'], 125);
     expect(event.payload['variance'], 5);
     expect(event.payload.containsKey('variance_reason'), isFalse);
+  });
+
+  test('购物车有未结商品时拒绝关班', () {
+    final shift = shifts.openShift(operatorId: '店员', openingCash: 100);
+    final checkoutStore = CheckoutLocalStore(store.database);
+    checkoutStore.save(
+      CartDraft(
+        draftId: 'draft-1',
+        saleId: 'sale-1',
+        status: DraftStatus.active,
+        note: '',
+        createdAt: DateTime.utc(2026, 5, 1, 9),
+        updatedAt: DateTime.utc(2026, 5, 1, 9),
+        lines: const <CheckoutLine>[
+          CheckoutLine(
+            productId: 'p1',
+            sku: 'SKU-1',
+            name: '可口可乐',
+            qty: 1,
+            unitPrice: 3.5,
+          ),
+        ],
+      ),
+    );
+
+    expect(
+      () => shifts.closeShift(shiftId: shift.shiftId, closingCash: 100),
+      throwsA(isA<ShiftException>()),
+    );
+    expect(shifts.currentOpenShift()!.shiftId, shift.shiftId);
+    expect(
+      store
+          .eventsForDevice('device-test')
+          .where((event) => event.type == 'shift.closed'),
+      isEmpty,
+    );
   });
 
   test('关班现金差异可记录差异原因', () {
