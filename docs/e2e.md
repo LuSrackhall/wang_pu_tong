@@ -107,6 +107,7 @@
 | J12 | `j12_reports_shift_test.dart` | 报表 → 班结：进行中当前班次卡片完整字段（班次 UUID、操作员、开班现金、应有现金、实收现金、现金差异、申报差异、销售汇总、支付方式汇总） |
 | J13 | `j13_host_recovery_picker_test.dart` | 设置 → 备份与恢复 → 店主机备份与换机恢复：选择备份文件并恢复按钮 → 系统文件选择器入口 |
 | J14 | `j14_backup_host_recovery_test.dart` | 设置 → 备份与恢复 → 店主机备份与换机恢复：新装空账本不出现 device_id 配置读取错误 → 非店主机导出禁用提示 → 设为店主机后导出可点 |
+| J15 | `j15_owner_role_empty_ledger_test.dart` | 设置 → 店主机角色：新装空账本（无 device_id）角色 UI 正常渲染，不出现配置读取错误/重试态 |
 
 ## E2E / LLM 用户视角（探索式）
 
