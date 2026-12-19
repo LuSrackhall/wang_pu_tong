@@ -366,7 +366,7 @@ void main() {
     'inspector screenshot 不读 data 键',
   );
 
-  // 9) 场景卡自检：3 张新卡存在、goals 共 7 张、新卡格式与 docs/e2e.md 覆盖矩阵。
+  // 9) 场景卡自检：3 张新卡存在、goals 共 10 张、新卡格式与 docs/e2e.md 覆盖矩阵。
   final Directory goalsDir = Directory('tools/e2e_llm/goals');
   final List<String> goalNames =
       goalsDir
@@ -376,7 +376,7 @@ void main() {
           .where((String name) => name.endsWith('.md'))
           .toList()
         ..sort();
-  _check(goalNames.length == 7, '场景卡自检：goals 共 7 张 .md');
+  _check(goalNames.length == 10, '场景卡自检：goals 共 10 张 .md');
   for (final String name in <String>[
     'blank-slate-explore.md',
     'new-store-first-sale.md',
@@ -389,6 +389,9 @@ void main() {
     'pairing-sync.md',
     'feedback.md',
     'barcode-sample.md',
+    'first-shift.md',
+    'backup-restore.md',
+    'offline-checkout.md',
   ]) {
     final File card = File('${goalsDir.path}/$name');
     _check(card.existsSync(), '场景卡自检：$name 存在');
@@ -446,6 +449,106 @@ void main() {
     coverageStatuses.length == 9 &&
         coverageStatuses.every(allowedCoverageStatuses.contains),
     '场景卡自检：覆盖状态在三态集合内',
+  );
+
+  // 10) 全生命周期场景台账自检：docs/e2e.md 新增节、LC-001–LC-036 36 行与列值约束。
+  const String lifecycleHeading = '## 店铺全生命周期场景覆盖矩阵 / 场景台账（阶段 × 模块 × 状态 × 平台）';
+  final int lifecycleStart = docsE2e.indexOf(lifecycleHeading);
+  _check(lifecycleStart >= 0, '全生命周期场景台账自检：docs/e2e.md 有新增节');
+  final int lifecycleNext = lifecycleStart < 0
+      ? -1
+      : docsE2e.indexOf('\n## ', lifecycleStart + lifecycleHeading.length);
+  final String lifecycleSection = lifecycleStart < 0
+      ? ''
+      : docsE2e.substring(
+          lifecycleStart,
+          lifecycleNext < 0 ? docsE2e.length : lifecycleNext,
+        );
+  List<String> lifecycleCells(String line) {
+    final List<String> raw = line.split('|');
+    return raw
+        .sublist(1, raw.length - 1)
+        .map((String cell) => cell.trim())
+        .toList();
+  }
+
+  final List<List<String>> lifecycleTable = lifecycleSection
+      .split('\n')
+      .where((String line) => line.trim().startsWith('|'))
+      .map(lifecycleCells)
+      .toList();
+  final List<String> lifecycleHeader = lifecycleTable.isEmpty
+      ? <String>[]
+      : lifecycleTable.first;
+  const List<String> lifecycleColumns = <String>[
+    '编号',
+    '阶段',
+    '模块',
+    '场景',
+    '场景卡',
+    '平台',
+    '覆盖状态',
+    '最近 run',
+    '结论',
+    '缺口来源',
+    '排期',
+  ];
+  _check(
+    lifecycleColumns.every(lifecycleHeader.contains),
+    '全生命周期场景台账自检：列含 编号 | 阶段 | 模块 | 场景 | 场景卡 | 平台 | 覆盖状态 | 最近 run | 结论 | 缺口来源 | 排期',
+  );
+  final List<List<String>> lifecycleRows = lifecycleTable
+      .where(
+        (List<String> cells) =>
+            cells.isNotEmpty && RegExp(r'^LC-\d{3}$').hasMatch(cells.first),
+      )
+      .toList();
+  _check(lifecycleRows.length == 36, '全生命周期场景台账自检：LC-001–LC-036 共 36 行');
+  final List<String> lifecycleIds = lifecycleRows
+      .map((List<String> cells) => cells.first)
+      .toList();
+  _check(
+    lifecycleIds.toSet().length == lifecycleIds.length &&
+        <String>[
+          for (int i = 1; i <= 36; i++) 'LC-${i.toString().padLeft(3, '0')}',
+        ].every(lifecycleIds.contains),
+    '全生命周期场景台账自检：编号 LC-001–LC-036 无重无漏',
+  );
+  final Set<String> allowedLifecycleStatuses = <String>{'已覆盖', '部分', '缺'};
+  final int lifecycleStatusCol = lifecycleHeader.indexOf('覆盖状态');
+  final List<String> lifecycleStatuses = lifecycleRows
+      .map((List<String> cells) => cells[lifecycleStatusCol])
+      .toList();
+  _check(
+    lifecycleStatuses.every(allowedLifecycleStatuses.contains),
+    '全生命周期场景台账自检：覆盖状态 ∈ {已覆盖, 部分, 缺}',
+  );
+  final int lifecyclePlatformCol = lifecycleHeader.indexOf('平台');
+  _check(
+    lifecycleRows.every(
+      (List<String> cells) =>
+          cells[lifecyclePlatformCol] == 'Android + Windows',
+    ),
+    '全生命周期场景台账自检：平台全为 Android + Windows',
+  );
+  final int lifecycleGapCol = lifecycleHeader.indexOf('缺口来源');
+  final int lifecycleScheduleCol = lifecycleHeader.indexOf('排期');
+  final List<List<String>> lifecycleUncovered = lifecycleRows
+      .where((List<String> cells) => cells[lifecycleStatusCol] != '已覆盖')
+      .toList();
+  _check(
+    lifecycleUncovered.every(
+      (List<String> cells) =>
+          cells[lifecycleGapCol].isNotEmpty && cells[lifecycleGapCol] != '—',
+    ),
+    '全生命周期场景台账自检：未覆盖行 缺口来源 非空',
+  );
+  _check(
+    lifecycleUncovered.every(
+      (List<String> cells) =>
+          RegExp(r'^第 \d+ 批$').hasMatch(cells[lifecycleScheduleCol]),
+    ),
+    '全生命周期场景台账自检：未覆盖行 排期 为 第 N 批',
   );
 
   if (_failures > 0) {
