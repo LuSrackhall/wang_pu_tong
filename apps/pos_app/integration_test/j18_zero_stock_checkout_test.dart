@@ -64,7 +64,15 @@ void main() {
       await tapByKey(tester, 'checkout-pay');
       await pumpUntilVisible(tester, find.text('结账收款'));
       await tapByKey(tester, 'checkout-payment-confirm');
-      await pumpUntilVisible(tester, find.text('结账成功：¥3.50'));
+      await pumpUntilVisible(
+        tester,
+        find.byKey(const ValueKey<String>('checkout-success-panel')),
+      );
+      expect(
+        find.byKey(const ValueKey<String>('checkout-success-panel')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('应收 ¥3.50'), findsOneWidget);
       expect(find.text('购物车为空'), findsOneWidget);
     });
 
