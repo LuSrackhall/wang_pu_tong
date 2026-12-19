@@ -46,7 +46,7 @@
 - 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
 - 运行环境：`ubuntu-latest` + 开启 KVM + `reactivecircus/android-emulator-runner@v2`（api-level 34、arch x86_64、target google_apis、profile pixel_6）。
 - 步骤：`actions/checkout@v4` → `./.github/actions/e2e-android-env` → `reactivecircus/android-emulator-runner@v2` → `actions/upload-artifact@v4`（`if: always()`）。
-- 执行：emulator-runner 的 `script` 入口是 `tools/ci/e2e-android-run.sh`：在 `apps/pos_app` 下 `flutter test integration_test --reporter expanded`（`tools/ci/e2e-watchdog.sh` 包裹，输出 `e2e-artifacts/android-e2e.log`）。
+- 执行：emulator-runner 的 `script` 入口是 `tools/ci/e2e-android-run.sh`：在 `apps/pos_app` 下逐文件 `flutter test <file> --reporter expanded`（`flutter test integration_test` 同进程跑多文件会跨文件累积状态、在用例「应用启动」后无输出被 watchdog 300s 杀掉，故与桌面端一样逐文件单独起 `flutter test` 进程；`tools/ci/e2e-watchdog.sh` 包裹，输出 `e2e-artifacts/android-e2e.log`）。
 - PR 不设 path filter，全量 PR 触发，保证 required check 每次上报、不会 pending。
 - 把 `E2E / Android` 加入 main 分支保护的 required status checks（与 `CI / Ubuntu`、`CI / Windows` 并列）。
 - 独立 workflow：不修改 `.github/workflows/ci.yml`，不改变既有 CI 的触发与节奏，不降低现有 CI 门禁。
