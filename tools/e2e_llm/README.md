@@ -11,7 +11,7 @@ CLI 是 agent，Dart 只提供它用 Bash 调用的底层工具。
 ## 平台支持
 
 - Android（移动端主平台）：`--device emulator-5554`，截图走 `adb -s <device> exec-out screencap -p`（原路径，`Platform.isAndroid` 守卫）。
-- Windows（桌面端主平台）：`--device windows`；`e2e_tool.dart` 的 `_captureScreenshot` 在 `Platform.isWindows` 时用 PowerShell `System.Windows.Forms` + `System.Drawing`（`Graphics.CopyFromScreen`）截屏；`run_e2e.dart` 在 Windows 下以 `runInShell: true` 启动 `flutter` 与 agent CLI（.cmd shim），并给 `buildCliPrompt` 传 `platformLabel: 'Windows 电脑'`。
+- Windows（桌面端主平台）：`--device windows`；`e2e_tool.dart` 在 `Platform.isWindows` 时走 Flutter Widget Inspector 服务扩展截图（`ext.flutter.inspector.getRootWidget` 取根节点 valueId → `ext.flutter.inspector.screenshot` 取 PNG base64），不依赖宿主桌面句柄；`run_e2e.dart` 在 Windows 下以 `runInShell: true` 启动 `flutter` 与 agent CLI（.cmd shim），并给 `buildCliPrompt` 传 `platformLabel: 'Windows 电脑'`。
 - Flutter 版本：e2e-llm workflow 两个 job 显式固定 3.49.0-0.1.pre（`ext.flutter.accessibility.*` 3.49.0-0.1.pre 起才有；`.fvmrc` 的 3.41.9 没有）。
 
 ## 文件
@@ -41,7 +41,7 @@ dart run tools/e2e_llm/run_e2e.dart \
 - 需要 emulator 已启动、`adb` 在 PATH、且已安装 agent CLI（GitHub Actions 的
   `E2E / LLM 用户视角` 负责装固定版本的 `@anthropic-ai/claude-code` / `@openai/codex`）。
 - Windows 桌面（`--device windows`）：由 `tools/ci/e2e-llm-windows-run.sh` 调用；截图走
-  PowerShell `System.Windows.Forms` + `System.Drawing` 的 `Graphics.CopyFromScreen`，提示词平台描述为「Windows 电脑」，
+  Flutter Widget Inspector 服务扩展（`getRootWidget` → `screenshot`，结果在 JSON-RPC 响应的 `result` 键），提示词平台描述为「Windows 电脑」，
   `run_e2e.dart` 在 Windows 下用 `runInShell: true` 启动 `flutter` 与 agent CLI。
   Claude CLI 的 `--allowedTools` 只传一次（`Bash(dart run tools/e2e_llm/e2e_tool.dart:*)` + `Read` + `Write`），
   Windows 下 prompt 走 stdin（runInShell 的 cmd 命令行带多行 prompt 会截断后续参数）。

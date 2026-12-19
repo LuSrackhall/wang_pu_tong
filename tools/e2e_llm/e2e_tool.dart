@@ -185,10 +185,9 @@ Future<bool> _captureScreenshotWindows(
         'objectGroup': 'e2e-tool-screenshot',
       },
     );
-    final Object? rootData = rootResponse['data'];
-    final String? valueId = rootData is Map<String, Object?>
-        ? findInspectorValueId(rootData['result'])
-        : null;
+    // inspector 扩展把返回值包在 JSON-RPC 结果的 `result` 键里；
+    // `data` 只有 accessibility.getSemanticsTree 用。
+    final String? valueId = findInspectorRootValueId(rootResponse);
     if (valueId == null) {
       stdout.writeln('截图失败（inspector 未返回 root widget valueId）');
       return false;
@@ -201,11 +200,8 @@ Future<bool> _captureScreenshotWindows(
           'height': '4096',
           'maxPixelRatio': '1.0',
         });
-    final Object? shotData = shotResponse['data'];
-    final Object? encoded = shotData is Map<String, Object?>
-        ? shotData['result']
-        : null;
-    if (encoded is! String || encoded.isEmpty) {
+    final String? encoded = inspectorScreenshotBase64(shotResponse);
+    if (encoded == null) {
       stdout.writeln('截图失败（inspector 返回空）');
       return false;
     }
@@ -222,6 +218,16 @@ Future<bool> _captureScreenshotWindows(
     stdout.writeln('截图异常：$error');
     return false;
   }
+}
+
+/// 从 getRootWidget 的 JSON-RPC 响应里取根节点 valueId。
+String? findInspectorRootValueId(Map<String, Object?> response) =>
+    findInspectorValueId(response['result']);
+
+/// 从 inspector.screenshot 的 JSON-RPC 响应里取 PNG 的 base64 文本。
+String? inspectorScreenshotBase64(Map<String, Object?> response) {
+  final Object? result = response['result'];
+  return result is String && result.isNotEmpty ? result : null;
 }
 
 /// 在 Widget Inspector 的 getRootWidget 结果里找根节点的 valueId。

@@ -324,9 +324,10 @@ void main() {
     'FlutterError 栈清理 Eval 无源栈帧',
   );
 
-  // 8) Windows 截图走 Widget Inspector：从 getRootWidget 结果解析根节点 valueId。
+  // 8) Windows 截图走 Widget Inspector：inspector 扩展把返回值放在 JSON-RPC 结果的
+  //    `result` 键（`data` 是 accessibility.getSemanticsTree 的键，不能混用）。
   _check(
-    e2e_tool.findInspectorValueId(<String, Object?>{
+    e2e_tool.findInspectorRootValueId(<String, Object?>{
           'result': <String, Object?>{
             'description': 'root',
             'valueId': 'valueId-1',
@@ -337,8 +338,32 @@ void main() {
     'inspector root widget valueId 解析',
   );
   _check(
-    e2e_tool.findInspectorValueId(<String, Object?>{'result': null}) == null,
+    e2e_tool.findInspectorRootValueId(<String, Object?>{
+          'data': <String, Object?>{
+            'result': <String, Object?>{'valueId': 'valueId-1'},
+          },
+        }) ==
+        null,
+    'inspector 不读 accessibility 的 data 键',
+  );
+  _check(
+    e2e_tool.findInspectorRootValueId(<String, Object?>{'result': null}) ==
+        null,
     'inspector 无 valueId 返回 null',
+  );
+  _check(
+    e2e_tool.inspectorScreenshotBase64(<String, Object?>{
+          'result': 'iVBORw0KGgo=',
+        }) ==
+        'iVBORw0KGgo=',
+    'inspector screenshot 从 result 键取 base64',
+  );
+  _check(
+    e2e_tool.inspectorScreenshotBase64(<String, Object?>{
+          'data': 'iVBORw0KGgo=',
+        }) ==
+        null,
+    'inspector screenshot 不读 data 键',
   );
 
   // 9) 场景卡自检：3 张新卡存在、goals 共 7 张、新卡格式与 docs/e2e.md 覆盖矩阵。
