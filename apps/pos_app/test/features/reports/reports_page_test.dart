@@ -114,6 +114,15 @@ void main() {
     expect(find.textContaining('同步差异 · device-a'), findsOneWidget);
     expect(find.textContaining('seq 2–4'), findsOneWidget);
     expect(find.text('缺失 3 条'), findsOneWidget);
+    expect(find.text('待同步事件队列'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('sync-pending-count')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('sync-diff-goto-sync')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('未注入 dataSource 时通过 reportDataSourceProvider 加载', (

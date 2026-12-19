@@ -70,6 +70,11 @@ void main() {
     expect(find.text('最后同步：从未同步'), findsNWidgets(2));
     expect(find.text('不显示全局在线状态'), findsNothing);
     expect(find.textContaining('不显示全局在线状态'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('sync-local-state')),
+      findsOneWidget,
+    );
+    expect(find.text('本机：可用（离线优先）'), findsOneWidget);
   });
 
   testWidgets('手动同步单台设备后仅该设备变为新鲜', (WidgetTester tester) async {

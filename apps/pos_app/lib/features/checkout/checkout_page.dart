@@ -16,6 +16,7 @@ import '../scanner/barcode_scan_capability.dart';
 import '../scanner/barcode_scan_dialog.dart';
 import '../scanner/barcode_scan_subscription.dart';
 import '../shifts/widgets/shift_bar.dart';
+import '../stock/stock_formatters.dart';
 import 'application/checkout_controller.dart';
 import 'data/checkout_repository.dart';
 import 'data/checkout_repository_provider.dart';
@@ -151,102 +152,118 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   }
 
   Widget _buildBody(CheckoutState state) {
-    return Column(
-      children: <Widget>[
-        const CheckoutShiftBar(),
-        if (_lastCheckoutResult != null && state.cart.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: CheckoutSuccessPanel(
-              commit: _lastCheckoutResult!,
-              onViewReceipt: () => unawaited(
-                showCheckoutReceiptDialog(
-                  context,
-                  _lastCheckoutResult!.receipt,
-                ),
-              ),
-              onDismiss: () => setState(() => _lastCheckoutResult = null),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-          child: Row(
+    return CustomScrollView(
+      slivers: <Widget>[
+        SliverToBoxAdapter(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Expanded(
-                child: TextField(
-                  key: const ValueKey<String>('checkout-barcode-field'),
-                  controller: _barcodeController,
-                  focusNode: _barcodeFocusNode,
-                  decoration: const InputDecoration(
-                    labelText: '扫码或输入条码',
-                    prefixIcon: Icon(Icons.qr_code),
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => unawaited(_submitBarcode()),
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filledTonal(
-                key: const ValueKey<String>('checkout-barcode-add'),
-                tooltip: '加入购物车',
-                onPressed: _busy ? null : () => unawaited(_submitBarcode()),
-                icon: const Icon(Icons.add_shopping_cart),
-              ),
-              if (_cameraScanSupported) ...<Widget>[
-                const SizedBox(width: 4),
-                IconButton.filledTonal(
-                  key: const ValueKey<String>('checkout-scan-toggle'),
-                  tooltip: _scannerOpen ? '关闭扫码' : '打开扫码',
-                  onPressed: () {
-                    setState(() => _scannerOpen = !_scannerOpen);
-                  },
-                  icon: Icon(
-                    _scannerOpen ? Icons.close : Icons.qr_code_scanner,
+              const CheckoutShiftBar(),
+              const _CheckoutOfflineBanner(),
+              if (_lastCheckoutResult != null && state.cart.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: CheckoutSuccessPanel(
+                    commit: _lastCheckoutResult!,
+                    onViewReceipt: () => unawaited(
+                      showCheckoutReceiptDialog(
+                        context,
+                        _lastCheckoutResult!.receipt,
+                      ),
+                    ),
+                    onDismiss: () => setState(() => _lastCheckoutResult = null),
                   ),
                 ),
-              ],
-            ],
-          ),
-        ),
-        if (_scannerError != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: Card(
-              key: const ValueKey<String>('checkout-scanner-error'),
-              color: Theme.of(context).colorScheme.errorContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
                 child: Row(
                   children: <Widget>[
-                    const Icon(Icons.warning_amber_rounded),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text('扫码枪不可用：$_scannerError')),
-                    TextButton(
-                      key: const ValueKey<String>('checkout-scanner-retry'),
-                      onPressed: _scanSubscription.hardware == null
-                          ? null
-                          : () => unawaited(_scanSubscription.retry()),
-                      child: const Text('重试'),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey<String>('checkout-barcode-field'),
+                        controller: _barcodeController,
+                        focusNode: _barcodeFocusNode,
+                        decoration: const InputDecoration(
+                          labelText: '扫码或输入条码',
+                          prefixIcon: Icon(Icons.qr_code),
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => unawaited(_submitBarcode()),
+                      ),
                     ),
+                    const SizedBox(width: 8),
+                    IconButton.filledTonal(
+                      key: const ValueKey<String>('checkout-barcode-add'),
+                      tooltip: '加入购物车',
+                      onPressed: _busy
+                          ? null
+                          : () => unawaited(_submitBarcode()),
+                      icon: const Icon(Icons.add_shopping_cart),
+                    ),
+                    if (_cameraScanSupported) ...<Widget>[
+                      const SizedBox(width: 4),
+                      IconButton.filledTonal(
+                        key: const ValueKey<String>('checkout-scan-toggle'),
+                        tooltip: _scannerOpen ? '关闭扫码' : '打开扫码',
+                        onPressed: () {
+                          setState(() => _scannerOpen = !_scannerOpen);
+                        },
+                        icon: Icon(
+                          _scannerOpen ? Icons.close : Icons.qr_code_scanner,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
+              if (_scannerError != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: Card(
+                    key: const ValueKey<String>('checkout-scanner-error'),
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: <Widget>[
+                          const Icon(Icons.warning_amber_rounded),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text('扫码枪不可用：$_scannerError')),
+                          TextButton(
+                            key: const ValueKey<String>(
+                              'checkout-scanner-retry',
+                            ),
+                            onPressed: _scanSubscription.hardware == null
+                                ? null
+                                : () => unawaited(_scanSubscription.retry()),
+                            child: const Text('重试'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              if (_scannerOpen) _buildScannerArea(),
+            ],
+          ),
+        ),
+        if (state.cart.isEmpty)
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: _CheckoutEmptyView(),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            sliver: SliverList.builder(
+              itemCount: state.cart.lines.length,
+              itemBuilder: (BuildContext context, int index) {
+                return _buildLine(state.cart.lines[index], state);
+              },
             ),
           ),
-        if (_scannerOpen) _buildScannerArea(),
-        Expanded(
-          child: state.cart.isEmpty
-              ? const _CheckoutEmptyView()
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                  itemCount: state.cart.lines.length,
-                  itemBuilder: (BuildContext context, int index) {
-                    return _buildLine(state.cart.lines[index]);
-                  },
-                ),
-        ),
       ],
     );
   }
@@ -280,7 +297,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     );
   }
 
-  Widget _buildLine(CheckoutLine line) {
+  Widget _buildLine(CheckoutLine line, CheckoutState state) {
     final CheckoutController controller = ref.read(
       checkoutControllerProvider.notifier,
     );
@@ -301,6 +318,22 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   Text(line.name, style: textTheme.titleMedium),
                   const SizedBox(height: 2),
                   Text('SKU ${line.sku}', style: textTheme.bodySmall),
+                  if (state.isStockShort(line))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '库存不足：当前库存 '
+                        '${formatQuantity(state.stockByProduct[line.productId]!)} 件，'
+                        '本单 ${formatQuantity(line.qty)} 件',
+                        key: ValueKey<String>(
+                          'checkout-stock-warning-${line.productId}',
+                        ),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 4),
                   Row(
                     children: <Widget>[
@@ -813,6 +846,39 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           backgroundColor: error ? Theme.of(context).colorScheme.error : null,
         ),
       );
+  }
+}
+
+class _CheckoutOfflineBanner extends StatelessWidget {
+  const _CheckoutOfflineBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+      child: Container(
+        key: const ValueKey<String>('checkout-offline-banner'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: BoxDecoration(
+          color: colors.secondaryContainer,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: <Widget>[
+            const Icon(Icons.offline_bolt_outlined, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '离线可用：断网也能正常收银，数据保存在本机账本；'
+                '网络恢复后到「设置 → 同步状态」确认同步。',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
