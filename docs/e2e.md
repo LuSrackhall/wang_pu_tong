@@ -110,6 +110,7 @@
 | J15 | `j15_owner_role_empty_ledger_test.dart` | 设置 → 店主机角色：新装空账本（无 device_id）角色 UI 正常渲染，不出现配置读取错误/重试态 |
 | J15 | `j15_offline_cash_sale_flow_test.dart` | 断网现金收银全流程：开班现金 0 → 建品 6901234567890/可乐/3.5 → 条码加购 → 现金结账 ¥3.50 → 日结 3.50/1 收/现金 3.50 → 班结应有现金 3.50 |
 | J16 | `j16_unpaired_sync_discrepancy_empty_test.dart` | 未配对设备离线收银 → 底部「报表」Tab → 「同步差异」Tab：「未发现同步差异」空状态与「待同步事件队列」卡片存在、无 seq 缺口条目 |
+| J18 | `j18_zero_stock_checkout_test.dart` | 新建商品不填初始库存 → 条码加购 → 收银行显示「库存不足：当前库存 0 件，本单 1 件」→ 现金结账 → 库存页显示 -1 件与「负库存」标记 |
 
 ## E2E / LLM 用户视角（探索式）
 

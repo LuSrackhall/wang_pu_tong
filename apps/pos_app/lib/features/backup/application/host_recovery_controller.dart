@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
@@ -62,52 +64,97 @@ class HostRecoveryState {
     this.lastExport,
     this.lastReport,
     this.busy = false,
+    this.waitingForSystemPicker = false,
   });
 
   final BackupExportResult? lastExport;
   final HostRecoveryReport? lastReport;
   final bool busy;
 
+  /// 原生文件对话框已打开但未完成，界面需显示提示与取消入口。
+  final bool waitingForSystemPicker;
+
   HostRecoveryState copyWith({
     BackupExportResult? lastExport,
     HostRecoveryReport? lastReport,
     bool? busy,
+    bool? waitingForSystemPicker,
   }) {
     return HostRecoveryState(
       lastExport: lastExport ?? this.lastExport,
       lastReport: lastReport ?? this.lastReport,
       busy: busy ?? this.busy,
+      waitingForSystemPicker:
+          waitingForSystemPicker ?? this.waitingForSystemPicker,
     );
   }
 }
 
 /// 店主机备份与换机恢复控制器。
 class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
+  Completer<Object?> _pickerWait = Completer<Object?>();
+  int _operationId = 0;
+
   @override
   Future<HostRecoveryState> build() async => const HostRecoveryState();
+
+  void cancelWaitingForPicker() {
+    if (!_pickerWait.isCompleted) {
+      _pickerWait.complete(BackupException('已取消等待系统文件对话框'));
+    }
+  }
+
+  Future<T> _withPickerCancellation<T>(Future<T> Function() operation) async {
+    final Completer<Object?> wait = Completer<Object?>();
+    _pickerWait = wait;
+    final Future<T> pending = operation();
+    unawaited(
+      pending.then(
+        (T _) => wait.complete(),
+        onError: (Object _, StackTrace _) => wait.complete(),
+      ),
+    );
+    final Object? cancellation = await wait.future;
+    if (cancellation != null) {
+      throw cancellation;
+    }
+    return pending;
+  }
 
   Future<BackupExportResult> exportHostBackup({String? passphrase}) async {
     final HostRecoveryService service = await ref.read(
       hostRecoveryServiceProvider.future,
     );
+    final int operationId = ++_operationId;
     state = AsyncData(
-      (state.value ?? const HostRecoveryState()).copyWith(busy: true),
+      (state.value ?? const HostRecoveryState()).copyWith(
+        busy: true,
+        waitingForSystemPicker: true,
+      ),
     );
     try {
-      final BackupExportResult result = await service.exportHostBackup(
-        passphrase: passphrase,
+      final BackupExportResult result = await _withPickerCancellation(
+        () => service.exportHostBackup(passphrase: passphrase),
       );
-      state = AsyncData(
-        (state.value ?? const HostRecoveryState()).copyWith(
-          lastExport: result,
-          busy: false,
-        ),
-      );
+      if (operationId == _operationId) {
+        state = AsyncData(
+          (state.value ?? const HostRecoveryState()).copyWith(
+            lastExport: result,
+            busy: false,
+            waitingForSystemPicker: false,
+          ),
+        );
+      }
       return result;
     } catch (_) {
-      state = AsyncData(
-        (state.value ?? const HostRecoveryState()).copyWith(busy: false),
-      );
+      if (operationId == _operationId) {
+        state = AsyncData(
+          (state.value ?? const HostRecoveryState()).copyWith(
+            busy: false,
+            waitingForSystemPicker: false,
+          ),
+        );
+      }
       rethrow;
     }
   }
@@ -123,25 +170,37 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
     final HostRecoveryService service = await ref.read(
       hostRecoveryServiceProvider.future,
     );
+    final int operationId = ++_operationId;
     state = AsyncData(
-      (state.value ?? const HostRecoveryState()).copyWith(busy: true),
+      (state.value ?? const HostRecoveryState()).copyWith(
+        busy: true,
+        waitingForSystemPicker: true,
+      ),
     );
     try {
-      final HostRecoveryReport report = await service.restoreFromFile(
-        passphrase: passphrase,
+      final HostRecoveryReport report = await _withPickerCancellation(
+        () => service.restoreFromFile(passphrase: passphrase),
       );
       _invalidateLedgerConsumers();
-      state = AsyncData(
-        (state.value ?? const HostRecoveryState()).copyWith(
-          lastReport: report,
-          busy: false,
-        ),
-      );
+      if (operationId == _operationId) {
+        state = AsyncData(
+          (state.value ?? const HostRecoveryState()).copyWith(
+            lastReport: report,
+            busy: false,
+            waitingForSystemPicker: false,
+          ),
+        );
+      }
       return report;
     } catch (_) {
-      state = AsyncData(
-        (state.value ?? const HostRecoveryState()).copyWith(busy: false),
-      );
+      if (operationId == _operationId) {
+        state = AsyncData(
+          (state.value ?? const HostRecoveryState()).copyWith(
+            busy: false,
+            waitingForSystemPicker: false,
+          ),
+        );
+      }
       rethrow;
     }
   }

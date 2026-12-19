@@ -120,6 +120,43 @@ void main() {
     await driver.step('支付成功', () async {
       expect(find.text('结账成功：¥6.00'), findsOneWidget);
       expect(find.text('购物车为空'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('checkout-success-panel')),
+        findsOneWidget,
+      );
+    });
+
+    await driver.step('切 Tab 再返回不残留收款成功横幅', () async {
+      await tapByKey(tester, 'nav-inventory');
+      await tapByKey(tester, 'nav-checkout');
+      expect(
+        find.byKey(const ValueKey<String>('checkout-success-panel')),
+        findsNothing,
+      );
+      expect(find.text('收款成功'), findsNothing);
+    });
+
+    await driver.step('放弃快捷建档后条码输入框不残留', () async {
+      const String unknownBarcode = '1234567890123';
+      await enterTextByKey(tester, 'checkout-barcode-field', unknownBarcode);
+      await tapByKey(tester, 'checkout-barcode-add');
+      await pumpUntilVisible(tester, find.text('未找到条码 $unknownBarcode 对应的商品'));
+      await tapByKey(tester, 'checkout-quick-add-action');
+      await pumpUntilVisible(
+        tester,
+        find.byKey(const ValueKey<String>('product-name-field')),
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('checkout-barcode-field')),
+            )
+            .controller!
+            .text,
+        isEmpty,
+      );
     });
   });
 }

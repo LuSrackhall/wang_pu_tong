@@ -33,7 +33,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           .export(from: from, to: to, passphrase: passphrase);
     } catch (error) {
       if (mounted) {
-        setState(() => _errorText = '导出失败：$error');
+        final String text = error.toString();
+        setState(
+          () => _errorText = text.contains('已取消等待系统文件对话框')
+              ? '已取消等待系统文件对话框'
+              : text.contains('对话框等待超时')
+              ? '系统文件对话框等待超时，请在系统窗口中取消后重试'
+              : '导出失败：$error',
+        );
       }
     }
   }
@@ -73,7 +80,14 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _errorText = '导入失败：$error');
+        final String text = error.toString();
+        setState(
+          () => _errorText = text.contains('已取消等待系统文件对话框')
+              ? '已取消等待系统文件对话框'
+              : text.contains('对话框等待超时')
+              ? '系统文件对话框等待超时，请在系统窗口中取消后重试'
+              : '导入失败：$error',
+        );
       }
     }
   }
@@ -117,6 +131,35 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 12),
+                  if (state.waitingForSystemPicker)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(
+                        children: <Widget>[
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              '正在等待系统文件对话框，请在系统窗口中选择或取消；'
+                              '若窗口未出现，可点击右侧取消。',
+                              key: ValueKey<String>('backup-picker-waiting'),
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          TextButton(
+                            key: const ValueKey<String>('backup-picker-cancel'),
+                            onPressed: () => ref
+                                .read(backupControllerProvider.notifier)
+                                .cancelWaitingForPicker(),
+                            child: const Text('取消等待'),
+                          ),
+                        ],
+                      ),
+                    ),
                   Row(
                     children: <Widget>[
                       FilledButton.icon(
