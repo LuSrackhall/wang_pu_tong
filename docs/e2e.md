@@ -161,7 +161,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 | LC-002 | 起步（新店） | 建店 | 建店：设置页创建店铺，店铺身份展示 | new-store-first-sale.md | Android + Windows | 部分 | — | 待验证 | 固定 E2E 覆盖差 | 第 2 批 |
 | LC-003 | 起步（新店） | 首个商品 | 首个商品：新建第一件商品（名称/售价/单位） | new-store-first-sale.md | Android + Windows | 部分 | — | 待验证 | 固定 E2E 覆盖差 | 第 2 批 |
 | LC-004 | 起步（新店） | 首笔收银 | 首笔收银：加购 → 结账 → 支付成功 | new-store-first-sale.md | Android + Windows | 部分 | — | 待验证 | 固定 E2E 覆盖差 | 第 3 批 |
-| LC-005 | 起步（新店） | 首次开班 | 首次开班：第一次开班并查看班次 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 1 批 |
+| LC-005 | 起步（新店） | 首次开班 | 首次开班：第一次开班并查看班次 | first-shift.md | Android + Windows | 已覆盖 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441755429 | 已跑通 | — | — |
 | LC-006 | 起步（新店） | 首次启动 | 首次启动：首次设置管理授权码 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 3 批 |
 | LC-007 | 起步（新店） | 建店 | 建店：店名/店铺信息校验 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 3 批 |
 | LC-008 | 起步（新店） | 首个商品 | 首个商品：条码/分类/单位/初始库存 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 4 批 |
@@ -174,7 +174,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 | LC-015 | 日常经营 | 退货 | 按原单退货：选单 → 原因 → 确认 | returns.md | Android + Windows | 部分 | — | 待验证 | 固定 E2E 覆盖差；审计发现；LLM 报告里的「建议固化的路径」 | 第 6 批 |
 | LC-016 | 日常经营 | 班次交接 | 班次交接：交班 → 接班 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现；LLM 报告里的「建议固化的路径」 | 第 6 批 |
 | LC-017 | 日常经营 | 日结/报表 | 日结 → 报表查看 | stock-shift-report.md | Android + Windows | 部分 | — | 待验证 | 固定 E2E 覆盖差 | 第 7 批 |
-| LC-018 | 日常经营 | 备份恢复 | 备份 → 导出 → 恢复 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 1 批 |
+| LC-018 | 日常经营 | 备份恢复 | 备份 → 导出 → 恢复 | backup-restore.md | Android + Windows | 已覆盖 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441760721 | 已跑通 | — | — |
 | LC-019 | 日常经营 | 进货入库 | 进货入库：多商品/改数量 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 7 批 |
 | LC-020 | 日常经营 | 盘点 | 盘点：盘盈盘亏处理 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 7 批 |
 | LC-021 | 日常经营 | 改价 | 改价：本单优惠价 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现；LLM 报告里的「建议固化的路径」 | 第 8 批 |
@@ -185,7 +185,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 | LC-026 | 成长 | 员工交接 | 员工交接：交接班记录 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 9 批 |
 | LC-027 | 成长 | 多设备配对/同步 | 多设备配对 → 同步状态 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 10 批 |
 | LC-028 | 成长 | 数据量增长 | 大量商品/大量流水下使用 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 10 批 |
-| LC-029 | 成长 | 断网 | 断网收银 → 恢复 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 1 批 |
+| LC-029 | 成长 | 断网 | 断网收银 → 恢复 | offline-checkout.md | Android + Windows | 已覆盖 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441769222 | 已跑通 | — | — |
 | LC-030 | 成长 | 杀进程重启 | 杀进程重启后数据仍在 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现；LLM 报告里的「建议固化的路径」 | 第 10 批 |
 | LC-031 | 成长 | 异常输入 | 非法输入/边界输入 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 11 批 |
 | LC-032 | 成长 | 重复操作 | 重复点击/重复提交 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 11 批 |
