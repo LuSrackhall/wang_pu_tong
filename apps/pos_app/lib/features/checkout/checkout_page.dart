@@ -70,6 +70,16 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // go_router 的 IndexedStack 把非当前分支置于 Offstage 并关闭 TickerMode。
+    // 离开收银页即清掉上一次收款结果，避免切回 Tab 后仍显示过期横幅。
+    if (!TickerMode.valuesOf(context).enabled) {
+      _lastCheckoutResult = null;
+    }
+  }
+
+  @override
   void dispose() {
     _barcodeController.dispose();
     _barcodeFocusNode.dispose();
@@ -570,6 +580,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
             ),
           );
       if (!mounted || created == null) {
+        // 取消/返回建档时清掉未匹配条码，避免输入框残留让人误以为还有待处理项。
+        if (mounted) {
+          _barcodeController.clear();
+        }
         return;
       }
       await _run(
