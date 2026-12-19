@@ -193,6 +193,43 @@ void main() {
     expect(payment['amount'], 6);
   });
 
+  testWidgets('刷新收银页后当前班次身份与开班时间保留', (WidgetTester tester) async {
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
+    await pumpCheckout(tester);
+
+    final Finder labelFinder = find.byKey(
+      const ValueKey<String>('shift-current-label'),
+    );
+    expect(labelFinder, findsOneWidget);
+    final String before = tester.widget<Text>(labelFinder).data!;
+    expect(before, matches(r'^班次 \S+ · 操作员 店员 · 开班 \d{2}:\d{2}$'));
+
+    await tester.tap(find.byKey(const ValueKey<String>('checkout-refresh')));
+    await tester.pumpAndSettle();
+
+    expect(labelFinder, findsOneWidget);
+    expect(tester.widget<Text>(labelFinder).data, before);
+  });
+
+  testWidgets('结账收款操作人默认继承开班操作员', (WidgetTester tester) async {
+    createProduct();
+    shiftRepository.openShift(
+      operatorId: '王小明',
+      openingCash: Money.fromYuan(0),
+    );
+    await pumpCheckout(tester);
+    await addBarcode(tester);
+
+    await tester.tap(find.byKey(const ValueKey<String>('checkout-pay')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('结账收款'), findsOneWidget);
+    final TextFormField operatorField = tester.widget<TextFormField>(
+      find.byKey(const ValueKey<String>('checkout-payment-operator')),
+    );
+    expect(operatorField.controller!.text, '王小明');
+  });
+
   testWidgets('挂单与取单完整流程', (WidgetTester tester) async {
     createProduct();
     await pumpCheckout(tester);
@@ -290,6 +327,47 @@ void main() {
           .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))
           .data,
       '¥3.00',
+    );
+  });
+
+  testWidgets('空购物车可直接新建商品并加入购物车', (WidgetTester tester) async {
+    await pumpCheckout(tester);
+
+    expect(find.text('购物车为空'), findsOneWidget);
+    expect(find.textContaining('先新建商品，或输入未知条码快捷建档'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('checkout-new-product')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-new-product')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ProductEditorPage), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+      '6901234567890',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-name-field')),
+      '可口可乐',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-price-field')),
+      '3.5',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProductEditorPage), findsNothing);
+    expect(find.text('可口可乐'), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))
+          .data,
+      '¥3.50',
     );
   });
 
