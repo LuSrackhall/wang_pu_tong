@@ -15,6 +15,7 @@ import '../returns/returns_page.dart';
 import '../scanner/barcode_scan_capability.dart';
 import '../scanner/barcode_scan_dialog.dart';
 import '../scanner/barcode_scan_subscription.dart';
+import '../shifts/application/shift_controller.dart';
 import '../shifts/widgets/shift_bar.dart';
 import '../stock/stock_formatters.dart';
 import 'application/checkout_controller.dart';
@@ -65,6 +66,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       },
     );
     _scanSubscription.bind(ref.read(posHardwareProvider));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!TickerMode.valuesOf(context).enabled) {
+      setState(() => _lastCheckoutResult = null);
+    }
   }
 
   @override
@@ -585,7 +594,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               builder: (_) => ProductEditorPage(initialSku: code.trim()),
             ),
           );
-      if (!mounted || created == null) {
+      if (!mounted) {
+        return;
+      }
+      if (created == null) {
+        _barcodeController.clear();
         return;
       }
       await _run(
@@ -723,9 +736,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       _showMessage('购物车为空，无法结账', error: true);
       return;
     }
+    final ShiftRecord? shift = await ref.read(currentShiftProvider.future);
+    if (!mounted) {
+      return;
+    }
     final PaymentDialogResult? result = await showCheckoutPaymentDialog(
       context,
       total: snapshot.cart.total,
+      operatorId: shift?.operatorId,
     );
     if (result == null || !mounted) {
       return;
