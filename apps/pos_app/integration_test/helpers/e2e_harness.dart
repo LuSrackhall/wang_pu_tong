@@ -24,14 +24,12 @@ IntegrationTestWidgetsFlutterBinding initE2EBinding() {
 }
 
 /// 删除应用支持目录下的真实账本数据库及 WAL/SHM 伴随文件，
-/// 再在空账本里预置一个 device_id。
+/// 再在空账本里预置管理授权码；默认同时预置一个 device_id。
 ///
-/// 每个用例前调用，保证从「首次启动」的空账本开始。device_id 必须预置：
-/// App 启动时 HubSyncBootstrap 的同步控制器会经 storeConfigRepositoryProvider
-/// 读账本，它要求 device_id 已存在，否则抛
-/// 「账本缺少 device_id，无法加载店铺配置」的 StateError（真实首次启动由
-/// CheckoutRepository 打开时再补写，但启动期 provider 的先后顺序会先读到空值）。
-Future<void> resetLedger() async {
+/// 每个用例前调用，保证从「首次启动」的空账本开始。空账本首次读取店铺配置
+/// 时 storeConfigRepositoryProvider 的 ensureDeviceId 会自动补建 device_id
+/// （#84 8c2fde9 修复）；验证该路径的用例可传 [seedDeviceId] = false。
+Future<void> resetLedger({bool seedDeviceId = true}) async {
   final Directory directory = await getApplicationSupportDirectory();
   for (final String suffix in <String>['', '-wal', '-shm']) {
     final File file = File('${directory.path}/$ledgerDatabaseFileName$suffix');
@@ -44,7 +42,9 @@ Future<void> resetLedger() async {
   );
   try {
     final SqliteEventStore store = SqliteEventStore(database);
-    store.setMeta('device_id', newEventId());
+    if (seedDeviceId) {
+      store.setMeta('device_id', newEventId());
+    }
     // 管理授权码不再提供 8888 默认值，E2E 显式预置一个已设置的授权码。
     store.setMeta('checkout.manager_pin', '8888');
   } finally {
