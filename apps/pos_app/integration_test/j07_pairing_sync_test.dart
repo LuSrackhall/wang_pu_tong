@@ -28,6 +28,9 @@ void main() {
     await driver.step('启动 App', () async {
       await launchApp(tester);
       await pumpUntilVisible(tester, find.text('购物车为空'));
+      await revealByKey(tester, 'checkout-offline-banner');
+      expect(find.textContaining('离线可用：断网也能正常收银'), findsOneWidget);
+      expect(find.textContaining('网络恢复后到「设置 → 同步状态」确认同步。'), findsOneWidget);
     });
 
     await driver.step('设置页进入设备配对', () async {
@@ -90,6 +93,11 @@ void main() {
       await pumpUntilVisible(tester, find.text('尚未配对设备'));
       await revealFinder(tester, find.textContaining('请先在“设备配对”中添加同店设备'));
       expect(find.textContaining('请先在“设备配对”中添加同店设备'), findsOneWidget);
+      await revealFinder(tester, find.textContaining('本地账本已保存全部收银事件'));
+      expect(
+        find.text('本地账本已保存全部收银事件，断网也能正常使用；配对设备后可回到本页手动同步。'),
+        findsOneWidget,
+      );
     });
 
     await driver.step('同步页空状态跳转到设备配对', () async {
