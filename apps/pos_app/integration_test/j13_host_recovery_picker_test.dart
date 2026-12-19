@@ -111,10 +111,7 @@ void main() {
     await driver.step('再次点击恢复才重新打开系统文件选择器', () async {
       final FileSelectorPlatform recording = FileSelectorPlatform.instance;
       expect(recording, isA<_RecordingFileSelectorPlatform>());
-      expect(
-        (recording as _RecordingFileSelectorPlatform).openFileCalls,
-        1,
-      );
+      expect((recording as _RecordingFileSelectorPlatform).openFileCalls, 1);
 
       await tapByKey(tester, 'host-recovery-restore');
 
