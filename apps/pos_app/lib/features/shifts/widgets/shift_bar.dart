@@ -1,16 +1,20 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:ledger_core/ledger_core.dart';
 
 import '../../checkout/application/checkout_controller.dart';
 import '../application/shift_controller.dart';
 import '../data/shift_repository.dart';
 import '../data/shift_repository_provider.dart';
+import '../shift_page.dart';
 import 'shift_close_result_panel.dart';
 import 'shift_dialogs.dart';
 
-/// 收银页顶部班次条：显示当前班次并提供开班/关班入口。
+/// 收银页顶部班次条：显示当前班次并提供开班/关班与班次管理入口。
 class CheckoutShiftBar extends ConsumerStatefulWidget {
   const CheckoutShiftBar({super.key});
 
@@ -56,10 +60,33 @@ class _CheckoutShiftBarState extends ConsumerState<CheckoutShiftBar> {
               const Icon(Icons.badge_outlined, size: 18),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  '班次 ${_shortId(shift.shiftId)} · 操作员 ${shift.operatorId}'
-                  ' · 开班 ${_formatTime(shift.openedAt)}',
-                  key: const ValueKey<String>('shift-current-label'),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: Semantics(
+                    button: true,
+                    child: InkWell(
+                      key: const ValueKey<String>('shift-current-entry'),
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: () => _openShiftManagement(context),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                '班次 ${_shortId(shift.shiftId)} · 操作员 ${shift.operatorId}'
+                                ' · 开班 ${_formatTime(shift.openedAt)}',
+                                key: const ValueKey<String>(
+                                  'shift-current-label',
+                                ),
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right, size: 18),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
               TextButton(
@@ -85,6 +112,19 @@ class _CheckoutShiftBarState extends ConsumerState<CheckoutShiftBar> {
             ),
           ),
       ],
+    );
+  }
+
+  void _openShiftManagement(BuildContext context) {
+    final GoRouter? router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.go('/settings/shifts');
+      return;
+    }
+    unawaited(
+      Navigator.of(
+        context,
+      ).push<void>(MaterialPageRoute<void>(builder: (_) => const ShiftPage())),
     );
   }
 
