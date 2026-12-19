@@ -115,18 +115,23 @@ grep -q '^- 发现类型：建议固化的路径$' <<<"$out" || fail "建议固�
 grep -q '^- 发现类型：过期应删的用例$' <<<"$out" || fail "过期应删的用例 type missing"
 grep -q '^- 发现类型：应修的缺口$' <<<"$out" || fail "应修的缺口 type missing"
 
-# 隐藏去重标记。
-[ "$(grep -c '^<!-- llm-user-perspective-finding: 123456:' <<<"$out" || true)" = "5" ] \
+# 隐藏去重标记带 platform。
+[ "$(grep -c '^<!-- llm-user-perspective-finding: 123456:Windows:' <<<"$out" || true)" = "5" ] \
   || fail "dedupe marker count != 5"
-grep -qF '<!-- llm-user-perspective-finding: 123456:suggested_paths:1 -->' <<<"$out" \
+grep -qF '<!-- llm-user-perspective-finding: 123456:Windows:suggested_paths:1 -->' <<<"$out" \
   || fail "suggested_paths marker missing"
-grep -qF '<!-- llm-user-perspective-finding: 123456:gaps:2 -->' <<<"$out" \
+grep -qF '<!-- llm-user-perspective-finding: 123456:Windows:gaps:2 -->' <<<"$out" \
   || fail "gaps marker missing"
+if grep -qF '<!-- llm-user-perspective-finding: 123456:suggested_paths:1 -->' <<<"$out"; then
+  fail "legacy marker without platform should not be emitted"
+fi
 
 # --platform / --scenario-card 手工覆盖。
 override="$(cd "$root" && "$dart_bin" run "$script" "$tmp/report.json" --dry-run --run-url https://github.com/example-org/wang_pu_tong/actions/runs/123456 --platform Android --scenario-card new-store-first-sale)"
 grep -qF -- '- 场景卡/平台：new-store-first-sale / Android' <<<"$override" \
   || fail "manual platform/scenario-card override mismatch"
+grep -qF '<!-- llm-user-perspective-finding: 123456:Android:suggested_paths:1 -->' <<<"$override" \
+  || fail "manual platform override marker missing"
 
 # --run-url 缺省按 GITHUB_SERVER_URL / GITHUB_REPOSITORY / 123456 拼。
 env_out="$(cd "$root" && GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=example-org/wang_pu_tong GITHUB_RUN_ID=123456 "$dart_bin" run "$script" "$tmp/report.json" --dry-run)"
@@ -144,5 +149,104 @@ grep -q -- '--run-url' "$tmp/nourl.err" || fail "missing run-url error message m
 if "$dart_bin" run "$script" "$tmp/report.json" --dry-run --run-url https://x.example/run --platform macOS >/dev/null 2>&1; then
   fail "invalid --platform should fail"
 fi
+
+# —— 去重行为：用假 gh 模拟 GitHub Issue 状态（不依赖网络） ——
+fakebin="$tmp/fakebin"
+mkdir -p "$fakebin"
+cat > "$fakebin/gh" <<'FAKE_GH'
+#!/usr/bin/env python3
+import json
+import os
+import sys
+
+state = os.environ["FAKE_GH_STATE"]
+args = sys.argv[1:]
+
+
+def load():
+    if not os.path.exists(state):
+        return []
+    with open(state, encoding="utf-8") as fh:
+        return [json.loads(line) for line in fh if line.strip()]
+
+
+def save(items):
+    with open(state, "w", encoding="utf-8") as fh:
+        for item in items:
+            fh.write(json.dumps(item, ensure_ascii=False) + "\n")
+
+
+if args[:2] == ["issue", "list"]:
+    query = ""
+    for i, arg in enumerate(args):
+        if arg == "--search" and i + 1 < len(args):
+            query = args[i + 1].strip('"')
+    items = [
+        {"number": item["number"], "title": item["title"], "body": item["body"]}
+        for item in load()
+        if query in item.get("body", "")
+    ]
+    print(json.dumps(items, ensure_ascii=False))
+elif args[:2] == ["issue", "create"]:
+    title = ""
+    body_file = ""
+    for i, arg in enumerate(args):
+        if arg == "--title" and i + 1 < len(args):
+            title = args[i + 1]
+        if arg == "--body-file" and i + 1 < len(args):
+            body_file = args[i + 1]
+    with open(body_file, encoding="utf-8") as fh:
+        body = fh.read()
+    items = load()
+    number = 1000 + len(items) + 1
+    items.append({"number": number, "title": title, "body": body})
+    save(items)
+    print(f"https://github.com/example-org/wang_pu_tong/issues/{number}")
+else:
+    sys.stderr.write("fake gh: unsupported args: " + " ".join(args) + "\n")
+    sys.exit(1)
+FAKE_GH
+chmod +x "$fakebin/gh"
+
+run_file_issue() {
+  local report="$1"
+  shift
+  (cd "$root" && PATH="$fakebin:$PATH" FAKE_GH_STATE="$tmp/issues.jsonl" \
+    "$dart_bin" run "$script" "$report" --run-url https://github.com/example-org/wang_pu_tong/actions/runs/123456 --repo example-org/wang_pu_tong "$@")
+}
+
+: > "$tmp/issues.jsonl"
+# 同一 run 的 Windows / Android 报告各自全部创建，互不误判。
+dedupe_out="$(run_file_issue "$tmp/report.json")"
+grep -qF '已创建 5 条，跳过 0 条' <<<"$dedupe_out" || fail "windows first run should create 5: $dedupe_out"
+[ "$(wc -l < "$tmp/issues.jsonl" | tr -d ' ')" = "5" ] || fail "windows first run issue count != 5"
+grep -qF '<!-- llm-user-perspective-finding: 123456:Windows:suggested_paths:1 -->' "$tmp/issues.jsonl" \
+  || fail "windows marker missing in created body"
+
+dedupe_out="$(run_file_issue "$tmp/report.json")"
+grep -qF '已创建 0 条，跳过 5 条' <<<"$dedupe_out" || fail "windows rerun should skip 5: $dedupe_out"
+
+dedupe_out="$(run_file_issue "$tmp/report.json" --platform Android)"
+grep -qF '已创建 5 条，跳过 0 条' <<<"$dedupe_out" || fail "android run should create 5 (not blocked by windows markers): $dedupe_out"
+[ "$(wc -l < "$tmp/issues.jsonl" | tr -d ' ')" = "10" ] || fail "android run issue count != 10"
+
+dedupe_out="$(run_file_issue "$tmp/report.json" --platform Android)"
+grep -qF '已创建 0 条，跳过 5 条' <<<"$dedupe_out" || fail "android rerun should skip 5: $dedupe_out"
+
+# 旧标记（不含 platform）兼容：同平台的旧 Android Issue 仍算已存在，不重发；
+# 但同 run 的旧 Android Issue 不能把 Windows 的发现误判为已存在。
+: > "$tmp/issues.jsonl"
+python3 - "$tmp/issues.jsonl" <<'PY'
+import json, sys
+body = "<!-- llm-user-perspective-finding: 123456:suggested_paths:1 -->\n- 场景卡/平台：新店开张：从首次启动到第一笔收银 / Android\n"
+with open(sys.argv[1], "w", encoding="utf-8") as fh:
+    fh.write(json.dumps({"number": 1, "title": "[LLM 用户视角] 旧 Android 发现", "body": body}, ensure_ascii=False) + "\n")
+PY
+
+dedupe_out="$(run_file_issue "$tmp/report.json")"
+grep -qF '已创建 5 条，跳过 0 条' <<<"$dedupe_out" || fail "legacy android issue must not block windows: $dedupe_out"
+
+dedupe_out="$(run_file_issue "$tmp/report.json" --platform Android)"
+grep -qF '已创建 4 条，跳过 1 条' <<<"$dedupe_out" || fail "legacy android marker should still dedupe android: $dedupe_out"
 
 echo "OK: file_issue.dart dry-run checks passed"
