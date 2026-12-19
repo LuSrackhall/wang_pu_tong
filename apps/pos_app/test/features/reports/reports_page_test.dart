@@ -125,6 +125,39 @@ void main() {
     );
   });
 
+  testWidgets('报表页同步差异标签在无 seq 缺口时显示空状态', (WidgetTester tester) async {
+    final ReportBundle bundle = buildFixtureBundle();
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: ReportsPage(
+            dataSource: _FakeReportDataSource(bundle),
+            exportService: _FakeReportExportService(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('同步差异'));
+    await tester.pumpAndSettle();
+    expect(find.text('未发现同步差异'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('sync-pending-queue')),
+      findsOneWidget,
+    );
+    expect(find.text('待同步事件队列'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('sync-pending-count')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('sync-diff-goto-sync')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('同步差异 ·'), findsNothing);
+  });
+
   testWidgets('未注入 dataSource 时通过 reportDataSourceProvider 加载', (
     WidgetTester tester,
   ) async {
