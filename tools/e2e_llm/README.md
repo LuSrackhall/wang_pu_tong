@@ -24,6 +24,7 @@ CLI 是 agent，Dart 只提供它用 Bash 调用的底层工具。
 | `semantics.dart` | 语义树归一化：合成 transform 的绝对中心坐标 + 给 LLM 的文本摘要 |
 | `prompt.dart` | CLI 提示词（角色 + 目标 + 工具用法 + 预算 + report.agent.json 约定） |
 | `report_writer.dart` | report.md（三个固定小节）、report.json、run-meta.json |
+| `file_issue.dart` | GitHub Issue 创建脚本：从 `report.json` 为每条发现创建 GitHub Issue（`--dry-run` 只打印不创建） |
 | `followup.dart` | 城市 triage 工具：把 `report.json` 渲染成 `e2e-followup-<run_id>.md` triage 记录清单（只读，不开 PR） |
 | `goals/*.md` | 10 个走查目标：new-store-first-sale / returns / stock-shift-report / blank-slate-explore / pairing-sync / feedback / barcode-sample / first-shift / backup-restore / offline-checkout |
 
@@ -84,18 +85,18 @@ dart run tools/e2e_llm/run_e2e.dart \
 摄像头真扫码不作为 E2E 的验收项：用模拟条码数据代替（在扫描结果入口注入条码样本）；
 蓝牙、打印机等实体硬件：未验证（模拟器无对应硬件）。报告固定列出「未验证」项。
 
-## 城市 triage：followup.dart
+## 城市 triage：GitHub Issue 入口
 
-走查结束后，LLM 用户视角 E2E 只负责把问题说清楚：用 `followup.dart` 把 `report.json` 渲染成 triage 记录清单，交回城市（Gas City）：
+走查结束后，LLM 用户视角 E2E 只负责把问题说清楚：report.md / report.json 记录现象、步骤、证据、复现，报告交回城市（Gas City）后逐条建 GitHub Issue。用 `file_issue.dart` 从 `report.json` 为每条发现创建 GitHub Issue：
 
 ```bash
-dart run tools/e2e_llm/followup.dart e2e-artifacts/llm/<run_id>/report.json \
+dart run tools/e2e_llm/file_issue.dart e2e-artifacts/llm/<run_id>/report.json \
   --run-url https://github.com/<owner>/<repo>/actions/runs/<run_id>
 ```
 
-- 输出 `e2e-followup-<run_id>.md`（默认与 `report.json` 同目录，`--out` 可改）。
-- 只读 `report.json` 与同目录 `run-meta.json`（取 run_id / sha）；不改仓库、不开 PR。
-- `--run-url` 缺省时按 `GITHUB_SERVER_URL` / `GITHUB_REPOSITORY` / `GITHUB_RUN_ID` 拼，拼不出就留空待人工补。
-- 城市入口：为报告建 triage bead（每个发现或汇总一条）→ 由 Mayor/规划判断：产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它 → 再由正常 bead → worker 流程去办。
+- 每条发现（`suggested_paths` / `obsolete_cases` / `gaps`）一条 Issue；标题 `[LLM 用户视角] ...`，正文六要素（run 链接、场景卡/平台、现象、步骤、复现、证据），标签 `source:llm-user-perspective｜LLM 用户视角来源` + `needs-triage｜待分诊`，带去重标记；`--dry-run` 只打印不创建。
+- 也可用 `.github/ISSUE_TEMPLATE/llm_user_perspective.yml` 模板手工提交。
+- 分诊：用 `github-issue-triage` + `docs/e2e/llm-issue-triage-rubric.md`，先按 report 的 steps 在 main 上独立复现（issue-triager）→ 按固定 verdict / priority / recommended_next_action 词表判定 → 按词表映射处理 → 关闭前必须评论解释（即使 not_a_bug）→ 判定与后续记 `docs/e2e/loop-records.md`。
+- `followup.dart` 可把 `report.json` 渲染成 `e2e-followup-<run_id>.md` 记录清单：`dart run tools/e2e_llm/followup.dart <report.json> --run-url <url>`；输出默认与 `report.json` 同目录（`--out` 可改），只读 `report.json` 与同目录 `run-meta.json`，不改仓库、不开 PR；`--run-url` 缺省时按 `GITHUB_SERVER_URL` / `GITHUB_REPOSITORY` / `GITHUB_RUN_ID` 拼，拼不出就留空待人工补。
 - 流程见 `docs/e2e.md` 的「LLM 用户视角 E2E 报告 → 城市 triage」。
 - 离线自检：`dart run tools/e2e_llm/self_check.dart` 覆盖 report 渲染与 followup 生成。

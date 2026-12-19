@@ -551,6 +551,106 @@ void main() {
     '全生命周期场景台账自检：未覆盖行 排期 为 第 N 批',
   );
 
+  // 11) file_issue 自检：file_issue.dart 存在，--dry-run 输出标题前缀/六要素/两标签/去重标记，条数=findings 总数。
+  final File fileIssueScript = File('tools/e2e_llm/file_issue.dart');
+  _check(fileIssueScript.existsSync(), 'file_issue 自检：file_issue.dart 存在');
+  final Directory fileIssueTmp = Directory.systemTemp.createTempSync(
+    'e2e-file-issue-self-check-',
+  );
+  try {
+    final File fileIssueReport = File('${fileIssueTmp.path}/report.json');
+    fileIssueReport.writeAsStringSync(
+      jsonEncode(<String, Object?>{
+        'schema': 'e2e.llm-report.v1',
+        'goal': '新店开张',
+        'outcome': 'done',
+        'steps_used': 3,
+        'model': 'test-model',
+        'summary': '走通主流程',
+        'suggested_paths': <Object?>[
+          <String, Object?>{
+            'title': '建议固化的路径一',
+            'why': '为什么一',
+            'steps': '步骤一',
+            'repro': '复现一',
+          },
+        ],
+        'obsolete_cases': <Object?>[
+          <String, Object?>{
+            'title': '过期应删的用例一',
+            'why': '为什么二',
+            'steps': '步骤二',
+            'repro': '复现二',
+          },
+        ],
+        'gaps': <Object?>[
+          <String, Object?>{
+            'title': '应修的缺口一',
+            'why': '为什么三',
+            'steps': '步骤三',
+            'repro': '复现三',
+          },
+        ],
+      }),
+    );
+    File('${fileIssueTmp.path}/run-meta.json').writeAsStringSync(
+      jsonEncode(<String, Object?>{
+        'run_id': '123456',
+        'sha': 'abcdef0',
+        'device': 'Windows',
+      }),
+    );
+    final ProcessResult fileIssueResult =
+        Process.runSync(Platform.resolvedExecutable, <String>[
+          'run',
+          fileIssueScript.path,
+          fileIssueReport.path,
+          '--dry-run',
+          '--run-url',
+          'https://github.com/example-org/wang_pu_tong/actions/runs/123456',
+        ]);
+    final String fileIssueOut = '${fileIssueResult.stdout}';
+    _check(fileIssueResult.exitCode == 0, 'file_issue 自检：--dry-run 退出码 0');
+    _check(
+      RegExp(r'^=== ISSUE ', multiLine: true).allMatches(fileIssueOut).length ==
+          3,
+      'file_issue 自检：条数=findings 总数（3）',
+    );
+    final List<String> fileIssueTitles = fileIssueOut
+        .split('\n')
+        .where((String line) => line.startsWith('TITLE: '))
+        .toList();
+    _check(
+      fileIssueTitles.length == 3 &&
+          fileIssueTitles.every(
+            (String line) => line.startsWith('TITLE: [LLM 用户视角] '),
+          ),
+      'file_issue 自检：标题前缀 [LLM 用户视角]',
+    );
+    _check(
+      fileIssueOut.contains(
+        'LABELS: source:llm-user-perspective｜LLM 用户视角来源,needs-triage｜待分诊',
+      ),
+      'file_issue 自检：两标签全名',
+    );
+    _check(
+      fileIssueOut.contains('## 现象') &&
+          fileIssueOut.contains('## 步骤') &&
+          fileIssueOut.contains('## 复现') &&
+          fileIssueOut.contains('## 证据') &&
+          fileIssueOut.contains('- 发现类型：') &&
+          fileIssueOut.contains('- run 链接：') &&
+          fileIssueOut.contains('- 场景卡/平台：'),
+      'file_issue 自检：正文六要素齐全',
+    );
+    _check(
+      fileIssueOut.contains('<!-- llm-user-perspective-finding: 123456:'),
+      'file_issue 自检：去重标记',
+    );
+  } finally {
+    fileIssueTmp.deleteSync(recursive: true);
+  }
+
   if (_failures > 0) {
     stderr.writeln('SELF-CHECK FAILED: $_failures');
     exitCode = 1;
