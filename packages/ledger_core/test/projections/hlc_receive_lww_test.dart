@@ -70,10 +70,10 @@ void main() {
       created,
     ]);
 
-    expect(projection.products.product('p1')!.currentPrice, 15);
+    expect(projection.products.product('p1')!.currentPrice, Money.fromYuan(15));
     expect(
       projection.products.allPriceChanges.map((record) => record.newPrice),
-      <num>[12, 15],
+      <Money>[Money.fromYuan(12), Money.fromYuan(15)],
     );
   });
 }

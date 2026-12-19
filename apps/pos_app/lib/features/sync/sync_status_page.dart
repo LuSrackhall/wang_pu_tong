@@ -84,6 +84,19 @@ class _SyncStatusBody extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
+        const Card(
+          key: ValueKey<String>('sync-local-state'),
+          child: ListTile(
+            leading: Icon(Icons.offline_bolt_outlined),
+            title: Text('本机：可用（离线优先）'),
+            subtitle: Text(
+              '断网也能正常收银，所有事件先写入本机账本，不会丢失。'
+              '网络恢复后，同店多机档后台会自动重试同步，'
+              '也可在本页点「同步全部设备」手动确认。',
+            ),
+            isThreeLine: true,
+          ),
+        ),
         Card(
           child: ListTile(
             leading: const Icon(Icons.sync),
@@ -119,6 +132,8 @@ class _EmptyState extends StatelessWidget {
             const SizedBox(height: 8),
             const Text('尚未配对设备'),
             const Text('请先在“设备配对”中添加同店设备，再查看同步状态。'),
+            const SizedBox(height: 4),
+            const Text('本地账本已保存全部收银事件，断网也能正常使用；配对设备后可回到本页手动同步。'),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               key: const ValueKey<String>('sync-goto-pairing'),
@@ -226,6 +241,22 @@ class _PeerStatusCard extends ConsumerWidget {
                 key: ValueKey<String>('sync-gaps-${peer.device.deviceId}'),
                 style: TextStyle(color: theme.colorScheme.error),
               ),
+            ],
+            if (peer.syncGaps.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                '同步差异清单：',
+                key: ValueKey<String>('sync-gap-list-${peer.device.deviceId}'),
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+              for (final SyncSeqGap gap in peer.syncGaps)
+                Text(
+                  'seq ${gap.startSeq}–${gap.endSeq}（${gap.length} 条）',
+                  key: ValueKey<String>(
+                    'sync-gap-${peer.device.deviceId}-'
+                    '${gap.startSeq}-${gap.endSeq}',
+                  ),
+                ),
             ],
             if (peer.rejected.isNotEmpty) ...<Widget>[
               const SizedBox(height: 2),

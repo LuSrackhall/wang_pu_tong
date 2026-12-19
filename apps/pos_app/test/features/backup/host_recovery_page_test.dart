@@ -102,11 +102,20 @@ void main() {
       find.byKey(const ValueKey<String>('host-recovery-export')),
     );
     await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'host-pass-1',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey<String>('host-recovery-export-result')),
       findsOneWidget,
     );
     expect(find.textContaining('已导出 2 条事件'), findsOneWidget);
+    fileService.nextImportPath = fileService.files.keys.last;
 
     await tester.pumpWidget(
       ProviderScope(
@@ -126,6 +135,14 @@ void main() {
 
     await tester.tap(
       find.byKey(const ValueKey<String>('host-recovery-restore')),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'host-pass-1',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
     );
     await tester.pumpAndSettle();
     expect(

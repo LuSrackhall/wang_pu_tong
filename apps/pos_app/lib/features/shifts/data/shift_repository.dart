@@ -1,5 +1,6 @@
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
+import '../../checkout/data/checkout_local_store.dart';
 import '../../store_identity/data/store_identity_service.dart';
 
 /// 班次业务错误。
@@ -35,11 +36,7 @@ class ShiftRepository {
     DateTime Function()? clock,
   }) {
     final StoreIdentity identity = ensureStoreIdentity(eventStore);
-    String? deviceId = eventStore.meta('device_id');
-    if (deviceId == null || deviceId.isEmpty) {
-      deviceId = newEventId();
-      eventStore.setMeta('device_id', deviceId);
-    }
+    final String deviceId = ensureDeviceId(eventStore);
     return ShiftRepository(
       eventStore: eventStore,
       projectionStore: SqliteProjectionStore(eventStore),
@@ -82,7 +79,7 @@ class ShiftRepository {
   }
 
   /// 指定班次的当前应有现金（开班现金 + 该班次现金净额）。
-  num? expectedCashFor(String shiftId) {
+  Money? expectedCashFor(String shiftId) {
     return _ledger().shiftReport(shiftId)?.expectedCash;
   }
 
@@ -94,13 +91,13 @@ class ShiftRepository {
   /// 开班：校验操作人与开班现金，写入 `shift.opened`。
   ShiftRecord openShift({
     required String operatorId,
-    required num openingCash,
+    required Money openingCash,
   }) {
     final String operator = operatorId.trim();
     if (operator.isEmpty) {
       throw ShiftException('操作人不能为空');
     }
-    if (openingCash < 0) {
+    if (openingCash.isNegative) {
       throw ShiftException('开班现金不能为负数');
     }
     if (currentOpenShift() != null) {
@@ -114,7 +111,8 @@ class ShiftRepository {
       payload: <String, Object?>{
         'shift_id': shiftId,
         'operator_id': operator,
-        'opening_cash': openingCash,
+        'opening_cash': openingCash.toYuan(),
+        'opening_cash_cents': openingCash.cents,
       },
       now: _clock(),
     );
@@ -122,9 +120,11 @@ class ShiftRepository {
   }
 
   /// 关班：计算应有现金与差异，写入 `shift.closed`。
+  ///
+  /// 当前购物车还有未结商品时拒绝关班，避免未结草稿被带入下一班次。
   ShiftRecord closeShift({
     required String shiftId,
-    required num closingCash,
+    required Money closingCash,
     String? varianceReason,
   }) {
     final LedgerProjection ledger = _ledger();
@@ -135,12 +135,19 @@ class ShiftRepository {
     if (shift.closed) {
       throw ShiftException('该班次已关班');
     }
-    if (closingCash < 0) {
+    if (closingCash.isNegative) {
       throw ShiftException('实收现金不能为负数');
     }
+    final CheckoutLocalStore checkoutStore = CheckoutLocalStore(
+      _eventStore.database,
+    );
+    final draft = checkoutStore.activeDraft();
+    if (draft != null && draft.lines.isNotEmpty) {
+      throw ShiftException('购物车还有未结商品，请先挂单或清空后再关班');
+    }
     final ShiftReport? report = ledger.shiftReport(shiftId);
-    final num expectedCash = report?.expectedCash ?? shift.openingCash;
-    final num variance = closingCash - expectedCash;
+    final Money expectedCash = report?.expectedCash ?? shift.openingCash;
+    final Money variance = closingCash - expectedCash;
     final String? reason = varianceReason?.trim();
     _eventStore.appendNew(
       storeId: _storeId,
@@ -148,9 +155,12 @@ class ShiftRepository {
       type: LedgerEventType.shiftClosed.wireName,
       payload: <String, Object?>{
         'shift_id': shiftId,
-        'closing_cash': closingCash,
-        'expected_cash': expectedCash,
-        'variance': variance,
+        'closing_cash': closingCash.toYuan(),
+        'closing_cash_cents': closingCash.cents,
+        'expected_cash': expectedCash.toYuan(),
+        'expected_cash_cents': expectedCash.cents,
+        'variance': variance.toYuan(),
+        'variance_cents': variance.cents,
         if (reason != null && reason.isNotEmpty) 'variance_reason': reason,
       },
       now: _clock(),

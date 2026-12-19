@@ -233,11 +233,11 @@ void main() {
       expect(projection.sales.sales, hasLength(1));
       expect(projection.sales.returns, hasLength(1));
       expect(projection.sales.voids, hasLength(1));
-      expect(projection.sales.sale('sale-1')!.netTotal, 0);
+      expect(projection.sales.sale('sale-1')!.netTotal, Money.fromYuan(0));
       expect(projection.sales.returnById('return-1'), isNotNull);
       expect(projection.sales.summary.isEmpty, isFalse);
-      expect(projection.sales.netSales, -5);
-      expect(projection.sales.paymentTotals['cash'], -5);
+      expect(projection.sales.netSales, Money.fromYuan(-5));
+      expect(projection.sales.paymentTotals['cash'], Money.fromYuan(-5));
       expect(projection.shifts.shifts, hasLength(1));
       expect(projection.shifts.openShifts, isEmpty);
 
@@ -249,13 +249,13 @@ void main() {
 
       final shift = projection.shifts.shift('shift-1')!;
       expect(shift.operatorId, 'op-1');
-      expect(shift.openingCash, 200);
+      expect(shift.openingCash, Money.fromYuan(200));
       expect(shift.openedAt, isNotNull);
       expect(shift.openedEventId, isNotEmpty);
       expect(shift.openedHlc, isNotNull);
       expect(shift.closedAt, isNotNull);
-      expect(shift.reportedExpectedCash, 225);
-      expect(shift.reportedVariance, 0);
+      expect(shift.reportedExpectedCash, Money.fromYuan(225));
+      expect(shift.reportedVariance, Money.fromYuan(0));
 
       final snapshot = projection.snapshot();
       expect(snapshot.watermark, isNotNull);
@@ -268,7 +268,10 @@ void main() {
       expect(restored.snapshot().contentHash, snapshot.contentHash);
       expect(restored.inventory.stockFor('p1'), 9);
       expect(restored.products.product('p1')!.name, '新名称');
-      expect(restored.shifts.shift('shift-1')!.closingCash, 225);
+      expect(
+        restored.shifts.shift('shift-1')!.closingCash,
+        Money.fromYuan(225),
+      );
     });
   });
 
@@ -324,7 +327,7 @@ void main() {
         at: _base,
       );
       products.apply(stalePrice);
-      expect(products.product('p1')!.currentPrice, 10);
+      expect(products.product('p1')!.currentPrice, Money.fromYuan(10));
 
       final duplicateCreation = _event(
         type: 'product.created',
@@ -393,7 +396,7 @@ void main() {
         ),
       );
       expect(shifts.shift('shift-1')!.operatorId, 'op-1');
-      expect(shifts.shift('shift-1')!.openingCash, 100);
+      expect(shifts.shift('shift-1')!.openingCash, Money.fromYuan(100));
 
       final closed = _event(
         type: 'shift.closed',
@@ -420,7 +423,7 @@ void main() {
           at: _base.add(const Duration(minutes: 40)),
         ),
       );
-      expect(shifts.shift('shift-1')!.closingCash, 110);
+      expect(shifts.shift('shift-1')!.closingCash, Money.fromYuan(110));
       expect(shifts.shift('shift-1')!.closedEventId, closed.eventId);
     });
 
@@ -441,7 +444,7 @@ void main() {
           at: _base.add(const Duration(minutes: 30)),
         ),
       );
-      expect(sales.sale('sale-1')!.total, 10);
+      expect(sales.sale('sale-1')!.total, Money.fromYuan(10));
 
       sales.apply(
         _event(
@@ -491,7 +494,7 @@ void main() {
         ),
       );
       expect(earlierVoid.sale('sale-2')!.voided, isTrue);
-      expect(earlierVoid.voidsTotal, 20);
+      expect(earlierVoid.voidsTotal, Money.fromYuan(20));
 
       sales.apply(
         _event(
@@ -539,7 +542,7 @@ void main() {
           at: _base.add(const Duration(minutes: 70)),
         ),
       );
-      expect(sales.returnsTotal, 2);
+      expect(sales.returnsTotal, Money.fromYuan(2));
     });
   });
 

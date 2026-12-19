@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:ledger_core/ledger_core.dart';
+
 import 'report_models.dart';
 
 /// 将报表导出为 JSON 与 CSV 文本，供财务或老板人工核对。
@@ -22,6 +24,7 @@ class ReportExporter {
       'devices.csv': _devicesCsv(bundle),
       'payments.csv': _paymentsCsv(bundle),
       'discrepancies.csv': _discrepanciesCsv(bundle),
+      'sync_discrepancies.csv': _syncDiscrepanciesCsv(bundle),
     };
   }
 
@@ -152,7 +155,7 @@ class ReportExporter {
     final List<List<Object?>> rows = <List<Object?>>[
       const <Object?>['scope', 'scope_id', 'method', 'amount'],
     ];
-    void addRows(String scope, String scopeId, Map<String, num> totals) {
+    void addRows(String scope, String scopeId, Map<String, Money> totals) {
       final List<String> methods = totals.keys.toList()..sort();
       for (final String method in methods) {
         rows.add(<Object?>[scope, scopeId, method, _money(totals[method]!)]);
@@ -196,6 +199,19 @@ class ReportExporter {
     ]);
   }
 
+  String _syncDiscrepanciesCsv(ReportBundle bundle) {
+    return _renderCsv(<List<Object?>>[
+      const <Object?>['device_id', 'start_seq', 'end_seq', 'missing_count'],
+      for (final SyncDiscrepancyEntry entry in bundle.syncDiscrepancies)
+        <Object?>[
+          entry.deviceId,
+          entry.startSeq,
+          entry.endSeq,
+          entry.missingCount,
+        ],
+    ]);
+  }
+
   String _renderCsv(List<List<Object?>> rows) {
     final StringBuffer buffer = StringBuffer('﻿');
     for (final List<Object?> row in rows) {
@@ -217,9 +233,8 @@ class ReportExporter {
     return '"${text.replaceAll('"', '""')}"';
   }
 
-  static String _money(num value) =>
-      (value.abs() < moneyEpsilon ? 0 : value).toStringAsFixed(2);
+  static String _money(Money value) => value.toStringAsFixed(2);
 
-  static String _optionalMoney(num? value) =>
+  static String _optionalMoney(Money? value) =>
       value == null ? '' : value.toStringAsFixed(2);
 }

@@ -5,8 +5,8 @@
 ## 两层 E2E 定位
 
 - **固定 E2E（deterministic，门禁）**：固定脚本、可重复的端到端回归，覆盖核心用户旅程；`E2E / Android` 与 `E2E / Windows` 是 main 分支保护的 required status checks。套件位于 `apps/pos_app/integration_test/`，用 Flutter `integration_test` 驱动真实 App + 真实存储（真实 on-device SQLite 账本），不使用 mock。
-- **LLM 用户视角 E2E（探索式）**：在 runner 里用 Claude Code CLI（`claude -p`，首选）/ Codex CLI（`codex exec`）作为 agent，自己通过 Bash/Read 读界面语义树 + 截图，自主决定每一步点击/输入，站在用户角度走完整流程；不是固定脚本回放，不在 Dart 里自写 LLM 调度循环。产出轨迹 + 截图 + 报告 artifact，可审计。`E2E / LLM 用户视角` 非必需检查。
-- **LLM → 固定 E2E 回路**：LLM 走查报告固定列「建议固化的路径 / 过期应删的用例 / 应修的缺口」，发现以 `apps/pos_app/integration_test/**` 的新增/修改/删减 PR 走 review 合入，并记入 [loop-records.md](./e2e/loop-records.md)。
+- **LLM 用户视角 E2E（探索式）**：在 runner 里用 Claude Code CLI（`claude -p`，首选）/ Codex CLI（`codex exec`）作为 agent，自己通过 Bash/Read 读界面语义树 + 截图，自主决定每一步点击/输入，站在用户角度走完整流程；不是固定脚本回放，不在 Dart 里自写 LLM 调度循环。产出轨迹 + 截图 + 报告 artifact，可审计。`E2E / LLM 用户视角` 非必需检查。**平台范围**：LLM 用户视角 E2E 只覆盖移动端 Android（移动端主平台代表）与桌面端 Windows（桌面端主平台代表），每个形态只保留一个主平台代表；Apple（macOS/iOS）、HarmonyOS 不做 LLM 用户视角 E2E（LLM 走查按 token 计费、成本高）。固定 E2E 全平台覆盖不变（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005）；LLM 用户视角 E2E 报告交回城市后的 triage 判定仍按全平台覆盖去落。
+- **LLM 用户视角 E2E 报告 → 城市 triage**：LLM 用户视角 E2E 只负责「把问题说清楚」：report.md / report.json 记录现象、步骤、证据、复现，报告交回城市（Gas City）；为报告建 triage bead（每个发现或汇总一条）→ 由 Mayor/规划判定：产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它 → 再由正常 bead → worker 流程去办。判定记入 [loop-records.md](./e2e/loop-records.md)。
 - **平台分层（沿用 ADR-0005）**：Android（ubuntu-latest 模拟器）和 Windows 是主门禁（同步、阻塞合并）；Apple（macOS/iOS）异步跑（workflow_run、按 commit SHA 追踪、非 required、不阻塞）。HarmonyOS 无 GitHub-hosted 设备/模拟器，不做 GitHub-hosted E2E，平台功能验收按 ADR-0004 走真机验收。异步不等于不管。
 - 所有自动化 E2E 只在 GitHub hosted runner 上运行，不依赖本机（HarmonyOS 的 UI 验收按 ADR-0004 真机验收，不在 CI 中）。
 
@@ -20,13 +20,16 @@
 | `.github/workflows/e2e-llm.yml` | LLM 用户视角 E2E workflow（名称 `E2E / LLM 用户视角`） |
 | `.github/actions/e2e-android-env/action.yml` | Android 模拟器公共环境 composite action（Android 两条 workflow 共用） |
 | `apps/pos_app/integration_test/` | 固定 E2E 套件：J1~J9 旅程 + helpers + README |
-| `tools/e2e_llm/` | LLM 用户视角 E2E 的 CLI 编排与底层工具（run_e2e.dart 编排 CLI、e2e_tool.dart 供 CLI 调用的 observe/act、vm_service_client.dart、semantics.dart、prompt.dart、report_writer.dart、followup.dart、goals/） |
+| `tools/e2e_llm/` | LLM 用户视角 E2E 的 CLI 编排与底层工具（run_e2e.dart 编排 CLI、e2e_tool.dart 供 CLI 调用的 observe/act、vm_service_client.dart、semantics.dart、prompt.dart、report_writer.dart、followup.dart、goals/）；含 Windows 适配（Widget Inspector 截图、平台化 prompt、`--device windows`） |
 | `tools/ci/e2e-watchdog.sh` | 固定 E2E `flutter test` 的输出看门狗：总时限/静默/失败标记即 kill 并非零退出 |
 | `tools/ci/e2e-android-run.sh` | `E2E / Android` 的 emulator-runner script 入口（单脚本执行，规避 action 逐行 `sh -c` 不保留 `cd`） |
+| `tools/ci/e2e-llm-run.sh` | `E2E / LLM 用户视角` 的 emulator-runner script 入口：建 `e2e-artifacts/llm/<run_id>/logs` 并调 `tools/e2e_llm/run_e2e.dart`（单脚本执行，规避 action 逐行 `sh -c` 不保留变量） |
+| `tools/ci/e2e-llm-windows-run.sh` | `E2E / LLM 用户视角（Windows）` 的 Windows 执行入口：建 `e2e-artifacts/llm/<run_id>/logs` 并调 `tools/e2e_llm/run_e2e.dart --device windows`（与 `e2e-llm-run.sh` 同构） |
+| `tools/ci/e2e-llm-check-config.sh` | `E2E / LLM 用户视角` 的模型配置预检：缺 `LLM_E2E_API_KEY` / `LLM_E2E_BASE_URL` / `LLM_E2E_MODEL` 时 fail-fast 并指明缺项（不打印值） |
 | `tools/ci/e2e-windows-run.sh` | `E2E / Windows` 的桌面执行脚本：逐文件 `flutter test <file> -d windows`（绕开 flutter/flutter#135673 多文件 desktop 启动失败） |
 | `tools/ci/e2e-apple-run.sh` | `E2E / Apple` 的 Apple 执行脚本：逐文件 `flutter test <file> -d $E2E_DEVICE`（macOS 同 flutter/flutter#135673），并从应用容器拷回 macOS/iOS 截图 |
-| `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` | LLM → 固定 E2E 回路的 PR 模板 |
-| `docs/e2e/loop-records.md` | LLM → 固定 E2E 回路记录表 |
+| `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` | LLM 用户视角 E2E 报告的 triage 记录模板 |
+| `docs/e2e/loop-records.md` | LLM 用户视角 E2E triage 记录表 |
 | `docs/e2e/apple-harmonyos-async.md` | Apple（macOS/iOS）异步 E2E 与 HarmonyOS 真机验收说明 |
 
 公共环境 action（`.github/actions/e2e-android-env/action.yml`）集中定义 Android 模拟器公共环境：`actions/setup-java@v4`（temurin 17）、按 `.fvmrc` 读取 Flutter 版本并 `subosito/flutter-action@v2`、`flutter pub get`、KVM udev 规则（`/etc/udev/rules.d/99-kvm4all.rules`）。模拟器参数统一为 `api-level: 34`、`arch: x86_64`、`target: google_apis`、`profile: pixel_6`、`emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim`；两条 workflow 复用同一套参数，不各自重复定义。
@@ -68,7 +71,11 @@
 - 执行：`tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d "$E2E_DEVICE" --reporter expanded`（macOS 桌面同 flutter/flutter#135673：多文件一次跑从第二个文件起 `Unable to start the app on the device`，必须逐文件单独调用）。
 - macOS 的 App Sandbox 写不了 `E2E_ARTIFACT_DIR`（`PathAccessException ... Operation not permitted, errno = 1`）：macOS 截图改写入 `getApplicationSupportDirectory()/e2e-artifacts/screenshots/<journey>/<NN>.png` 应用容器，由 `e2e-apple-run.sh` 拷回 `e2e-artifacts/screenshots/**`；iOS 模拟器从 `xcrun simctl get_app_container <UDID> dev.wangputong.posApp data` 的 `Library/Application Support/e2e-artifacts/screenshots` 拷回。
 - `Failed to foreground app; open returned 1` 是 flutter/flutter#176850（macOS 26 的 `open` 竞态）的已知告警，不是失败原因：同 run 的 j03 照常 00:31 +1 通过（macOS runner 有 GUI，不是 GUI 限制）。
-- 超时：job `timeout-minutes: 30`；`Run Apple E2E` step `timeout-minutes: 15`，同样走 `tools/ci/e2e-watchdog.sh`。
+- 2026-12-17 run 49940029053（main f66266d）首次真正运行双失败已修复：macOS J5 的 `stock-submit-button` 在 800×600 窗口的 ListView 懒构建区外（pumpUntilVisible 30 秒超时）→ j05 改用 revealByKey 滚动扫描；iOS 的 mobile_scanner 6.0.11 podspec 把 arm64 从 iphonesimulator 的 EXCLUDED_ARCHS 排除，Apple Silicon 模拟器报 Module 'mobile_scanner' not found → 升级 mobile_scanner 7.5.1（Vision API）并适配 errorBuilder 新签名。
+- 2026-12-17 复跑 49958197609 暴露的 macOS J7：`MdnsPeerDiscoveryService._announceNow` 的 `RawDatagramSocket.send` SocketException 由 dart:io 经 microtask 从 socket 流异步上报（try/catch 捕不到）→ `socket.listen` 增 onError 静默降级为仅 mDNS。
+- 2026-12-17 复跑 49963576342：macOS 全绿；iOS 又在 Xcode build done 后 300s 无输出（flutter/flutter#181771 的 flutter_tools iOS 模拟器 log stream 竞态）→ e2e-apple 的 Flutter 固定版本从 3.41.9 升到含 #193142 修复的 3.51.0-0.3.pre。
+- 3.51.0-0.3.pre 默认启用 Swift Package Manager，与现有 CocoaPods Podfile 冲突（`The sandbox is not in sync with the Podfile.lock`）→ e2e-apple 在 Install dependencies 后 `flutter config --no-enable-swift-package-manager` 关闭 SPM 继续走 CocoaPods。
+- 超时：job `timeout-minutes: 60`；`Run Apple E2E` step `timeout-minutes: 45`（`tools/ci/e2e-watchdog.sh`：总 2700s / 静默 300s / 失败标记即杀 → 退出 124）；逐文件重跑 9 个文件累计超原 15 分钟（run 49960844875 到 j08 耗尽 900s），且 iOS 30 分钟只跑到 j09 build（run 49971083652），2026-12-17 两次上调。
 - 产物：`e2e-apple-<run_id>-<run_attempt>`，`e2e-artifacts/**`，14 天。
 
 ## HarmonyOS（真机验收，不做 GitHub-hosted E2E）
@@ -95,19 +102,103 @@
 
 ## E2E / LLM 用户视角（探索式）
 
-- 文件：`.github/workflows/e2e-llm.yml`；工作流名称：`E2E / LLM 用户视角`。
+- **平台范围**：LLM 用户视角 E2E 只覆盖移动端 Android（移动端主平台）+ 桌面端 Windows（桌面端主平台）；Apple（macOS/iOS）、HarmonyOS 不做 LLM 用户视角 E2E。
+- **平台分层**：固定 E2E 全平台覆盖（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005），不变。
+- **Windows 线**：同 workflow 的并列 job `llm-e2e-windows`（`windows-latest`），与 Android 的 `llm-e2e` job 同构（`workflow_dispatch` + `schedule`、语义树 + 截图 → agent CLI 走查 → 报告 artifact、同款 `max_steps` / `max_minutes` 预算与 `contents: read` 权限）。
+- 文件：`.github/workflows/e2e-llm.yml`；工作流名称：`E2E / LLM 用户视角`；job：`llm-e2e`（Android）与 `llm-e2e-windows`（Windows）。
 - 触发：`workflow_dispatch`（inputs：`goal` 默认「新店开张：从首次启动到第一笔收银」、`max_steps` 默认 30、`max_minutes` 默认 20、`agent_cli` 默认 `claude`）+ `schedule`：`cron: '17 18 * * *'`（UTC，次日 02:17 CST，nightly）。
 - 权限：`permissions: contents: read`（顶层，不授予写权限）。
 - 超时：`timeout-minutes: 45`。
 - 并发：concurrency group `e2e-llm-${{ github.ref }}`，`cancel-in-progress: true`。
 - agent CLI：`npm install -g @anthropic-ai/claude-code@<固定版本>` 与 `@openai/codex@<固定版本>`（版本固定在 workflow 顶层 `env`）；用非交互模式跑 `claude -p`（首选）或 `codex exec`，由 CLI 自己用 Bash 调 `tools/e2e_llm/e2e_tool.dart` 读语义树/截图、做点击/文本注入。
 - 编排：`dart run tools/e2e_llm/run_e2e.dart --goal ... --max-steps ... --max-minutes ... --agent-cli ... --output-dir e2e-artifacts/llm/${{ github.run_id }}`——只负责启动 `flutter run --machine` 拿 VM Service、写 `e2e_tool` 状态文件、调 agent CLI、汇总报告（不自写 LLM 循环）。
+- Flutter 版本：e2e-llm 两个 job 显式用 3.49.0-0.1.pre（Android 经 e2e-android-env 的 `flutter-version` / `flutter-channel: beta` 输入，Windows 的 Set up Flutter 直接写版本）——`ext.flutter.accessibility.getSemanticsTree/enableSemantics` 3.49.0-0.1.pre 起才有，`.fvmrc` 的 3.41.9 没有（2026-12-18 run 50244441053 首跑 `-32601 Unknown method "ext.flutter.accessibility.enableSemantics"`）；3.51.0-0.3.pre 的 Gradle 最低 9.3.1 与仓库 8.14 不兼容，3.49.0-0.1.pre 的最低要求（Gradle 8.14 / AGP 8.11.1 / Kotlin 2.2.20）与仓库一致。
+- Windows 失败退出：`run_e2e.dart` 的 `FlutterRunSession.stop` 在 Windows 用 `taskkill /T /F` 杀整棵进程树（runInShell 的 cmd 外壳下还有 dart/pos_app 子进程，只 kill 外壳会占住 stdout 管道不退出 → 30 分钟 step 超时）；`main` 收尾 flush 后按 exitCode 主动 `exit`。
+- Windows Claude CLI 权限参数：`--allowedTools` 只传一次（多个值：`Bash(dart run tools/e2e_llm/e2e_tool.dart:*)` + `Read` + `Write`，Bash 前缀规则用冒号通配语法）；Windows 的 `runInShell`（cmd.exe）会把含换行/引号的 prompt 之后的参数截掉，prompt 改走 stdin（`claude -p` 无 prompt 参数时从 stdin 读）。
+- 执行入口：emulator-runner 的 `script` 以 `bash "$GITHUB_WORKSPACE/tools/ci/e2e-llm-run.sh"` 单行调用 `tools/ci/e2e-llm-run.sh`（action 的 script 每行独立 `sh -c`，多行脚本的变量不跨行保留——上一版 `OUT_DIR=...` 的下一行 `mkdir -p "$OUT_DIR/logs"` 展开成 `mkdir -p /logs` 报 Permission denied）。
 - 模型访问：`LLM_E2E_API_KEY` 只从 GitHub Secrets 注入（`${{ secrets.LLM_E2E_API_KEY }}`），`LLM_E2E_BASE_URL` / `LLM_E2E_MODEL` 为 repository vars，运行时映射成 CLI 的 provider 环境变量（Claude：`ANTHROPIC_API_KEY`/`ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL`；Codex：`OPENAI_API_KEY`/`OPENAI_BASE_URL`/`OPENAI_MODEL`）；任何日志不打印 key。
+- 缺配置保护：workflow 在 checkout 后、起模拟器前显式预检 `LLM_E2E_API_KEY`（Secret）、`LLM_E2E_BASE_URL` / `LLM_E2E_MODEL`（Variables），缺任一项立即 `::error` 指明缺项并 exit 1（fail-fast，不静默、不打印值）。
 - 预算：默认 `max_steps=30`、`max_minutes=20`；`e2e_tool.dart` 每次 observe/act 前检查，到限立即提示并停写 partial report。
-- 观察/动作：`e2e_tool.dart observe` 读语义树（`ext.flutter.accessibility.getSemanticsTree`）+ `adb screencap` 截图；`e2e_tool.dart act <tap|input|scroll|back|wait|done>` 执行单个动作并追加 `trajectory.jsonl`。
+- 观察/动作：`e2e_tool.dart observe` 读语义树（`ext.flutter.accessibility.getSemanticsTree`）+ 截图（Android 用 `adb screencap`，Windows 用 Widget Inspector 服务扩展）；`e2e_tool.dart act <tap|input|scroll|back|wait|done>` 执行单个动作并追加 `trajectory.jsonl`。
 - 产物：`trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`（CLI 最终报告）、`logs/`、`run-meta.json`（run_id、sha、model、agent_cli、goal、start/end、steps_used）。
 - `report.md` 必须含三节固定标题：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`；`report.json` 同三数组，每项含 title/why/steps/repro。
 - 末尾把 report 摘要写入 `$GITHUB_STEP_SUMMARY`（含上述三个固定小节标题）。
+
+## LLM 用户视角 E2E 场景卡覆盖（J1–J9）
+
+基线：`apps/pos_app/integration_test/README.md` J1–J9
+
+本节是 J1–J9 场景台账（覆盖矩阵）：覆盖矩阵与场景台账共用这一张表（同文档、同表、同源）。场景卡见上一节「E2E / LLM 用户视角（探索式）」。
+
+| 旅程 | 基线旅程 | 对应场景卡 | 覆盖状态 | 依据 |
+| --- | --- | --- | --- | --- |
+| J1 | 首次启动 → 设置页创建店铺 → 店铺身份展示 | new-store-first-sale | 部分 | 只写「从首次启动开始，建立自己的店铺」，未写设置页创建店铺与店铺身份展示 |
+| J2 | 新建商品 → 商品详情 → 改价 → 停用/启用 | new-store-first-sale | 部分 | 只写「录入至少一件商品，给商品定好价格」，缺新建商品、商品详情、改价、停用/启用 |
+| J3 | 加购 → 改数量 → 改价 → 挂单 → 取单 → 结账 → 支付成功 | new-store-first-sale | 部分 | 只写「完成一笔收银并结账成功」，缺加购、改数量、改价、挂单、取单、支付成功 |
+| J4 | 结账 → 退货入口 → 选单 → 填写原因/授权人/PIN → 退款成功 → 退货记录 | returns | 部分 | 只写「按原单发起退货，选择原因并确认」，缺结账、退货入口、选单、授权人/PIN、退货记录 |
+| J5 | 入库 → 出库 → 盘点 → 商品库存详情与流水 | stock-shift-report | 部分 | 只写「给商品做一次入库、出库和盘点」，缺商品库存详情与流水 |
+| J6 | 开班 → 现金销售 → 关班（应有/实收/差异）→ 日结/班结报表 | stock-shift-report | 部分 | 只写「走一次班次（开班、交接/日结）并查看报表」，缺现金销售、关班（应有/实收/差异）、日结/班结报表 |
+| J7 | 设备配对页（身份/二维码/配对码校验/空列表）→ 同步状态空状态与跳转 | — | 缺 | 无任何场景卡涉及 |
+| J8 | 意见反馈编写（编号/类型/描述/预览/诊断开关）→ 我的反馈空状态 | — | 缺 | 无任何场景卡涉及 |
+| J9 | 模拟条码样本在扫描结果入口注入 → 条码加购 → 结账（摄像头真扫码不作为验收项） | — | 缺 | 无任何场景卡涉及 |
+
+判定标准（三条）：
+- 已覆盖：某张卡的场景直接、完整覆盖该 J 基线旅程的整条链路；
+- 部分：某张卡只覆盖该旅程的一部分环节；
+- 缺：没有任何场景卡涉及该旅程（覆盖状态栏写「缺」，不留空）。
+
+备注：`blank-slate-explore.md` 是通用探索卡，不对应任何 J 编号，不进入 J1–J9 覆盖矩阵（保留）；其余 3 张现有卡全部进入矩阵。覆盖状态只允许「已覆盖 / 缺 / 部分」三态。
+
+## 店铺全生命周期场景覆盖矩阵 / 场景台账（阶段 × 模块 × 状态 × 平台）
+
+J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
+
+全生命周期场景台账（覆盖矩阵）只此一张表（覆盖矩阵与场景台账同表同源）。列固定为：编号 | 阶段 | 模块 | 场景 | 场景卡 | 平台 | 覆盖状态 | 最近 run | 结论 | 缺口来源 | 排期。
+
+| 编号 | 阶段 | 模块 | 场景 | 场景卡 | 平台 | 覆盖状态 | 最近 run | 结论 | 缺口来源 | 排期 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| LC-001 | 起步（新店） | 首次启动 | 首次启动：全新安装首次打开，欢迎引导后进入首页 | new-store-first-sale.md | Android + Windows | 部分 | — | 待验证 | 固定 E2E 覆盖差 | 第 2 批 |
+| LC-002 | 起步（新店） | 建店 | 建店：设置页创建店铺，店铺身份展示 | new-store-first-sale.md | Android + Windows | 部分 | — | 待验证 | 固定 E2E 覆盖差 | 第 2 批 |
+| LC-003 | 起步（新店） | 首个商品 | 首个商品：新建第一件商品（名称/售价/单位） | new-store-first-sale.md | Android + Windows | 部分 | — | 待验证 | 固定 E2E 覆盖差 | 第 2 批 |
+| LC-004 | 起步（新店） | 首笔收银 | 首笔收银：加购 → 结账 → 支付成功 | new-store-first-sale.md | Android + Windows | 部分 | — | 待验证 | 固定 E2E 覆盖差 | 第 3 批 |
+| LC-005 | 起步（新店） | 首次开班 | 首次开班：第一次开班并查看班次 | first-shift.md | Android + Windows | 已覆盖 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441755429 | 已跑通 | — | — |
+| LC-006 | 起步（新店） | 首次启动 | 首次启动：首次设置管理授权码 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 3 批 |
+| LC-007 | 起步（新店） | 建店 | 建店：店名/店铺信息校验 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 3 批 |
+| LC-008 | 起步（新店） | 首个商品 | 首个商品：条码/分类/单位/初始库存 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 4 批 |
+| LC-009 | 起步（新店） | 首笔收银 | 首笔收银：挂单 → 取单 → 结账 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 4 批 |
+| LC-010 | 起步（新店） | 首次开班 | 首次开班：备用金与班次状态 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 4 批 |
+| LC-011 | 日常经营 | 进货入库 | 进货入库：入库单录入 → 库存增加 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现；LLM 报告里的「建议固化的路径」 | 第 5 批 |
+| LC-012 | 日常经营 | 盘点 | 盘点：盘点录入 → 差异确认 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 5 批 |
+| LC-013 | 日常经营 | 改价 | 改价：商品售价修改 → 生效 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 5 批 |
+| LC-014 | 日常经营 | 挂单取单 | 挂单 → 取单 → 结账 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 6 批 |
+| LC-015 | 日常经营 | 退货 | 按原单退货：选单 → 原因 → 确认 | returns.md | Android + Windows | 部分 | — | 待验证 | 固定 E2E 覆盖差；审计发现；LLM 报告里的「建议固化的路径」 | 第 6 批 |
+| LC-016 | 日常经营 | 班次交接 | 班次交接：交班 → 接班 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现；LLM 报告里的「建议固化的路径」 | 第 6 批 |
+| LC-017 | 日常经营 | 日结/报表 | 日结 → 报表查看 | stock-shift-report.md | Android + Windows | 部分 | — | 待验证 | 固定 E2E 覆盖差 | 第 7 批 |
+| LC-018 | 日常经营 | 备份恢复 | 备份 → 导出 → 恢复 | backup-restore.md | Android + Windows | 已覆盖 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441760721 | 已跑通 | — | — |
+| LC-019 | 日常经营 | 进货入库 | 进货入库：多商品/改数量 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 7 批 |
+| LC-020 | 日常经营 | 盘点 | 盘点：盘盈盘亏处理 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 7 批 |
+| LC-021 | 日常经营 | 改价 | 改价：本单优惠价 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现；LLM 报告里的「建议固化的路径」 | 第 8 批 |
+| LC-022 | 日常经营 | 退货 | 退货：退货记录与流水 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 8 批 |
+| LC-023 | 日常经营 | 日结/报表 | 日结：差异与汇总 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 8 批 |
+| LC-024 | 日常经营 | 备份恢复 | 备份：口令与恢复失败提示 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 9 批 |
+| LC-025 | 成长 | 老板/店员角色与权限 | 老板 / 店员角色与权限：角色设置与可见性 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 9 批 |
+| LC-026 | 成长 | 员工交接 | 员工交接：交接班记录 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 9 批 |
+| LC-027 | 成长 | 多设备配对/同步 | 多设备配对 → 同步状态 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 10 批 |
+| LC-028 | 成长 | 数据量增长 | 大量商品/大量流水下使用 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 10 批 |
+| LC-029 | 成长 | 断网 | 断网收银 → 恢复 | offline-checkout.md | Android + Windows | 已覆盖 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441769222 | 已跑通 | — | — |
+| LC-030 | 成长 | 杀进程重启 | 杀进程重启后数据仍在 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现；LLM 报告里的「建议固化的路径」 | 第 10 批 |
+| LC-031 | 成长 | 异常输入 | 非法输入/边界输入 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 11 批 |
+| LC-032 | 成长 | 重复操作 | 重复点击/重复提交 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 11 批 |
+| LC-033 | 成长 | 授权 | 管理授权：授权成功/失败 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 11 批 |
+| LC-034 | 成长 | 多设备配对/同步 | 多设备同步冲突 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 12 批 |
+| LC-035 | 成长 | 数据量增长 | 大商品档案导入导出 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 12 批 |
+| LC-036 | 成长 | 断网 | 断网后恢复同步 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 12 批 |
+
+口径（按 plan-review F1–F3 落定）：
+
+- F1 排期：第 1 批按点名取 LC-005 首次开班 → first-shift.md、LC-018 备份恢复 → backup-restore.md、LC-029 断网 → offline-checkout.md；第 2 批起按剩余编号升序每 3 张一组续排，共 12 批。
+- F2 与 J1–J9 基线覆盖判定的承接口径：新台账承接 `## LLM 用户视角 E2E 场景卡覆盖（J1–J9）` 的基线覆盖判定；承接行（LC-001~LC-004、LC-015、LC-017）不写 缺/—，其 覆盖状态 沿用 部分、场景卡 填对应基线场景卡（new-store-first-sale.md / returns.md / stock-shift-report.md），结论 待验证。其余行为首版未覆盖：覆盖状态=缺、场景卡=—、最近 run=—、结论=待排期。
+- F3 覆盖状态与结论分开：覆盖状态只取 已覆盖 / 部分 / 缺 三态（部分 = 只覆盖该场景一部分环节）；结论只取 已跑通 / 有缺陷 / 待验证 / 待排期 四值。走查失败/有缺陷不等于「部分」覆盖。
 
 ## 模拟条码数据（摄像头真扫码的替代）
 
@@ -123,6 +214,7 @@
 | E2E / Windows | `e2e-windows-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
 | E2E / Apple | `e2e-apple-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
 | E2E / LLM 用户视角 | `e2e-llm-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/llm/**` | 14 天 |
+| E2E / LLM 用户视角（Windows） | `e2e-llm-windows-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/llm/**` | 14 天 |
 
 - 上传步骤均为 `actions/upload-artifact@v4` 且 `if: always()`：失败 run 也保留 artifact。
 - 固定 E2E artifact 内容：`e2e-artifacts/android-e2e.log`、`e2e-artifacts/windows-e2e.log`、`e2e-artifacts/screenshots/<journey>/<NN>.png`（`E2E_ARTIFACT_DIR: e2e-artifacts`）。
@@ -131,7 +223,7 @@
 
 ## Fail-fast 与 CI 等待纪律
 
-- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：step 自身 `timeout-minutes: 15`；watchdog 在总时 900 秒、日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 45 分钟 job timeout 兜底。
+- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android/Windows step 自身 `timeout-minutes: 15`、watchdog 总时 900 秒；Apple step `timeout-minutes: 45`、watchdog 总时 2700 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
 - CI 等待纪律：等待 E2E 结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`）；一看到失败或 watchdog 终止，立即读取日志（或下载 artifact）并派人处理，不能等 job timeout 自动取消才知道。
 
 ## 失败复现步骤
@@ -153,24 +245,18 @@
 6. 更新 `apps/pos_app/integration_test/README.md` 与上表旅程清单；本地单跑命令 `cd apps/pos_app && flutter test integration_test -d emulator-5554`，正式运行走 CI 的 `E2E / Android`。
 7. 开 PR 跑 `E2E / Android` required check；故意改坏核心流程的 mutant PR 必须失败并被 required check 阻止（证明是真门禁）。
 
-## LLM → 固定 E2E 回路
+## LLM 用户视角 E2E 报告 → 城市 triage
 
-回路只做一件事：把 LLM 走查的发现变成 `apps/pos_app/integration_test/**` 的新增/修改/删减，并以人工 PR 走 review 合入。LLM 本身永远不写主分支。
+LLM 用户视角 E2E 只负责「把问题说清楚」：report.md / report.json 记录现象、步骤、证据、复现，报告交回城市（Gas City）。LLM 不直接改固定 E2E 用例，也不直接开 PR。
 
 1. 下载 LLM run 的 artifact `e2e-llm-<run_id>-<run_attempt>`，取出 `report.md` 与 `report.json`（三节固定标题：`## 建议固化的路径` / `## 过期应删的用例` / `## 应修的缺口`）。
-2. 维护者按「建议固化的路径」取舍，生成待办清单：
+2. 城市入口：为报告建 triage bead（每个发现或汇总一条）。可先用 `dart run tools/e2e_llm/followup.dart <report.json> --run-url https://github.com/<owner>/<repo>/actions/runs/<run_id>` 把 `report.json` 渲染成 triage 记录清单 `e2e-followup-<run_id>.md`（默认与 `report.json` 同目录，`--out` 可改；只读，不改仓库、不开 PR）；`--run-url` 缺省时按 `GITHUB_SERVER_URL` / `GITHUB_REPOSITORY` / `GITHUB_RUN_ID` 拼，拼不出就留空待人工补。
+3. 由 Mayor/规划判断：产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它。
+4. 按判定走正常 bead → worker 流程去办：产品缺陷 → worker 修复；固定 E2E 缺口 → worker 补固定 E2E 用例；不采纳 → 记录判定并关闭；其它 → 按判定另行处理。
+5. 判定与后续记入 [loop-records.md](./e2e/loop-records.md) 的固定表（`日期 | LLM run | triage bead | 判定 | 后续 | 结论`）。
+6. 权限只读：LLM 结论不能直接改主分支（`permissions: contents: read`）。
 
-   ```bash
-   dart run tools/e2e_llm/followup.dart <report.json> \
-     --run-url https://github.com/<owner>/<repo>/actions/runs/<run_id>
-   ```
-
-   输出 `e2e-followup-<run_id>.md`（默认与 `report.json` 同目录，`--out` 可改）。脚本只读 `report.json`（并读同目录 `run-meta.json` 的 run_id / sha），不改仓库、不开 PR；`--run-url` 缺省时按 `GITHUB_SERVER_URL` / `GITHUB_REPOSITORY` / `GITHUB_RUN_ID` 拼，拼不出就留空待人工补。清单里「应修的缺口」不进回路 PR，先单独修复或开 issue。
-3. 新分支 `e2e/llm-<run_id>`，只改 `apps/pos_app/integration_test/**`（不动 `lib/**`、不动 workflow）；用 `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` 开 PR，必填「来源 run 链接、分类（新增/修改/删减）、对应报告段落」。
-4. `E2E / Android` 通过 + review 后合入，并往 [loop-records.md](./e2e/loop-records.md) 的固定表（`日期 | LLM run | 分类 | PR | 评审 | 结论`）追加一行，结论填「合入」。
-5. 权限只读：LLM 结论不能直接改主分支（`permissions: contents: read`），PR 只能由人发起、走 review。
-
-一条完整记录要同时具备：LLM run 链接、PR 链接、评审结论、`E2E / Android` 通过。缺任一项时结论记「待办」，补齐后再改成「合入」。
+一条完整记录要同时具备：LLM run 链接、triage bead、判定、后续 bead。缺任一项时结论记「待办」，补齐后再改成「已判定」。
 
 ## 未验证清单
 

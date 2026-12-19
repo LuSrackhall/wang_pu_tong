@@ -17,6 +17,7 @@ import 'package:pos_app/features/returns/returns_page.dart';
 
 class _Harness {
   _Harness() : store = SqliteEventStore(openInMemoryLedgerDatabase()) {
+    store.setMeta(CheckoutPermissions.managerPinMetaKey, '8888');
     var current = DateTime.utc(2026, 3, 4, 9, 30);
     DateTime clock() {
       final value = current;
@@ -61,7 +62,7 @@ class _Harness {
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 10,
+      initialPrice: Money.fromYuan(10),
     );
   }
 
@@ -113,6 +114,14 @@ void main() {
         child: const MaterialApp(home: ReturnsPage()),
       ),
     );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openReturnForm(WidgetTester tester, String saleId) async {
+    await pumpReturns(tester);
+    await tester.tap(find.byKey(ValueKey<String>('returns-sale-tile-$saleId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('return-start-button')));
     await tester.pumpAndSettle();
   }
 
@@ -190,18 +199,18 @@ void main() {
     expect(tester.widget<TextField>(qtyField).controller!.text, '2');
     await tester.enterText(qtyField, '1');
     await tester.enterText(
-      find.byKey(const ValueKey<String>('return-reason-field')),
-      '客户退货',
-    );
-    await tester.drag(find.byType(ListView), const Offset(0, -300));
-    await tester.pumpAndSettle();
-    await tester.enterText(
       find.byKey(const ValueKey<String>('return-authorized-by-field')),
       '店长',
     );
     await tester.enterText(
       find.byKey(const ValueKey<String>('return-pin-field')),
-      CheckoutPermissions.defaultManagerPin,
+      '8888',
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('return-reason-field')),
+      '客户退货',
     );
     await tester.tap(find.byKey(const ValueKey<String>('return-submit')));
     await tester.pumpAndSettle();
@@ -241,7 +250,7 @@ void main() {
     );
     await tester.enterText(
       find.byKey(const ValueKey<String>('void-pin-field')),
-      CheckoutPermissions.defaultManagerPin,
+      '8888',
     );
     await tester.tap(find.byKey(const ValueKey<String>('void-confirm')));
     await tester.pumpAndSettle();
@@ -256,5 +265,85 @@ void main() {
         .toList();
     expect(voidEvents, hasLength(1));
     expect(voidEvents.single.payload['reason'], '收银员误操作');
+  });
+
+  testWidgets('退货表单默认展示管理授权区及管理授权提示', (WidgetTester tester) async {
+    final product = harness.createProduct();
+    final sale = harness.sell(product, qty: 2);
+
+    await openReturnForm(tester, sale.saleId);
+
+    expect(
+      find.byKey(const ValueKey<String>('return-auth-section')),
+      findsOneWidget,
+    );
+    expect(find.text('管理授权'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('return-auth-hint')),
+      findsOneWidget,
+    );
+    expect(find.text('此操作需管理授权'), findsOneWidget);
+    expect(
+      find
+          .byKey(const ValueKey<String>('return-authorized-by-field'))
+          .hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('return-pin-field')).hitTestable(),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('点击去填写滚回管理授权区', (WidgetTester tester) async {
+    final product = harness.createProduct();
+    final sale = harness.sell(product, qty: 2);
+
+    await openReturnForm(tester, sale.saleId);
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(
+      find
+          .byKey(const ValueKey<String>('return-authorized-by-field'))
+          .hitTestable(),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('return-auth-hint-action')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find
+          .byKey(const ValueKey<String>('return-authorized-by-field'))
+          .hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('return-pin-field')).hitTestable(),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('未填管理授权直接确认时提示此操作需管理授权', (WidgetTester tester) async {
+    final product = harness.createProduct();
+    final sale = harness.sell(product, qty: 2);
+
+    await openReturnForm(tester, sale.saleId);
+    await tester.tap(find.byKey(const ValueKey<String>('return-submit')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('return-form-error')),
+      findsOneWidget,
+    );
+    expect(find.text('此操作需管理授权：请填写授权人与管理授权码'), findsWidgets);
+    expect(find.text('管理授权码不正确，操作未生效'), findsNothing);
+    expect(
+      harness.store
+          .eventsForDevice('device-test')
+          .where((event) => event.type == 'return.committed'),
+      isEmpty,
+    );
   });
 }

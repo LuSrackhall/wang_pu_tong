@@ -1,9 +1,10 @@
 name: Edge
 
 on:
-  # 只有 CI（主门禁）成功后才构建 edge，避免 CI 失败仍产出 edge 渠道包。
+  # 主门禁三条（CI、E2E / Android、E2E / Windows）在同一 head_sha 全部 success 后才构建 edge。
+  # 单条 workflow_run 的 conclusion 不代表全部门禁通过，统一由 gate job 用 GitHub API 查询判定。
   workflow_run:
-    workflows: ["CI"]
+    workflows: ["CI", "E2E / Android", "E2E / Windows"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -17,13 +18,55 @@ permissions:
 
 env:
   DEFAULT_FLUTTER_VERSION: "3.35.7"
-  # workflow_run 事件中 github.sha 是默认分支的最新提交，必须使用触发 CI 的 head_sha。
+  # workflow_run 事件中 github.sha 是默认分支的最新提交，必须使用触发 workflow_run 的 head_sha。
   HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
+  gate:
+    name: Edge / Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+    steps:
+      - name: Check CI and E2E conclusions for this head sha
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          ok=true
+          for workflow in ci.yml e2e-android.yml e2e-windows.yml; do
+            conclusion="$(gh api "repos/${REPO}/actions/workflows/${workflow}/runs?head_sha=${HEAD_SHA}&per_page=100" \
+              | jq -r '[(.workflow_runs // [])[]] | sort_by(.created_at) | last | (.conclusion // "missing")')"
+            echo "${workflow}: ${conclusion}"
+            if [ "$conclusion" != "success" ]; then
+              ok=false
+            fi
+          done
+
+          if [ "$ok" = "true" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Edge gate::CI、E2E / Android、E2E / Windows 未全部 success（同一 head_sha），跳过 edge 构建与发布"
+          fi
+
   android:
     name: Edge / Android
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    needs: gate
+    if: needs.gate.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -162,7 +205,8 @@ jobs:
 
   windows:
     name: Edge / Windows
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    needs: gate
+    if: needs.gate.outputs.should_run == 'true'
     uses: ./.github/workflows/build-windows.yml
     secrets:
       FEEDBACK_APP_TOKEN: ${{ secrets.FEEDBACK_APP_TOKEN }}
@@ -172,9 +216,9 @@ jobs:
 
   publish:
     name: Edge / Publish pre-release
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    needs: [gate, android, windows]
+    if: needs.gate.outputs.should_run == 'true'
     runs-on: ubuntu-latest
-    needs: [android, windows]
     permissions:
       contents: write
     steps:

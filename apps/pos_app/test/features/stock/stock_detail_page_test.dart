@@ -16,6 +16,7 @@ void main() {
 
   setUp(() {
     store = SqliteEventStore(openInMemoryLedgerDatabase());
+    store.setMeta(CheckoutPermissions.managerPinMetaKey, '8888');
     products = ProductRepository(
       eventStore: store,
       projectionStore: SqliteProjectionStore(store),
@@ -38,7 +39,7 @@ void main() {
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
   }
 
@@ -64,7 +65,7 @@ void main() {
 
       operatorId: '店员',
       authorizedBy: '店长',
-      authorizationCode: CheckoutPermissions.defaultManagerPin,
+      authorizationCode: '8888',
     );
     stock.recordMovement(
       productId: product.productId,
@@ -75,7 +76,7 @@ void main() {
 
       operatorId: '店员',
       authorizedBy: '店长',
-      authorizationCode: CheckoutPermissions.defaultManagerPin,
+      authorizationCode: '8888',
     );
 
     await pumpDetailPage(tester, product.productId);
@@ -109,7 +110,7 @@ void main() {
 
       operatorId: '店员',
       authorizedBy: '店长',
-      authorizationCode: CheckoutPermissions.defaultManagerPin,
+      authorizationCode: '8888',
     );
 
     await pumpDetailPage(tester, product.productId);
@@ -154,7 +155,7 @@ void main() {
 
       operatorId: '店员',
       authorizedBy: '店长',
-      authorizationCode: CheckoutPermissions.defaultManagerPin,
+      authorizationCode: '8888',
     );
 
     await pumpDetailPage(tester, product.productId);
@@ -172,7 +173,7 @@ void main() {
     );
     await tester.enterText(
       find.byKey(const ValueKey<String>('stock-pin-field')),
-      CheckoutPermissions.defaultManagerPin,
+      '8888',
     );
     await tester.tap(find.byKey(const ValueKey<String>('stock-submit-button')));
     await tester.pumpAndSettle();

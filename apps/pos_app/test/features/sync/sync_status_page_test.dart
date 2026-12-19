@@ -70,6 +70,11 @@ void main() {
     expect(find.text('最后同步：从未同步'), findsNWidgets(2));
     expect(find.text('不显示全局在线状态'), findsNothing);
     expect(find.textContaining('不显示全局在线状态'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('sync-local-state')),
+      findsOneWidget,
+    );
+    expect(find.text('本机：可用（离线优先）'), findsOneWidget);
   });
 
   testWidgets('手动同步单台设备后仅该设备变为新鲜', (WidgetTester tester) async {
@@ -203,6 +208,34 @@ void main() {
     await serverFuture;
 
     expect(find.text('同步结束：成功 1 台 / 不完整 0 台 / 失败 1 台'), findsOneWidget);
+  });
+
+  testWidgets('同步状态页展示本端账本的同步差异清单', (WidgetTester tester) async {
+    client.appendBatch(<LedgerEvent>[
+      for (final int seq in <int>[1, 3])
+        LedgerEvent.create(
+          storeId: 'store-1',
+          deviceId: 'peer-1',
+          seq: seq,
+          type: 'store.settings_updated',
+          payload: <String, Object?>{
+            'key': 'sync.test',
+            'value': <String, Object?>{'index': seq},
+            'operator_id': 'test',
+          },
+          now: DateTime.utc(2026, 1, 1),
+        ),
+    ]);
+    await pumpPage(
+      tester,
+      devices: <PairedDevice>[testPairedDevice(deviceId: 'peer-1')],
+    );
+
+    expect(
+      find.byKey(const ValueKey<String>('sync-gap-list-peer-1')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('seq 2–2（1 条）'), findsOneWidget);
   });
 }
 

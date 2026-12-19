@@ -40,7 +40,7 @@ class _Harness {
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
   }
 
@@ -65,15 +65,18 @@ void main() {
       final result = harness.checkoutRepository.commitSale(
         draft: draft,
         operatorId: '店员小王',
-        payments: const <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.wechat, amount: 7),
+        payments: <CheckoutPayment>[
+          CheckoutPayment(
+            method: PaymentMethods.wechat,
+            amount: Money.fromYuan(7),
+          ),
         ],
 
         shiftId: 'shift-test',
       );
 
       expect(result.duplicate, isFalse);
-      expect(result.receipt.total, 7);
+      expect(result.receipt.total, Money.fromYuan(7));
 
       final saleEvents = harness.store
           .eventsForDevice('device-test')
@@ -100,9 +103,12 @@ void main() {
       expect(payment['amount'], 7);
 
       final projection = SqliteProjectionStore(harness.store).restore();
-      expect(projection.sales.summary.grossSales, 7);
+      expect(projection.sales.summary.grossSales, Money.fromYuan(7));
       expect(projection.sales.summary.saleCount, 1);
-      expect(projection.sales.summary.paymentTotals[PaymentMethods.wechat], 7);
+      expect(
+        projection.sales.summary.paymentTotals[PaymentMethods.wechat],
+        Money.fromYuan(7),
+      );
       expect(
         harness.checkoutRepository.loadOrCreateActiveDraft().isEmpty,
         isTrue,
@@ -118,8 +124,11 @@ void main() {
       harness.checkoutRepository.commitSale(
         draft: draft,
         operatorId: '店员小王',
-        payments: const <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        payments: <CheckoutPayment>[
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(7),
+          ),
         ],
         shiftId: 'shift-test',
       );
@@ -192,16 +201,22 @@ void main() {
       harness.checkoutRepository.commitSale(
         draft: draft,
         operatorId: '店员小王',
-        payments: const <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        payments: <CheckoutPayment>[
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(7),
+          ),
         ],
         shiftId: 'shift-test',
       );
       final second = harness.checkoutRepository.commitSale(
         draft: draft,
         operatorId: '店员小王',
-        payments: const <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        payments: <CheckoutPayment>[
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(7),
+          ),
         ],
         shiftId: 'shift-test',
       );
@@ -224,15 +239,21 @@ void main() {
       final draft = harness.draftWith(product);
       final overridden = draft.copyWith(
         lines: <CheckoutLine>[
-          draft.lines.single.withPrice(newPrice: 3, authorizedBy: '店长'),
+          draft.lines.single.withPrice(
+            newPrice: Money.fromYuan(3),
+            authorizedBy: '店长',
+          ),
         ],
       );
 
       harness.checkoutRepository.commitSale(
         draft: overridden,
         operatorId: '店员小王',
-        payments: const <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: 3),
+        payments: <CheckoutPayment>[
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(3),
+          ),
         ],
 
         shiftId: 'shift-test',
@@ -258,8 +279,11 @@ void main() {
       final first = harness.checkoutRepository.commitSale(
         draft: draft,
         operatorId: '店员小王',
-        payments: const <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        payments: <CheckoutPayment>[
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(7),
+          ),
         ],
 
         shiftId: 'shift-test',
@@ -267,8 +291,11 @@ void main() {
       final second = harness.checkoutRepository.commitSale(
         draft: draft,
         operatorId: '店员小王',
-        payments: const <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        payments: <CheckoutPayment>[
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(7),
+          ),
         ],
 
         shiftId: 'shift-test',
@@ -285,7 +312,7 @@ void main() {
       expect(saleEvents, hasLength(1));
 
       final projection = SqliteProjectionStore(harness.store).restore();
-      expect(projection.sales.summary.grossSales, 7);
+      expect(projection.sales.summary.grossSales, Money.fromYuan(7));
       expect(projection.sales.summary.saleCount, 1);
     });
 
@@ -298,8 +325,11 @@ void main() {
       final first = harness.checkoutRepository.commitSale(
         draft: draft,
         operatorId: '店员小王',
-        payments: const <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        payments: <CheckoutPayment>[
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(7),
+          ),
         ],
         shiftId: 'shift-test',
       );
@@ -317,8 +347,11 @@ void main() {
         () => harness.checkoutRepository.commitSale(
           draft: recovered,
           operatorId: '店员小王',
-          payments: const <CheckoutPayment>[
-            CheckoutPayment(method: PaymentMethods.cash, amount: 10.5),
+          payments: <CheckoutPayment>[
+            CheckoutPayment(
+              method: PaymentMethods.cash,
+              amount: Money.fromYuan(10.5),
+            ),
           ],
           shiftId: 'shift-test',
         ),
@@ -349,8 +382,11 @@ void main() {
       final first = harness.checkoutRepository.commitSale(
         draft: draft,
         operatorId: 'op1',
-        payments: const <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        payments: <CheckoutPayment>[
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(7),
+          ),
         ],
         shiftId: 'shift-1',
       );
@@ -363,8 +399,11 @@ void main() {
         () => harness.checkoutRepository.commitSale(
           draft: draft,
           operatorId: 'op2',
-          payments: const <CheckoutPayment>[
-            CheckoutPayment(method: PaymentMethods.wechat, amount: 7),
+          payments: <CheckoutPayment>[
+            CheckoutPayment(
+              method: PaymentMethods.wechat,
+              amount: Money.fromYuan(7),
+            ),
           ],
           shiftId: 'shift-2',
         ),
@@ -400,8 +439,11 @@ void main() {
       harness.checkoutRepository.commitSale(
         draft: draft,
         operatorId: 'op1',
-        payments: const <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: 7),
+        payments: <CheckoutPayment>[
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(7),
+          ),
         ],
         shiftId: 'shift-1',
       );
@@ -411,9 +453,15 @@ void main() {
         () => harness.checkoutRepository.commitSale(
           draft: draft,
           operatorId: 'op1',
-          payments: const <CheckoutPayment>[
-            CheckoutPayment(method: PaymentMethods.cash, amount: 3),
-            CheckoutPayment(method: PaymentMethods.wechat, amount: 4),
+          payments: <CheckoutPayment>[
+            CheckoutPayment(
+              method: PaymentMethods.cash,
+              amount: Money.fromYuan(3),
+            ),
+            CheckoutPayment(
+              method: PaymentMethods.wechat,
+              amount: Money.fromYuan(4),
+            ),
           ],
           shiftId: 'shift-1',
         ),
@@ -448,8 +496,11 @@ void main() {
         () => harness.checkoutRepository.commitSale(
           draft: draft,
           operatorId: '店员小王',
-          payments: const <CheckoutPayment>[
-            CheckoutPayment(method: PaymentMethods.cash, amount: 3.5),
+          payments: <CheckoutPayment>[
+            CheckoutPayment(
+              method: PaymentMethods.cash,
+              amount: Money.fromYuan(3.5),
+            ),
           ],
           shiftId: 'shift-test',
         ),
@@ -482,8 +533,11 @@ void main() {
         () => harness.checkoutRepository.commitSale(
           draft: draft,
           operatorId: '店员小王',
-          payments: const <CheckoutPayment>[
-            CheckoutPayment(method: PaymentMethods.cash, amount: 3.5),
+          payments: <CheckoutPayment>[
+            CheckoutPayment(
+              method: PaymentMethods.cash,
+              amount: Money.fromYuan(3.5),
+            ),
           ],
           shiftId: 'shift-test',
         ),
@@ -507,8 +561,11 @@ void main() {
         () => harness.checkoutRepository.commitSale(
           draft: draft,
           operatorId: '店员小王',
-          payments: const <CheckoutPayment>[
-            CheckoutPayment(method: PaymentMethods.cash, amount: 3),
+          payments: <CheckoutPayment>[
+            CheckoutPayment(
+              method: PaymentMethods.cash,
+              amount: Money.fromYuan(3),
+            ),
           ],
 
           shiftId: 'shift-test',
@@ -544,7 +601,7 @@ void main() {
       expect(restored.lines, hasLength(1));
       expect(restored.lines.single.productId, product.productId);
       expect(restored.lines.single.qty, 3);
-      expect(restored.total, 10.5);
+      expect(restored.total, Money.fromYuan(10.5));
     });
 
     test('挂单与取单跨重启保留备注和行项目', () {
@@ -588,7 +645,8 @@ void main() {
       final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
       addTearDown(harness.store.database.dispose);
 
-      expect(harness.checkoutRepository.verifyManagerPin('8888'), isTrue);
+      // 未设置管理授权码时不再有 8888 默认值，任何授权码都校验失败。
+      expect(harness.checkoutRepository.verifyManagerPin('8888'), isFalse);
       expect(harness.checkoutRepository.verifyManagerPin('0000'), isFalse);
       expect(harness.checkoutRepository.isManagerPinConfigured, isFalse);
 

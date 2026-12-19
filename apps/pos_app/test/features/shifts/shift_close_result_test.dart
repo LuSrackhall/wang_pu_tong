@@ -77,7 +77,10 @@ void main() {
   }
 
   testWidgets('收银页关班成功后显示关班结果与差异汇总', (WidgetTester tester) async {
-    shiftRepository.openShift(operatorId: '店员', openingCash: 500);
+    shiftRepository.openShift(
+      operatorId: '店员',
+      openingCash: Money.fromYuan(500),
+    );
     await pumpCheckout(tester);
 
     await tester.tap(find.byKey(const ValueKey<String>('shift-close-button')));
@@ -139,10 +142,29 @@ void main() {
   });
 
   testWidgets('班次管理页关班成功后显示关班结果与差异汇总', (WidgetTester tester) async {
-    shiftRepository.openShift(operatorId: '店员', openingCash: 500);
+    shiftRepository.openShift(
+      operatorId: '店员',
+      openingCash: Money.fromYuan(500),
+    );
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          checkoutRepositoryProvider.overrideWith(
+            (Ref ref) async => CheckoutRepository(
+              eventStore: store,
+              localStore: CheckoutLocalStore(store.database),
+              productRepository: ProductRepository(
+                eventStore: store,
+                projectionStore: SqliteProjectionStore(store),
+                storeId: 'store-test',
+                deviceId: 'device-test',
+                clock: () => DateTime.utc(2026, 2, 3, 10, 30),
+              ),
+              permissions: CheckoutPermissions(store),
+              storeId: 'store-test',
+              deviceId: 'device-test',
+            ),
+          ),
           shiftRepositoryProvider.overrideWith(
             (Ref ref) async => shiftRepository,
           ),

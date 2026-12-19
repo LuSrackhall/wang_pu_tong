@@ -7,8 +7,14 @@ import 'package:pos_app/features/pairing/application/pairing_controller.dart';
 import 'package:pos_app/features/pairing/data/pairing_repository.dart';
 import 'package:pos_app/services/sync/sqlite_sync_ledger.dart';
 import 'package:pos_app/services/sync/sync_service.dart';
+import 'package:pos_app/services/sync/sync_status_store.dart';
 
 import '../data/sync_engine.dart';
+
+/// 同步状态本地存储；测试可覆盖为内存实现。
+final syncStatusStoreProvider = Provider<SyncStatusStore>(
+  (Ref ref) => FileSyncStatusStore(),
+);
 
 /// 生产环境同步引擎：SQLite 账本 + WebSocket 传输。
 final syncEngineProvider = FutureProvider<SyncEngine>((Ref ref) async {
@@ -17,10 +23,14 @@ final syncEngineProvider = FutureProvider<SyncEngine>((Ref ref) async {
     pairingRepositoryProvider.future,
   );
   final PairingConfig pairingConfig = await pairingRepository.load();
-  return SyncEngine(
+  final SyncStatusStore statusStore = ref.watch(syncStatusStoreProvider);
+  final SyncEngine engine = SyncEngine(
     ledger: SqliteSyncLedger.fromEventStore(eventStore),
     deviceKeyPair: pairingConfig.identity.keyPair,
+    statusStore: statusStore,
   );
+  await engine.restoreStatuses();
+  return engine;
 });
 
 /// 当前已配对设备列表。
@@ -45,6 +55,7 @@ final class SyncPeerView {
     required this.sinceLastSuccess,
     this.missingPeerEvents = 0,
     this.rejected = const <SyncRejectedEvent>[],
+    this.syncGaps = const <SyncSeqGap>[],
   });
 
   final PairedDevice device;
@@ -62,6 +73,9 @@ final class SyncPeerView {
 
   /// 最近一次同步被拒绝的事件明细。
   final List<SyncRejectedEvent> rejected;
+
+  /// 本端账本中该设备已知的事件序号缺口。
+  final List<SyncSeqGap> syncGaps;
 }
 
 /// 一次“同步全部设备”的结果汇总。
@@ -212,10 +226,11 @@ class SyncStatusController extends AsyncNotifier<SyncStatusState> {
     Set<String> syncingPeerIds,
   ) {
     final DateTime now = engine.now();
+    final Map<String, List<SyncSeqGap>> gapRanges = engine.gapRanges();
     return SyncStatusState(
       peers: <SyncPeerView>[
         for (final PairedDevice device in devices)
-          _viewFor(engine, device, now),
+          _viewFor(engine, device, now, gapRanges[device.deviceId]),
       ],
       syncingPeerIds: Set<String>.unmodifiable(syncingPeerIds),
       now: now,
@@ -223,7 +238,12 @@ class SyncStatusController extends AsyncNotifier<SyncStatusState> {
     );
   }
 
-  SyncPeerView _viewFor(SyncEngine engine, PairedDevice device, DateTime now) {
+  SyncPeerView _viewFor(
+    SyncEngine engine,
+    PairedDevice device,
+    DateTime now,
+    List<SyncSeqGap>? syncGaps,
+  ) {
     final SyncPeerStatus status = engine.statusFor(device.deviceId);
     final DateTime? lastSuccessAt = status.lastSuccessAt;
     return SyncPeerView(
@@ -235,6 +255,7 @@ class SyncStatusController extends AsyncNotifier<SyncStatusState> {
       lastError: status.lastError,
       missingPeerEvents: status.lastMissingPeerEvents,
       rejected: status.lastRejected,
+      syncGaps: syncGaps ?? const <SyncSeqGap>[],
       sinceLastSuccess: lastSuccessAt == null
           ? null
           : now.difference(lastSuccessAt),

@@ -39,12 +39,55 @@ void main() {
       expect(bundle.discrepancies, hasLength(1));
 
       final Map<String, String> csvFiles = repository.exportCsvFiles();
-      expect(csvFiles, hasLength(6));
+      expect(csvFiles, hasLength(7));
       expect(csvFiles['totals.csv'], contains('overall,115.00,10.00'));
       expect(
         repository.exportJson(),
         contains('"schema": "wang_pu_tong.reports.v1"'),
       );
+    });
+
+    test('loadReports 把 SqliteEventStore.gapRanges() 纳入同步差异清单', () {
+      final database = openInMemoryLedgerDatabase();
+      final SqliteEventStore store = SqliteEventStore(database);
+      addTearDown(store.close);
+      store.setMeta('store_id', 'store-1');
+      store.setMeta('device_id', 'device-a');
+      LedgerEvent movement(int seq) => LedgerEvent.create(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        seq: seq,
+        type: 'stock.moved',
+        payload: <String, Object?>{
+          'movement_id': 'movement-$seq',
+          'product_id': 'product-1',
+          'direction': 'in',
+          'qty': 1,
+          'reason': 'test',
+          'reference': '',
+        },
+        now: DateTime.utc(2026, 1, 1),
+      );
+      store.appendBatch(<LedgerEvent>[movement(1), movement(4)]);
+      expect(store.gapRanges()['device-a']!.single.startSeq, 2);
+      expect(store.gapRanges()['device-a']!.single.endSeq, 3);
+
+      final ReportRepository repository = ReportRepository(
+        eventStore: store,
+        clock: () => DateTime.utc(2026, 1, 1),
+        utcOffsetMinutes: 0,
+      );
+      final ReportBundle bundle = repository.loadReports();
+      expect(bundle.syncDiscrepancies, hasLength(1));
+      expect(bundle.syncDiscrepancies.single.deviceId, 'device-a');
+      expect(bundle.syncDiscrepancies.single.startSeq, 2);
+      expect(bundle.syncDiscrepancies.single.endSeq, 3);
+      expect(bundle.syncDiscrepancies.single.missingCount, 2);
+      expect(
+        repository.exportCsvFiles()['sync_discrepancies.csv'],
+        contains('device-a,2,3,2'),
+      );
+      expect(repository.exportJson(), contains('"sync_discrepancies"'));
     });
   });
 }

@@ -108,6 +108,19 @@ void main() {
     prompt.contains('/tmp/e2e-out/report.agent.json'),
     'CLI 提示词含 report.agent.json 路径',
   );
+  _check(prompt.contains('Android 手机'), 'CLI 提示词默认 Android 平台描述');
+  final String windowsPrompt = buildCliPrompt(
+    goal: '新店开张',
+    maxSteps: 12,
+    maxMinutes: 7,
+    outputDir: '/tmp/e2e-out',
+    platformLabel: 'Windows 电脑',
+  );
+  _check(
+    windowsPrompt.contains('Windows 电脑') &&
+        !windowsPrompt.contains('Android 手机'),
+    'CLI 提示词支持 Windows 平台描述',
+  );
 
   // 2b) Claude CLI 参数：--allowedTools 只传一次（多个值），Bash 规则用 `:*` 语法；
   // Windows 下 prompt 不走命令行（runInShell 的 cmd 会截断多行 prompt 之后的参数）。
@@ -195,7 +208,7 @@ void main() {
     '状态文件 JSON 往返',
   );
 
-  // 6) 回路清单：report.json → e2e-followup-<run_id>.md。
+  // 6) 城市 triage 记录：report.json → e2e-followup-<run_id>.md。
   final Map<String, Object?> reportJsonInput = <String, Object?>{
     'schema': 'e2e.llm-report.v1',
     'goal': '新店开张',
@@ -238,16 +251,27 @@ void main() {
   _check(
     followup.contains('补一条关班后购物车为空的断言') &&
         followup.contains('`## 建议固化的路径` 第 1 条'),
-    'followup 列出建议固化条目与报告段落',
+    'followup 列出 triage 条目与报告段落',
   );
   _check(
-    followup.contains('缺口（不在本 PR 处理）') &&
+    followup.contains('triage bead') &&
         followup.contains('组播信标 SocketException'),
-    'followup 缺口不进本 PR',
+    'followup 含 triage 入口与缺口条目',
   );
   _check(
-    followup.contains('loop-records.md') && followup.contains('E2E / Android'),
-    'followup 含提交前检查',
+    followup.contains('loop-records.md') && followup.contains('Mayor/规划'),
+    'followup 含 triage 判定与记录',
+  );
+  _check(
+    followup.contains('产品缺陷') &&
+        followup.contains('固定 E2E 缺口') &&
+        followup.contains('不采纳') &&
+        followup.contains('其它'),
+    'followup 含城市 triage 四类判定',
+  );
+  _check(
+    followup.contains('把问题说清楚') && followup.contains('城市（Gas City）'),
+    'followup 口径为交回城市 triage',
   );
   _check(
     renderFollowupMarkdown(
@@ -255,7 +279,7 @@ void main() {
       runMeta: <String, Object?>{},
       runId: 'local',
       runUrl: '',
-    ).contains('未提供；开 PR 前必须补上'),
+    ).contains('未提供；建 triage bead 前必须补上'),
     'followup 缺 run 链接时明确提示',
   );
   _check(defaultRunUrl('local').isEmpty, 'followup 本地 run 不编造链接');
@@ -300,9 +324,10 @@ void main() {
     'FlutterError 栈清理 Eval 无源栈帧',
   );
 
-  // 8) Windows 截图走 Widget Inspector：从 getRootWidget 结果解析根节点 valueId。
+  // 8) Windows 截图走 Widget Inspector：inspector 扩展把返回值放在 JSON-RPC 结果的
+  //    `result` 键（`data` 是 accessibility.getSemanticsTree 的键，不能混用）。
   _check(
-    e2e_tool.findInspectorValueId(<String, Object?>{
+    e2e_tool.findInspectorRootValueId(<String, Object?>{
           'result': <String, Object?>{
             'description': 'root',
             'valueId': 'valueId-1',
@@ -313,8 +338,217 @@ void main() {
     'inspector root widget valueId 解析',
   );
   _check(
-    e2e_tool.findInspectorValueId(<String, Object?>{'result': null}) == null,
+    e2e_tool.findInspectorRootValueId(<String, Object?>{
+          'data': <String, Object?>{
+            'result': <String, Object?>{'valueId': 'valueId-1'},
+          },
+        }) ==
+        null,
+    'inspector 不读 accessibility 的 data 键',
+  );
+  _check(
+    e2e_tool.findInspectorRootValueId(<String, Object?>{'result': null}) ==
+        null,
     'inspector 无 valueId 返回 null',
+  );
+  _check(
+    e2e_tool.inspectorScreenshotBase64(<String, Object?>{
+          'result': 'iVBORw0KGgo=',
+        }) ==
+        'iVBORw0KGgo=',
+    'inspector screenshot 从 result 键取 base64',
+  );
+  _check(
+    e2e_tool.inspectorScreenshotBase64(<String, Object?>{
+          'data': 'iVBORw0KGgo=',
+        }) ==
+        null,
+    'inspector screenshot 不读 data 键',
+  );
+
+  // 9) 场景卡自检：3 张新卡存在、goals 共 10 张、新卡格式与 docs/e2e.md 覆盖矩阵。
+  final Directory goalsDir = Directory('tools/e2e_llm/goals');
+  final List<String> goalNames =
+      goalsDir
+          .listSync()
+          .whereType<File>()
+          .map((File f) => f.path.split(Platform.pathSeparator).last)
+          .where((String name) => name.endsWith('.md'))
+          .toList()
+        ..sort();
+  _check(goalNames.length == 10, '场景卡自检：goals 共 10 张 .md');
+  for (final String name in <String>[
+    'blank-slate-explore.md',
+    'new-store-first-sale.md',
+    'returns.md',
+    'stock-shift-report.md',
+  ]) {
+    _check(goalNames.contains(name), '场景卡自检：原 4 张仍在（$name）');
+  }
+  for (final String name in <String>[
+    'pairing-sync.md',
+    'feedback.md',
+    'barcode-sample.md',
+    'first-shift.md',
+    'backup-restore.md',
+    'offline-checkout.md',
+  ]) {
+    final File card = File('${goalsDir.path}/$name');
+    _check(card.existsSync(), '场景卡自检：$name 存在');
+    if (!card.existsSync()) {
+      continue;
+    }
+    final String body = card.readAsStringSync();
+    _check(body.trim().isNotEmpty, '场景卡自检：$name 正文非空');
+    _check(body.trimLeft().startsWith('# 目标：'), '场景卡自检：$name 标题以 # 目标： 开头');
+    _check(
+      !body.contains('检查点') && !body.contains('断言'),
+      '场景卡自检：$name 不含检查点/断言字样',
+    );
+  }
+
+  final String docsE2e = File('docs/e2e.md').readAsStringSync();
+  const String coverageHeading = '## LLM 用户视角 E2E 场景卡覆盖（J1–J9）';
+  final int coverageStart = docsE2e.indexOf(coverageHeading);
+  final int coverageNext = coverageStart < 0
+      ? -1
+      : docsE2e.indexOf('\n## ', coverageStart + coverageHeading.length);
+  final String coverageSection = coverageStart < 0
+      ? ''
+      : docsE2e.substring(
+          coverageStart,
+          coverageNext < 0 ? docsE2e.length : coverageNext,
+        );
+  final List<String> coverageRows = coverageSection
+      .split('\n')
+      .where((String line) => RegExp(r'^\|\s*J\d+\s*\|').hasMatch(line))
+      .toList();
+  _check(coverageRows.length == 9, '场景卡自检：docs/e2e.md 新节含 J1–J9 九行');
+  final List<String> coverageIds = coverageRows
+      .map((String row) => row.split('|')[1].trim())
+      .toList();
+  _check(
+    <String>[
+      'J1',
+      'J2',
+      'J3',
+      'J4',
+      'J5',
+      'J6',
+      'J7',
+      'J8',
+      'J9',
+    ].every(coverageIds.contains),
+    '场景卡自检：docs/e2e.md 新节覆盖 J1–J9 九行',
+  );
+  final Set<String> allowedCoverageStatuses = <String>{'已覆盖', '缺', '部分'};
+  final List<String> coverageStatuses = coverageRows
+      .map((String row) => row.split('|')[4].trim())
+      .toList();
+  _check(
+    coverageStatuses.length == 9 &&
+        coverageStatuses.every(allowedCoverageStatuses.contains),
+    '场景卡自检：覆盖状态在三态集合内',
+  );
+
+  // 10) 全生命周期场景台账自检：docs/e2e.md 新增节、LC-001–LC-036 36 行与列值约束。
+  const String lifecycleHeading = '## 店铺全生命周期场景覆盖矩阵 / 场景台账（阶段 × 模块 × 状态 × 平台）';
+  final int lifecycleStart = docsE2e.indexOf(lifecycleHeading);
+  _check(lifecycleStart >= 0, '全生命周期场景台账自检：docs/e2e.md 有新增节');
+  final int lifecycleNext = lifecycleStart < 0
+      ? -1
+      : docsE2e.indexOf('\n## ', lifecycleStart + lifecycleHeading.length);
+  final String lifecycleSection = lifecycleStart < 0
+      ? ''
+      : docsE2e.substring(
+          lifecycleStart,
+          lifecycleNext < 0 ? docsE2e.length : lifecycleNext,
+        );
+  List<String> lifecycleCells(String line) {
+    final List<String> raw = line.split('|');
+    return raw
+        .sublist(1, raw.length - 1)
+        .map((String cell) => cell.trim())
+        .toList();
+  }
+
+  final List<List<String>> lifecycleTable = lifecycleSection
+      .split('\n')
+      .where((String line) => line.trim().startsWith('|'))
+      .map(lifecycleCells)
+      .toList();
+  final List<String> lifecycleHeader = lifecycleTable.isEmpty
+      ? <String>[]
+      : lifecycleTable.first;
+  const List<String> lifecycleColumns = <String>[
+    '编号',
+    '阶段',
+    '模块',
+    '场景',
+    '场景卡',
+    '平台',
+    '覆盖状态',
+    '最近 run',
+    '结论',
+    '缺口来源',
+    '排期',
+  ];
+  _check(
+    lifecycleColumns.every(lifecycleHeader.contains),
+    '全生命周期场景台账自检：列含 编号 | 阶段 | 模块 | 场景 | 场景卡 | 平台 | 覆盖状态 | 最近 run | 结论 | 缺口来源 | 排期',
+  );
+  final List<List<String>> lifecycleRows = lifecycleTable
+      .where(
+        (List<String> cells) =>
+            cells.isNotEmpty && RegExp(r'^LC-\d{3}$').hasMatch(cells.first),
+      )
+      .toList();
+  _check(lifecycleRows.length == 36, '全生命周期场景台账自检：LC-001–LC-036 共 36 行');
+  final List<String> lifecycleIds = lifecycleRows
+      .map((List<String> cells) => cells.first)
+      .toList();
+  _check(
+    lifecycleIds.toSet().length == lifecycleIds.length &&
+        <String>[
+          for (int i = 1; i <= 36; i++) 'LC-${i.toString().padLeft(3, '0')}',
+        ].every(lifecycleIds.contains),
+    '全生命周期场景台账自检：编号 LC-001–LC-036 无重无漏',
+  );
+  final Set<String> allowedLifecycleStatuses = <String>{'已覆盖', '部分', '缺'};
+  final int lifecycleStatusCol = lifecycleHeader.indexOf('覆盖状态');
+  final List<String> lifecycleStatuses = lifecycleRows
+      .map((List<String> cells) => cells[lifecycleStatusCol])
+      .toList();
+  _check(
+    lifecycleStatuses.every(allowedLifecycleStatuses.contains),
+    '全生命周期场景台账自检：覆盖状态 ∈ {已覆盖, 部分, 缺}',
+  );
+  final int lifecyclePlatformCol = lifecycleHeader.indexOf('平台');
+  _check(
+    lifecycleRows.every(
+      (List<String> cells) =>
+          cells[lifecyclePlatformCol] == 'Android + Windows',
+    ),
+    '全生命周期场景台账自检：平台全为 Android + Windows',
+  );
+  final int lifecycleGapCol = lifecycleHeader.indexOf('缺口来源');
+  final int lifecycleScheduleCol = lifecycleHeader.indexOf('排期');
+  final List<List<String>> lifecycleUncovered = lifecycleRows
+      .where((List<String> cells) => cells[lifecycleStatusCol] != '已覆盖')
+      .toList();
+  _check(
+    lifecycleUncovered.every(
+      (List<String> cells) =>
+          cells[lifecycleGapCol].isNotEmpty && cells[lifecycleGapCol] != '—',
+    ),
+    '全生命周期场景台账自检：未覆盖行 缺口来源 非空',
+  );
+  _check(
+    lifecycleUncovered.every(
+      (List<String> cells) =>
+          RegExp(r'^第 \d+ 批$').hasMatch(cells[lifecycleScheduleCol]),
+    ),
+    '全生命周期场景台账自检：未覆盖行 排期 为 第 N 批',
   );
 
   if (_failures > 0) {

@@ -1,10 +1,14 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/settings/application/staff_role_controller.dart';
+import '../../features/settings/domain/staff_role.dart';
+
 /// 应用外层导航壳：窄屏使用底部导航，宽屏使用侧边导航。
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
@@ -105,8 +109,16 @@ class AppShell extends StatelessWidget {
       ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final bool isWide = MediaQuery.sizeOf(context).width >= 840;
+    final StaffRole staffRole =
+        ref.watch(staffRoleProvider).value ?? StaffRole.owner;
+    final List<int> visibleBranchIndexes = staffRole.isClerk
+        ? const <int>[0, 1, 2, 4]
+        : const <int>[0, 1, 2, 3, 4];
+    final int selectedVisibleIndex = visibleBranchIndexes.indexOf(
+      navigationShell.currentIndex,
+    );
 
     final Widget content;
     if (isWide) {
@@ -114,11 +126,17 @@ class AppShell extends StatelessWidget {
         body: Row(
           children: <Widget>[
             NavigationRail(
-              selectedIndex: navigationShell.currentIndex,
-              onDestinationSelected: _onDestinationSelected,
+              selectedIndex: selectedVisibleIndex < 0
+                  ? 0
+                  : selectedVisibleIndex,
+              onDestinationSelected: (int index) =>
+                  _onDestinationSelected(visibleBranchIndexes[index]),
               labelType: NavigationRailLabelType.all,
               minWidth: 88,
-              destinations: _railDestinations,
+              destinations: <NavigationRailDestination>[
+                for (final int branchIndex in visibleBranchIndexes)
+                  _railDestinations[branchIndex],
+              ],
             ),
             const VerticalDivider(width: 1),
             Expanded(child: navigationShell),
@@ -129,9 +147,13 @@ class AppShell extends StatelessWidget {
       content = Scaffold(
         body: navigationShell,
         bottomNavigationBar: NavigationBar(
-          selectedIndex: navigationShell.currentIndex,
-          onDestinationSelected: _onDestinationSelected,
-          destinations: _destinations,
+          selectedIndex: selectedVisibleIndex < 0 ? 0 : selectedVisibleIndex,
+          onDestinationSelected: (int index) =>
+              _onDestinationSelected(visibleBranchIndexes[index]),
+          destinations: <Widget>[
+            for (final int branchIndex in visibleBranchIndexes)
+              _destinations[branchIndex],
+          ],
         ),
       );
     }
@@ -144,8 +166,11 @@ class AppShell extends StatelessWidget {
             _onDestinationSelected(1),
         const SingleActivator(LogicalKeyboardKey.f3): () =>
             _onDestinationSelected(2),
-        const SingleActivator(LogicalKeyboardKey.f4): () =>
-            _onDestinationSelected(3),
+        const SingleActivator(LogicalKeyboardKey.f4): () {
+          if (staffRole.isOwner) {
+            _onDestinationSelected(3);
+          }
+        },
         const SingleActivator(LogicalKeyboardKey.f5): () =>
             _onDestinationSelected(4),
       },

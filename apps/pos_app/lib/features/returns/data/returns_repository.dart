@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
-import '../../checkout/domain/checkout_models.dart' show roundMoney;
 import '../../checkout/domain/checkout_permissions.dart';
 import '../../store_identity/data/store_identity_service.dart';
 import '../domain/return_models.dart';
@@ -32,11 +31,7 @@ class ReturnsRepository {
     DateTime Function()? clock,
   }) {
     final StoreIdentity identity = ensureStoreIdentity(eventStore);
-    String? deviceId = eventStore.meta('device_id');
-    if (deviceId == null || deviceId.isEmpty) {
-      deviceId = newEventId();
-      eventStore.setMeta('device_id', deviceId);
-    }
+    final String deviceId = ensureDeviceId(eventStore);
     return ReturnsRepository(
       eventStore: eventStore,
       projectionStore: SqliteProjectionStore(eventStore),
@@ -147,17 +142,19 @@ class ReturnsRepository {
       }
       selectedCount++;
       final bool fullLine = qty == line.remainingQty;
-      final num discount = fullLine
+      final Money discount = fullLine
           ? line.remainingDiscount
-          : roundMoney(line.remainingDiscount * qty / line.remainingQty);
+          : line.remainingDiscount * qty / line.remainingQty;
       lines.add(<String, Object?>{
         'line_id': line.lineId,
         'product_id': line.line.productId,
         'sku': line.line.sku,
         'name': line.line.name,
         'qty': qty,
-        'unit_price': line.line.unitPrice,
-        'discount': discount,
+        'unit_price': line.line.unitPrice.toYuan(),
+        'unit_price_cents': line.line.unitPrice.cents,
+        'discount': discount.toYuan(),
+        'discount_cents': discount.cents,
       });
     }
     if (selectedCount == 0) {
@@ -281,6 +278,9 @@ class ReturnsRepository {
   }
 
   void _requirePermission(String authorizationCode) {
+    if (!_permissions.canPerformSensitiveOperations) {
+      throw ReturnsException('当前员工角色无退货权限，请切换老板角色');
+    }
     if (!_permissions.verifyManagerPin(authorizationCode)) {
       throw ReturnsException('管理授权码不正确，操作未生效');
     }

@@ -16,6 +16,7 @@ void main() {
 
   setUp(() {
     store = SqliteEventStore(openInMemoryLedgerDatabase());
+    store.setMeta(CheckoutPermissions.managerPinMetaKey, '8888');
     products = ProductRepository(
       eventStore: store,
       projectionStore: SqliteProjectionStore(store),
@@ -42,7 +43,7 @@ void main() {
       name: name,
       category: '饮料',
       unit: unit,
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
   }
 
@@ -68,7 +69,7 @@ void main() {
 
       operatorId: '店员',
       authorizedBy: '店长',
-      authorizationCode: CheckoutPermissions.defaultManagerPin,
+      authorizationCode: '8888',
     );
     stock.recordMovement(
       productId: sprite.productId,
@@ -77,7 +78,7 @@ void main() {
 
       operatorId: '店员',
       authorizedBy: '店长',
-      authorizationCode: CheckoutPermissions.defaultManagerPin,
+      authorizationCode: '8888',
     );
 
     await pumpStockPage(tester);

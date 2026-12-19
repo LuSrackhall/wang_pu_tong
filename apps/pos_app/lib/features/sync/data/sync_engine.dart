@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:ledger_core/ledger_core.dart';
 import 'package:pos_app/services/sync/sync_service.dart';
+import 'package:pos_app/services/sync/sync_status_store.dart';
 import 'package:pos_app/services/sync/websocket_sync_transport.dart';
 
 /// 建立到单个对端地址的同步通道。
@@ -18,6 +19,7 @@ final class SyncEngine {
     DateTime Function()? clock,
     Duration freshFor = const Duration(minutes: 5),
     DeviceKeyPair? deviceKeyPair,
+    SyncStatusStore? statusStore,
     this.verifyPeerIdentity = true,
   }) : _clock = clock ?? DateTime.now,
        _service = SyncService(
@@ -25,6 +27,7 @@ final class SyncEngine {
          clock: clock,
          freshFor: freshFor,
          deviceKeyPair: deviceKeyPair,
+         statusStore: statusStore,
        ),
        _connector = connector ?? const WebSocketSyncTransport().connect;
 
@@ -47,6 +50,12 @@ final class SyncEngine {
   SyncLinkState stateFor(String deviceId, {DateTime? now}) {
     return _service.stateFor(deviceId, now: now);
   }
+
+  /// 从本地存储恢复上次保存的对端同步状态（应用启动时调用）。
+  Future<void> restoreStatuses() => _service.restoreStatuses();
+
+  /// 本端账本中按设备分组的已知事件序号缺口。
+  Map<String, List<SyncSeqGap>> gapRanges() => _service.ledger.gapRanges();
 
   /// 与一台已配对设备执行一次同步。
   ///

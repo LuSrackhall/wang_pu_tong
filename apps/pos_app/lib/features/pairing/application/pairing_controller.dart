@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
@@ -11,12 +13,24 @@ import '../../store_identity/data/store_identity_service.dart';
 import '../data/mdns_peer_discovery_service.dart';
 import '../data/pairing_local_store.dart';
 import '../data/pairing_repository.dart';
+import '../data/pairing_secure_store.dart';
 import '../data/peer_discovery_service.dart';
 
-/// 配对资料本地存储。
-final pairingLocalStoreProvider = Provider<PairingLocalStore>(
-  (Ref ref) => FilePairingLocalStore(),
-);
+/// 配对资料本地存储：非 macOS 优先系统安全存储，并迁移旧版明文文件。
+///
+/// macOS 的 flutter_secure_storage legacy keychain 在无交互的 CI 会话里会
+/// 弹出系统 keychain 授权对话框并永久阻塞（ad-hoc 构建每次签名身份都变），
+/// 因此 macOS 改用 App Sandbox 容器内的文件存储。
+final pairingLocalStoreProvider = Provider<PairingLocalStore>((Ref ref) {
+  final FilePairingLocalStore fileStore = FilePairingLocalStore();
+  if (defaultTargetPlatform == TargetPlatform.macOS) {
+    return fileStore;
+  }
+  return SecurePairingLocalStore(
+    secretStore: const FlutterPairingSecretStore(),
+    legacyStore: fileStore,
+  );
+});
 
 /// 本机可被对端尝试的局域网地址（同步默认端口 8765）。
 final localAddressesProvider = FutureProvider<List<String>>((Ref ref) async {
@@ -40,10 +54,7 @@ final pairingRepositoryProvider = FutureProvider<PairingRepository>((
   Ref ref,
 ) async {
   final eventStore = await ref.watch(eventStoreProvider.future);
-  final String? deviceId = eventStore.meta('device_id');
-  if (deviceId == null || deviceId.isEmpty) {
-    throw StateError('账本缺少 device_id，无法建立设备身份');
-  }
+  final String deviceId = ensureDeviceId(eventStore);
   final StoreIdentity identity = StoreIdentityService().ensureInitialized(
     eventStore,
   );
@@ -165,6 +176,7 @@ class PairingController extends AsyncNotifier<PairingState> {
       localDeviceId: config.identity.deviceId,
       localStoreId: repository.storeId,
     );
+    await invite.validateSignature();
     final PairedDevice device = PairedDevice(
       deviceId: invite.deviceId,
       displayName: invite.deviceName,
@@ -225,7 +237,7 @@ class PairingController extends AsyncNotifier<PairingState> {
     final PairingState? current = state.value;
     if (current != null) {
       state = AsyncData(
-        current.copyWith(invite: _createInvite(config.identity)),
+        current.copyWith(invite: await _createInvite(config.identity)),
       );
     }
     final PeerDiscoveryService? discovery = _discovery;
@@ -288,19 +300,21 @@ class PairingController extends AsyncNotifier<PairingState> {
     state = AsyncData(
       current.copyWith(
         identity: updated.identity,
-        invite: _createInvite(updated.identity),
+        invite: await _createInvite(updated.identity),
       ),
     );
   }
 
   /// 重新生成配对码（新 nonce 与有效期）。
-  void refreshInvite() {
+  Future<void> refreshInvite() async {
     final PairingState? current = state.value;
     final PairingConfig? config = _config;
     if (current == null || config == null) {
       return;
     }
-    state = AsyncData(current.copyWith(invite: _createInvite(config.identity)));
+    state = AsyncData(
+      current.copyWith(invite: await _createInvite(config.identity)),
+    );
   }
 
   /// 为已配对设备手工设置 IP 兜底地址。
@@ -391,21 +405,21 @@ class PairingController extends AsyncNotifier<PairingState> {
     return true;
   }
 
-  PairingState _stateFrom(PairingConfig config) {
+  Future<PairingState> _stateFrom(PairingConfig config) async {
     return PairingState(
       identity: config.identity,
-      invite: _createInvite(config.identity),
+      invite: await _createInvite(config.identity),
       pairedDevices: config.registry.devices,
       discoveredPeers: const <DiscoveredPeer>[],
     );
   }
 
-  PairingInvite _createInvite(DeviceIdentity identity) {
+  Future<PairingInvite> _createInvite(DeviceIdentity identity) {
     final PairingRepository? repository = _repository;
     if (repository == null) {
       throw StateError('配对信息尚未加载完成');
     }
-    return PairingInvite.create(
+    return PairingInvite.createSigned(
       identity: identity,
       storeId: repository.storeId,
       addresses: _addresses,

@@ -1,5 +1,6 @@
 import '../event.dart';
 import '../hlc.dart';
+import '../money.dart';
 import 'projection_support.dart';
 
 /// 商品目录中的当前记录。
@@ -12,7 +13,7 @@ final class ProductRecord {
     required String name,
     required String category,
     required String unit,
-    required num currentPrice,
+    required Money currentPrice,
     required this.active,
     required String createdEventId,
     required DateTime createdAt,
@@ -39,7 +40,7 @@ final class ProductRecord {
   String _name;
   String _category;
   String _unit;
-  num _currentPrice;
+  Money _currentPrice;
   bool active;
   String _createdEventId;
   bool _hasCreation;
@@ -51,7 +52,7 @@ final class ProductRecord {
   String get name => _name;
   String get category => _category;
   String get unit => _unit;
-  num get currentPrice => _currentPrice;
+  Money get currentPrice => _currentPrice;
   String get createdEventId => _createdEventId;
   DateTime get createdAt => _createdAt;
   bool get hasCreation => _hasCreation;
@@ -64,7 +65,8 @@ final class ProductRecord {
     'name': _name,
     'category': _category,
     'unit': _unit,
-    'current_price': _currentPrice,
+    'current_price': _currentPrice.toYuan(),
+    'current_price_cents': _currentPrice.cents,
     'active': active,
     'created_event_id': _createdEventId,
     'created_at': createdAt.toUtc().toIso8601String(),
@@ -98,7 +100,7 @@ final class ProductRecord {
       name: projectionString(json, 'name'),
       category: projectionString(json, 'category'),
       unit: projectionString(json, 'unit'),
-      currentPrice: projectionNumber(json, 'current_price'),
+      currentPrice: projectionMoney(json, 'current_price'),
       active: json['active'] == true,
       createdEventId: projectionString(json, 'created_event_id'),
       createdAt: DateTime.parse(projectionString(json, 'created_at')).toUtc(),
@@ -140,7 +142,7 @@ final class ProductRecord {
     _fieldVersions['active'] = hlc;
   }
 
-  void _setPrice(num value, Hlc hlc) {
+  void _setPrice(Money value, Hlc hlc) {
     final existing = _priceVersion;
     if (existing != null && hlc.compareTo(existing) <= 0) {
       return;
@@ -180,8 +182,8 @@ final class PriceChangeRecord {
   });
 
   final String productId;
-  final num oldPrice;
-  final num newPrice;
+  final Money oldPrice;
+  final Money newPrice;
   final String effectiveAt;
   final String operatorId;
   final String eventId;
@@ -190,8 +192,10 @@ final class PriceChangeRecord {
 
   Map<String, Object?> toJson() => <String, Object?>{
     'product_id': productId,
-    'old_price': oldPrice,
-    'new_price': newPrice,
+    'old_price': oldPrice.toYuan(),
+    'old_price_cents': oldPrice.cents,
+    'new_price': newPrice.toYuan(),
+    'new_price_cents': newPrice.cents,
     'effective_at': effectiveAt,
     'operator_id': operatorId,
     'event_id': eventId,
@@ -206,8 +210,8 @@ final class PriceChangeRecord {
     }
     return PriceChangeRecord(
       productId: projectionString(json, 'product_id'),
-      oldPrice: projectionNumber(json, 'old_price'),
-      newPrice: projectionNumber(json, 'new_price'),
+      oldPrice: projectionMoney(json, 'old_price'),
+      newPrice: projectionMoney(json, 'new_price'),
       effectiveAt: projectionString(json, 'effective_at'),
       operatorId: projectionString(json, 'operator_id'),
       eventId: projectionString(json, 'event_id'),
@@ -343,7 +347,7 @@ final class ProductProjection {
         name: '',
         category: '',
         unit: '',
-        currentPrice: 0,
+        currentPrice: Money.zero,
         active: true,
         createdEventId: '',
         createdAt: event.occurredAt,
@@ -368,7 +372,7 @@ final class ProductProjection {
       event.hlc,
     );
     record._setField('unit', projectionString(payload, 'unit'), event.hlc);
-    record._setPrice(projectionNumber(payload, 'initial_price'), event.hlc);
+    record._setPrice(projectionMoney(payload, 'initial_price'), event.hlc);
     record._observe(event.hlc);
   }
 
@@ -377,8 +381,8 @@ final class ProductProjection {
     final productId = projectionString(payload, 'product_id');
     final change = PriceChangeRecord(
       productId: productId,
-      oldPrice: projectionNumber(payload, 'old_price'),
-      newPrice: projectionNumber(payload, 'new_price'),
+      oldPrice: projectionMoney(payload, 'old_price'),
+      newPrice: projectionMoney(payload, 'new_price'),
       effectiveAt: projectionString(payload, 'effective_at'),
       operatorId: projectionString(payload, 'operator_id'),
       eventId: event.eventId,

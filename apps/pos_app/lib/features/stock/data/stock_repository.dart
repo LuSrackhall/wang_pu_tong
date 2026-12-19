@@ -72,11 +72,7 @@ class StockRepository {
     DateTime Function()? clock,
   }) {
     final StoreIdentity identity = ensureStoreIdentity(eventStore);
-    String? deviceId = eventStore.meta('device_id');
-    if (deviceId == null || deviceId.isEmpty) {
-      deviceId = newEventId();
-      eventStore.setMeta('device_id', deviceId);
-    }
+    final String deviceId = ensureDeviceId(eventStore);
     return StockRepository(
       eventStore: eventStore,
       projectionStore: SqliteProjectionStore(eventStore),
@@ -161,6 +157,10 @@ class StockRepository {
     final String normalizedAuthorizer = authorizedBy.trim();
     if (direction == StockDirection.stocktake && normalizedAuthorizer.isEmpty) {
       throw ArgumentError('盘点必须填写授权人');
+    }
+    if (direction == StockDirection.stocktake &&
+        !_permissions.canPerformSensitiveOperations) {
+      throw StockPermissionException('当前员工角色无盘点权限，请切换老板角色');
     }
     if (direction == StockDirection.stocktake &&
         !_permissions.verifyManagerPin(authorizationCode)) {

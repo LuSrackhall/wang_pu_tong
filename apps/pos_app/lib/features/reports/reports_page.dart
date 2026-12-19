@@ -1,8 +1,12 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:ledger_core/ledger_core.dart';
 
 import '../backup/data/backup_file_service.dart';
+import '../settings/application/staff_role_controller.dart';
+import '../settings/domain/staff_role.dart';
+import '../sync/sync_status_page.dart';
 import 'data/report_export_service.dart';
 import 'data/report_repository.dart';
 import 'data/report_repository_provider.dart';
@@ -47,6 +51,24 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final StaffRole staffRole =
+        ref.watch(staffRoleProvider).value ?? StaffRole.owner;
+    if (!staffRole.canViewReports) {
+      return _scaffold(
+        const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(Icons.lock_outline, size: 48),
+              SizedBox(height: 12),
+              Text('仅老板可查看报表', key: ValueKey<String>('reports-owner-only')),
+              SizedBox(height: 4),
+              Text('请先在设置页切换为老板角色'),
+            ],
+          ),
+        ),
+      );
+    }
     final ReportDataSource? injected = widget.dataSource;
     if (injected != null) {
       if (!identical(_boundDataSource, injected)) {
@@ -140,7 +162,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
               }
               final _ReportsViewData data = snapshot.data!;
               return DefaultTabController(
-                length: 5,
+                length: 6,
                 child: Column(
                   children: <Widget>[
                     _ReportsHeader(
@@ -158,6 +180,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                         Tab(text: '设备'),
                         Tab(text: '支付方式'),
                         Tab(text: '差异'),
+                        Tab(text: '同步差异'),
                       ],
                     ),
                     Expanded(
@@ -168,6 +191,10 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                           _DeviceTab(reports: data.bundle.deviceReports),
                           _PaymentTab(bundle: data.bundle),
                           _DiscrepancyTab(entries: data.bundle.discrepancies),
+                          _SyncDiscrepancyTab(
+                            entries: data.bundle.syncDiscrepancies,
+                            eventCount: data.bundle.eventCount,
+                          ),
                         ],
                       ),
                     ),
@@ -636,6 +663,106 @@ class _DiscrepancyTab extends StatelessWidget {
   }
 }
 
+class _SyncDiscrepancyTab extends ConsumerWidget {
+  const _SyncDiscrepancyTab({required this.entries, required this.eventCount});
+
+  final List<SyncDiscrepancyEntry> entries;
+  final int eventCount;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final Color color = Theme.of(context).colorScheme.error;
+    final Widget header = Card(
+      key: const ValueKey<String>('sync-pending-queue'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                const Icon(Icons.sync_outlined),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '待同步事件队列',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                Text(
+                  '本地账本 $eventCount 条',
+                  key: const ValueKey<String>('sync-pending-count'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text('本地账本事件已保存在本机，断网也能正常收银；到「设置 → 同步状态」可查看各设备链路并手动同步。'),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                key: const ValueKey<String>('sync-diff-goto-sync'),
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SyncStatusPage(),
+                  ),
+                ),
+                icon: const Icon(Icons.sync),
+                label: const Text('前往同步状态'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (entries.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          header,
+          const _EmptyState(text: '未发现同步差异'),
+        ],
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        header,
+        for (final SyncDiscrepancyEntry entry in entries)
+          Card(
+            key: ValueKey<String>(
+              'sync-gap-${entry.deviceId}-${entry.startSeq}-${entry.endSeq}',
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(Icons.report_problem_outlined, color: color),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '同步差异 · ${entry.deviceId}',
+                          style: Theme.of(
+                            context,
+                          ).textTheme.titleSmall?.copyWith(color: color),
+                        ),
+                      ),
+                      Text('缺失 ${entry.missingCount} 条'),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text('事件序号缺口：seq ${entry.startSeq}–${entry.endSeq}'),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _SectionCard extends StatelessWidget {
   const _SectionCard({required this.title, required this.child});
 
@@ -664,7 +791,7 @@ class _SectionCard extends StatelessWidget {
 class _PaymentSummary extends StatelessWidget {
   const _PaymentSummary({required this.totals});
 
-  final Map<String, num> totals;
+  final Map<String, Money> totals;
 
   @override
   Widget build(BuildContext context) {
@@ -675,7 +802,7 @@ class _PaymentSummary extends StatelessWidget {
 class _PaymentLines extends StatelessWidget {
   const _PaymentLines({required this.totals});
 
-  final Map<String, num> totals;
+  final Map<String, Money> totals;
 
   @override
   Widget build(BuildContext context) {
@@ -750,12 +877,11 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-String _money(num value) =>
-    (value.abs() < moneyEpsilon ? 0 : value).toStringAsFixed(2);
+String _money(Money value) => value.toStringAsFixed(2);
 
-String _optionalMoney(num? value) => value == null ? '—' : _money(value);
+String _optionalMoney(Money? value) => value == null ? '—' : _money(value);
 
-String _paymentText(Map<String, num> totals) {
+String _paymentText(Map<String, Money> totals) {
   if (totals.isEmpty) {
     return '无';
   }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
+import '../checkout/data/checkout_repository_provider.dart';
 import 'application/shift_controller.dart';
 import 'data/shift_repository.dart';
 import 'data/shift_repository_provider.dart';
@@ -134,10 +135,21 @@ class _ShiftPageState extends ConsumerState<ShiftPage> {
   }
 
   Future<void> _close(BuildContext context, ShiftRecord shift) async {
+    final checkoutRepository = await ref.read(
+      checkoutRepositoryProvider.future,
+    );
+    if (checkoutRepository.hasPendingCart()) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('购物车还有未结商品，请先挂单或清空后再关班')));
+      }
+      return;
+    }
     final ShiftRepository repository = await ref.read(
       shiftRepositoryProvider.future,
     );
-    final num expectedCash =
+    final Money expectedCash =
         repository.expectedCashFor(shift.shiftId) ?? shift.openingCash;
     if (!context.mounted) {
       return;

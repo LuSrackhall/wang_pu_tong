@@ -15,6 +15,9 @@
 | 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50264039338 | wpt-kfuq8 | 产品缺陷 | wpt-kfuq8 | 已判定 |
 | 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50264039338 | wpt-l14kw | 产品缺陷 | wpt-l14kw | 已判定 |
 | 2026-12-18 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50264039338 | wpt-1o5si | 其它 | wpt-1o5si | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441755429 | wpt-9lyto | 产品缺陷 | wpt-9lyto | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441760721 | wpt-8jums | 产品缺陷 | wpt-8jums | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441769222 | wpt-69af5 | 产品缺陷 | wpt-69af5 | 已判定 |
 
 - 日期：YYYY-MM-DD
 - LLM run：LLM 用户视角 E2E 的 run 链接或 run id

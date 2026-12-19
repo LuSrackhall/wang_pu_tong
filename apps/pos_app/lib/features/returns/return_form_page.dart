@@ -27,6 +27,7 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
   );
   final TextEditingController _authorizerController = TextEditingController();
   final TextEditingController _pinController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   String _refundMethod = PaymentMethods.cash;
   String? _initializedSaleId;
   String? _errorText;
@@ -41,7 +42,19 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
     _operatorController.dispose();
     _authorizerController.dispose();
     _pinController.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _revealAuthorization() async {
+    if (!_scrollController.hasClients) {
+      return;
+    }
+    await _scrollController.animateTo(
+      0,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
   }
 
   void _ensureControllers(SaleReturnView view) {
@@ -87,6 +100,12 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
       setState(() => _errorText = '请填写至少一件商品的退货数量');
       return;
     }
+    if (_authorizerController.text.trim().isEmpty ||
+        _pinController.text.trim().isEmpty) {
+      setState(() => _errorText = '此操作需管理授权：请填写授权人与管理授权码');
+      await _revealAuthorization();
+      return;
+    }
 
     setState(() {
       _busy = true;
@@ -113,11 +132,13 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
         _busy = false;
         _errorText = error.message;
       });
+      await _revealAuthorization();
     } catch (error) {
       setState(() {
         _busy = false;
         _errorText = '$error';
       });
+      await _revealAuthorization();
     }
   }
 
@@ -145,18 +166,38 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton(
-            key: const ValueKey<String>('return-submit'),
-            onPressed: _busy || view.value == null
-                ? null
-                : () => _submit(view.value!),
-            child: _busy
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('确认退货'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  Text(
+                    '此操作需管理授权',
+                    key: const ValueKey<String>('return-auth-hint'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  TextButton(
+                    key: const ValueKey<String>('return-auth-hint-action'),
+                    onPressed: _revealAuthorization,
+                    child: const Text('去填写'),
+                  ),
+                ],
+              ),
+              FilledButton(
+                key: const ValueKey<String>('return-submit'),
+                onPressed: _busy || view.value == null
+                    ? null
+                    : () => _submit(view.value!),
+                child: _busy
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('确认退货'),
+              ),
+            ],
           ),
         ),
       ),
@@ -165,6 +206,7 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
 
   Widget _buildForm(SaleReturnView view) {
     return ListView(
+      controller: _scrollController,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
       children: <Widget>[
         Card(
@@ -186,6 +228,46 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
               ],
             ),
           ),
+        ),
+        const SizedBox(height: 8),
+        Column(
+          key: const ValueKey<String>('return-auth-section'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text('管理授权', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+              '此操作需管理授权：请填写授权人与管理授权码',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 4),
+            TextField(
+              key: const ValueKey<String>('return-authorized-by-field'),
+              controller: _authorizerController,
+              decoration: const InputDecoration(
+                labelText: '授权人',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey<String>('return-pin-field'),
+              controller: _pinController,
+              decoration: const InputDecoration(
+                labelText: '管理授权码',
+                border: OutlineInputBorder(),
+              ),
+              obscureText: true,
+            ),
+            if (_errorText != null) ...<Widget>[
+              const SizedBox(height: 12),
+              Text(
+                _errorText!,
+                key: const ValueKey<String>('return-form-error'),
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+          ],
         ),
         const SizedBox(height: 8),
         Text('选择退货商品', style: Theme.of(context).textTheme.titleMedium),
@@ -234,33 +316,6 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
             border: OutlineInputBorder(),
           ),
         ),
-        const SizedBox(height: 12),
-        TextField(
-          key: const ValueKey<String>('return-authorized-by-field'),
-          controller: _authorizerController,
-          decoration: const InputDecoration(
-            labelText: '授权人',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          key: const ValueKey<String>('return-pin-field'),
-          controller: _pinController,
-          decoration: const InputDecoration(
-            labelText: '管理授权码',
-            border: OutlineInputBorder(),
-          ),
-          obscureText: true,
-        ),
-        if (_errorText != null) ...<Widget>[
-          const SizedBox(height: 12),
-          Text(
-            _errorText!,
-            key: const ValueKey<String>('return-form-error'),
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        ],
       ],
     );
   }

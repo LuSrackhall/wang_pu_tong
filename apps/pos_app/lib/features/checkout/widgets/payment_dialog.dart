@@ -1,6 +1,8 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import 'package:ledger_core/ledger_core.dart';
+
 import '../domain/checkout_models.dart';
 import '../../products/product_formatters.dart';
 
@@ -13,17 +15,13 @@ class PaymentDialogResult {
 }
 
 /// 弹出结账收款对话框；取消时返回 null。
-///
-/// [operatorId] 为默认操作人，通常取当前开班操作员；为空时回退为「店员」。
 Future<PaymentDialogResult?> showCheckoutPaymentDialog(
   BuildContext context, {
-  required num total,
-  String? operatorId,
+  required Money total,
 }) {
   return showDialog<PaymentDialogResult>(
     context: context,
-    builder: (BuildContext context) =>
-        _CheckoutPaymentDialog(total: total, operatorId: operatorId),
+    builder: (BuildContext context) => _CheckoutPaymentDialog(total: total),
   );
 }
 
@@ -35,10 +33,9 @@ class _PaymentRow {
 }
 
 class _CheckoutPaymentDialog extends StatefulWidget {
-  const _CheckoutPaymentDialog({required this.total, this.operatorId});
+  const _CheckoutPaymentDialog({required this.total});
 
-  final num total;
-  final String? operatorId;
+  final Money total;
 
   @override
   State<_CheckoutPaymentDialog> createState() => _CheckoutPaymentDialogState();
@@ -52,10 +49,7 @@ class _CheckoutPaymentDialogState extends State<_CheckoutPaymentDialog> {
   @override
   void initState() {
     super.initState();
-    final String operator = widget.operatorId?.trim() ?? '';
-    _operatorController = TextEditingController(
-      text: operator.isEmpty ? '店员' : operator,
-    );
+    _operatorController = TextEditingController(text: '店员');
     _rows = <_PaymentRow>[
       _PaymentRow(
         method: PaymentMethods.cash,
@@ -75,15 +69,15 @@ class _CheckoutPaymentDialogState extends State<_CheckoutPaymentDialog> {
     super.dispose();
   }
 
-  num get _enteredTotal {
-    num sum = 0;
+  Money get _enteredTotal {
+    Money sum = Money.zero;
     for (final row in _rows) {
-      sum += double.tryParse(row.controller.text.trim()) ?? 0;
+      sum += Money.tryParseYuan(row.controller.text.trim()) ?? Money.zero;
     }
     return sum;
   }
 
-  num get _remaining => roundMoney(widget.total - _enteredTotal);
+  Money get _remaining => widget.total - _enteredTotal;
 
   @override
   Widget build(BuildContext context) {
@@ -219,7 +213,7 @@ class _CheckoutPaymentDialogState extends State<_CheckoutPaymentDialog> {
         _PaymentRow(
           method: PaymentMethods.wechat,
           controller: TextEditingController(
-            text: remaining > 0 ? remaining.toStringAsFixed(2) : '',
+            text: remaining.cents > 0 ? remaining.toStringAsFixed(2) : '',
           ),
         ),
       );
@@ -234,15 +228,14 @@ class _CheckoutPaymentDialogState extends State<_CheckoutPaymentDialog> {
     }
     final payments = <CheckoutPayment>[];
     for (final row in _rows) {
-      final amount = double.tryParse(row.controller.text.trim());
-      if (amount == null || amount <= 0) {
+      final amount = Money.tryParseYuan(row.controller.text.trim());
+      if (amount == null || amount.cents <= 0) {
         setState(() => _errorText = '请填写大于 0 的收款金额');
         return;
       }
       payments.add(CheckoutPayment(method: row.method, amount: amount));
     }
-    final difference = roundMoney(_enteredTotal - widget.total);
-    if (difference.abs() > 0.005) {
+    if (_enteredTotal != widget.total) {
       setState(() => _errorText = '收款金额合计必须等于应收金额');
       return;
     }

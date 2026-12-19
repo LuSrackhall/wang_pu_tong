@@ -25,6 +25,7 @@ void main() {
 
   setUp(() {
     store = SqliteEventStore(openInMemoryLedgerDatabase());
+    store.setMeta(CheckoutPermissions.managerPinMetaKey, '8888');
     productRepository = ProductRepository(
       eventStore: store,
       projectionStore: SqliteProjectionStore(store),
@@ -84,7 +85,7 @@ void main() {
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
-      initialPrice: 3.5,
+      initialPrice: Money.fromYuan(3.5),
     );
   }
 
@@ -101,7 +102,7 @@ void main() {
 
   testWidgets('扫码/手输条码→改数量→授权改价→现金结账完整流程', (WidgetTester tester) async {
     final product = createProduct();
-    shiftRepository.openShift(operatorId: '店员', openingCash: 0);
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     await pumpCheckout(tester);
 
     expect(find.text('购物车为空'), findsOneWidget);
@@ -134,6 +135,8 @@ void main() {
       find.byKey(ValueKey<String>('checkout-price-${product.productId}')),
     );
     await tester.pumpAndSettle();
+    expect(find.text('本单优惠价（需管理授权）'), findsOneWidget);
+    expect(find.text('仅本单生效，不修改商品档案的售价。'), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey<String>('checkout-price-field')),
       '3.00',
@@ -151,7 +154,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('改价成功'), findsOneWidget);
+    expect(find.text('本单优惠价已生效'), findsOneWidget);
+    expect(productRepository.priceHistory(product.productId), isEmpty);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))
@@ -187,22 +191,6 @@ void main() {
         (payload['payments']! as List<Object?>).single! as Map<String, Object?>;
     expect(payment['method'], 'cash');
     expect(payment['amount'], 6);
-  });
-
-  testWidgets('结账收款操作人默认继承开班操作员', (WidgetTester tester) async {
-    createProduct();
-    shiftRepository.openShift(operatorId: '王小明', openingCash: 0);
-    await pumpCheckout(tester);
-    await addBarcode(tester);
-
-    await tester.tap(find.byKey(const ValueKey<String>('checkout-pay')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('结账收款'), findsOneWidget);
-    final TextFormField operatorField = tester.widget<TextFormField>(
-      find.byKey(const ValueKey<String>('checkout-payment-operator')),
-    );
-    expect(operatorField.controller!.text, '王小明');
   });
 
   testWidgets('挂单与取单完整流程', (WidgetTester tester) async {
@@ -275,11 +263,11 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(AlertDialog),
-        matching: find.text('管理授权码不正确，改价未生效'),
+        matching: find.text('管理授权码不正确，本单优惠价未生效'),
       ),
       findsOneWidget,
     );
-    expect(find.text('改价（需管理授权）'), findsOneWidget);
+    expect(find.text('本单优惠价（需管理授权）'), findsOneWidget);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))
@@ -296,7 +284,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('改价成功'), findsOneWidget);
+    expect(find.text('本单优惠价已生效'), findsOneWidget);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))
@@ -334,7 +322,7 @@ void main() {
 
   testWidgets('结账成功后显示收款成功确认：流水号、找零与查看小票入口', (WidgetTester tester) async {
     createProduct();
-    shiftRepository.openShift(operatorId: '店员', openingCash: 0);
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     await pumpCheckout(tester);
     await addBarcode(tester);
 
@@ -386,6 +374,79 @@ void main() {
     expect(
       find.byKey(const ValueKey<String>('checkout-success-panel')),
       findsNothing,
+    );
+  });
+
+  testWidgets('小屏键盘弹起时本单优惠价对话框可滚动不溢出', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(402 * 3, 874 * 3);
+    tester.view.devicePixelRatio = 3.0;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 400 * 3);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+
+    final product = createProduct();
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
+    await pumpCheckout(tester);
+    await addBarcode(tester);
+
+    await tester.tap(
+      find.byKey(ValueKey<String>('checkout-price-${product.productId}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('本单优惠价（需管理授权）'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('库存不足时购物车行显示库存不足警告', (WidgetTester tester) async {
+    final product = createProduct();
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
+    await pumpCheckout(tester);
+    await addBarcode(tester);
+
+    expect(
+      find.byKey(
+        ValueKey<String>('checkout-stock-warning-${product.productId}'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('库存不足：当前库存 0 件，本单 1 件'), findsOneWidget);
+  });
+
+  testWidgets('库存充足时购物车行不显示库存不足警告', (WidgetTester tester) async {
+    final product = productRepository.createProduct(
+      sku: '6901234567890',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+      initialStock: 5,
+    );
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
+    await pumpCheckout(tester);
+    await addBarcode(tester);
+
+    expect(
+      find.byKey(
+        ValueKey<String>('checkout-stock-warning-${product.productId}'),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('手机窄屏收银页首屏显示离线提示且不溢出', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 1979);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await pumpCheckout(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey<String>('checkout-offline-banner')),
+      findsOneWidget,
     );
   });
 }

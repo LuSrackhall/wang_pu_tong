@@ -16,9 +16,10 @@ class ShiftCloseResultPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ShiftRecord shift = report.shift;
-    final num expectedCash = shift.reportedExpectedCash ?? report.expectedCash;
-    final num closingCash = shift.closingCash ?? 0;
-    final num variance = shift.reportedVariance ?? closingCash - expectedCash;
+    final Money expectedCash =
+        shift.reportedExpectedCash ?? report.expectedCash;
+    final Money closingCash = shift.closingCash ?? Money.zero;
+    final Money variance = shift.reportedVariance ?? closingCash - expectedCash;
     final SalesSummary sales = report.sales;
     return Semantics(
       liveRegion: true,
@@ -87,5 +88,4 @@ class ShiftCloseResultPanel extends StatelessWidget {
 
 String _shortId(String id) => id.length <= 8 ? id : id.substring(0, 8);
 
-String _money(num value) =>
-    (value.abs() < 0.005 ? 0 : value).toStringAsFixed(2);
+String _money(Money value) => value.toStringAsFixed(2);

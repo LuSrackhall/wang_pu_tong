@@ -20,7 +20,7 @@ void main() {
     );
     expect(kRetailBarcodeFormats, contains(BarcodeFormat.code39));
     expect(kRetailBarcodeFormats, contains(BarcodeFormat.code93));
-    expect(kRetailBarcodeFormats, contains(BarcodeFormat.itf));
+    expect(kRetailBarcodeFormats, contains(BarcodeFormat.itf14));
     expect(kRetailBarcodeFormats, contains(BarcodeFormat.codabar));
     expect(kRetailBarcodeFormats, isNot(contains(BarcodeFormat.unknown)));
     expect(isRetailBarcodeFormat(BarcodeFormat.ean13), isTrue);

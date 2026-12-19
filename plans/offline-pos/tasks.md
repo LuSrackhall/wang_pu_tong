@@ -730,7 +730,7 @@ convoys:
         description: |
           提供 tools/feedback/file_issue.sh 从导出反馈包一键创建 GitHub Issue（标题含反馈编号、正文去除联系方式、自动标签）；Issue 模板增加反馈编号字段并禁止联系方式字段；扩展 CI 静态检查与脚本自测；更新 docs/feedback.md、triage-rubric.md 与 ADR-0007。
         acceptance_criteria:
-          - file_issue.sh 支持 --dry-run 与 --repo，解析 frontmatter，标题为 [反馈] <编号> <摘要>，标签 source:user-feedback、needs-triage
+          - file_issue.sh 支持 --dry-run 与 --repo，解析 frontmatter，标题为 [反馈] <编号> <摘要>，标签 source:user-feedback｜用户反馈来源、needs-triage｜待分诊
           - 脚本从正文移除联系方式行，dry-run 输出不含联系方式
           - 模板包含 feedback-id 输入，不再包含 contact 输入
           - tools/ci/check-feedback-template.sh 新增 feedback-id 存在与 contact 禁入断言并通过
@@ -763,10 +763,10 @@ convoys:
         type: task
         priority: P1
         description: |
-          新增 services/feedback_relay Worker：POST /v1/feedback 校验反馈编号/类型/描述/正文大小，使用服务端 GitHub PAT 创建 Issue（标签 source:user-feedback、needs-triage），GET /health；不记录正文与联系方式。提供 Node 单元测试、wrangler 配置与 tools/feedback/deploy_relay.sh 部署脚本（支持 --dry-run 与 secret 写入）。
+          新增 services/feedback_relay Worker：POST /v1/feedback 校验反馈编号/类型/描述/正文大小，使用服务端 GitHub PAT 创建 Issue（标签 source:user-feedback｜用户反馈来源、needs-triage｜待分诊），GET /health；不记录正文与联系方式。提供 Node 单元测试、wrangler 配置与 tools/feedback/deploy_relay.sh 部署脚本（支持 --dry-run 与 secret 写入）。
         acceptance_criteria:
           - Worker 接收合法反馈并返回 issue_number/issue_url；非法编号/空描述/超大正文返回 4xx
-          - 标题为 [反馈] <编号> <摘要>，标签为 source:user-feedback、needs-triage，正文使用公开版 Markdown 且不含联系方式
+          - 标题为 [反馈] <编号> <摘要>，标签为 source:user-feedback｜用户反馈来源、needs-triage｜待分诊，正文使用公开版 Markdown 且不含联系方式
           - GET /health 可用；不打印请求正文或 token
           - node --test services/feedback_relay/test/*.test.js 通过
           - deploy_relay.sh 支持 --dry-run，部署时写入 GITHUB_TOKEN 与 APP_TOKEN Secret

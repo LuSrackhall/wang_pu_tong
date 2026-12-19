@@ -1,19 +1,20 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:ledger_core/ledger_core.dart';
 
 /// 开班对话框提交内容。
 class OpenShiftRequest {
   const OpenShiftRequest({required this.operatorId, required this.openingCash});
 
   final String operatorId;
-  final num openingCash;
+  final Money openingCash;
 }
 
 /// 关班对话框提交内容。
 class CloseShiftRequest {
   const CloseShiftRequest({required this.closingCash, this.varianceReason});
 
-  final num closingCash;
+  final Money closingCash;
 
   /// 现金差异原因；实收现金与应有现金一致时为 null。
   final String? varianceReason;
@@ -31,7 +32,7 @@ Future<OpenShiftRequest?> showOpenShiftDialog(BuildContext context) {
 Future<CloseShiftRequest?> showCloseShiftDialog(
   BuildContext context, {
   required String shiftId,
-  required num expectedCash,
+  required Money expectedCash,
 }) {
   return showDialog<CloseShiftRequest>(
     context: context,
@@ -65,12 +66,12 @@ class _OpenShiftDialogState extends State<_OpenShiftDialog> {
 
   void _submit() {
     final String operator = _operatorController.text.trim();
-    final num? cash = num.tryParse(_cashController.text.trim());
+    final Money? cash = Money.tryParseYuan(_cashController.text.trim());
     if (operator.isEmpty) {
       setState(() => _errorText = '操作人不能为空');
       return;
     }
-    if (cash == null || cash < 0) {
+    if (cash == null || cash.isNegative) {
       setState(() => _errorText = '开班现金不能为负数');
       return;
     }
@@ -133,7 +134,7 @@ class _CloseShiftDialog extends StatefulWidget {
   const _CloseShiftDialog({required this.shiftId, required this.expectedCash});
 
   final String shiftId;
-  final num expectedCash;
+  final Money expectedCash;
 
   @override
   State<_CloseShiftDialog> createState() => _CloseShiftDialogState();
@@ -149,21 +150,21 @@ class _CloseShiftDialogState extends State<_CloseShiftDialog> {
     super.dispose();
   }
 
-  num? get _enteredCash => num.tryParse(_cashController.text.trim());
+  Money? get _enteredCash => Money.tryParseYuan(_cashController.text.trim());
 
-  num? get _variance {
-    final num? cash = _enteredCash;
+  Money? get _variance {
+    final Money? cash = _enteredCash;
     return cash == null ? null : cash - widget.expectedCash;
   }
 
   Future<void> _submit() async {
-    final num? cash = _enteredCash;
-    if (cash == null || cash < 0) {
+    final Money? cash = _enteredCash;
+    if (cash == null || cash.isNegative) {
       setState(() => _errorText = '实收现金不能为负数');
       return;
     }
-    final num variance = cash - widget.expectedCash;
-    if (variance.abs() < _cashVarianceEpsilon) {
+    final Money variance = cash - widget.expectedCash;
+    if (variance.isZero) {
       Navigator.of(context).pop(CloseShiftRequest(closingCash: cash));
       return;
     }
@@ -185,7 +186,7 @@ class _CloseShiftDialogState extends State<_CloseShiftDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final num? variance = _variance;
+    final Money? variance = _variance;
     return AlertDialog(
       title: const Text('关班'),
       content: Column(
@@ -239,8 +240,6 @@ class _CloseShiftDialogState extends State<_CloseShiftDialog> {
   }
 }
 
-const num _cashVarianceEpsilon = 0.005;
-
 /// 关班现金差异二次确认：必须填写差异原因后才能确认关班。
 class _CloseShiftVarianceDialog extends StatefulWidget {
   const _CloseShiftVarianceDialog({
@@ -249,9 +248,9 @@ class _CloseShiftVarianceDialog extends StatefulWidget {
     required this.variance,
   });
 
-  final num closingCash;
-  final num expectedCash;
-  final num variance;
+  final Money closingCash;
+  final Money expectedCash;
+  final Money variance;
 
   @override
   State<_CloseShiftVarianceDialog> createState() =>

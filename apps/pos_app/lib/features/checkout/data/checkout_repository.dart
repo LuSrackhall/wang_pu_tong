@@ -52,10 +52,7 @@ class CheckoutRepository {
   }) {
     final productRepository = ProductRepository.open(eventStore, clock: clock);
     final StoreIdentity identity = ensureStoreIdentity(eventStore);
-    final deviceId = eventStore.meta('device_id');
-    if (deviceId == null || deviceId.isEmpty) {
-      throw StateError('账本缺少 device_id');
-    }
+    final String deviceId = ensureDeviceId(eventStore);
     return CheckoutRepository(
       eventStore: eventStore,
       localStore: CheckoutLocalStore(eventStore.database),
@@ -101,9 +98,19 @@ class CheckoutRepository {
   /// 全部商品，供手动选择商品等场景使用。
   List<ProductRecord> listProducts() => _productRepository.listProducts();
 
+  /// 指定商品当前投影库存。
+  num stockForProduct(String productId) =>
+      _productRepository.stockForProduct(productId);
+
   /// 当前购物车草稿；不存在时新建一个空草稿。
   CartDraft loadOrCreateActiveDraft() {
     return _localStore.activeDraft() ?? createDraft();
+  }
+
+  /// 当前购物车草稿是否还有未结商品。
+  bool hasPendingCart() {
+    final CartDraft? draft = _localStore.activeDraft();
+    return draft != null && draft.lines.isNotEmpty;
   }
 
   /// 新建空购物车草稿并立即落盘。
@@ -176,8 +183,12 @@ class CheckoutRepository {
   /// 校验管理授权码。
   bool verifyManagerPin(String pin) => _permissions.verifyManagerPin(pin);
 
-  /// 是否已设置过管理授权码（未设置时使用默认授权码）。
+  /// 是否已设置过管理授权码（未设置时所有授权码校验不通过）。
   bool get isManagerPinConfigured => _permissions.isManagerPinConfigured;
+
+  /// 当前员工角色是否可发起改价等敏感操作。
+  bool get canPerformSensitiveOperations =>
+      _permissions.canPerformSensitiveOperations;
 
   /// 修改管理授权码。
   void setManagerPin(String pin) => _permissions.setManagerPin(pin);
@@ -208,25 +219,25 @@ class CheckoutRepository {
       if (line.qty <= 0) {
         throw CheckoutException('商品「${line.name}」数量必须大于 0');
       }
-      if (line.unitPrice < 0) {
+      if (line.unitPrice.isNegative) {
         throw CheckoutException('商品「${line.name}」单价不能为负数');
       }
     }
     if (payments.isEmpty) {
       throw CheckoutException('请至少记录一种支付方式');
     }
-    num paid = 0;
+    Money paid = Money.zero;
     for (final payment in payments) {
       if (payment.method.trim().isEmpty) {
         throw CheckoutException('支付方式不能为空');
       }
-      if (payment.amount <= 0) {
+      if (payment.amount.cents <= 0) {
         throw CheckoutException('支付金额必须大于 0');
       }
       paid += payment.amount;
     }
     final total = draft.total;
-    if ((roundMoney(paid) - total).abs() > 0.005) {
+    if (paid != total) {
       throw CheckoutException('支付金额合计与应收金额不一致');
     }
 
@@ -272,20 +283,28 @@ class CheckoutRepository {
             'sku': line.sku,
             'name': line.name,
             'qty': line.qty,
-            'unit_price': line.unitPrice,
-            'discount': line.discount,
+            'unit_price': line.unitPrice.toYuan(),
+            'unit_price_cents': line.unitPrice.cents,
+            'discount': line.discount.toYuan(),
+            'discount_cents': line.discount.cents,
             if (line.priceOverridden)
               'price_override': <String, Object?>{
-                'original_price': line.originalPrice,
+                'original_price': line.originalPrice!.toYuan(),
+                'original_price_cents': line.originalPrice!.cents,
                 'authorized_by': line.priceOverriddenBy,
               },
           },
       ],
       'payments': <Object?>[
         for (final payment in payments)
-          <String, Object?>{'method': payment.method, 'amount': payment.amount},
+          <String, Object?>{
+            'method': payment.method,
+            'amount': payment.amount.toYuan(),
+            'amount_cents': payment.amount.cents,
+          },
       ],
-      'total': total,
+      'total': total.toYuan(),
+      'total_cents': total.cents,
       'operator_id': operator,
       'shift_id': shift,
     };
@@ -355,19 +374,22 @@ class CheckoutRepository {
           'line_id': draft.lines[index].lineId ?? '${draft.draftId}:$index',
           'product_id': draft.lines[index].productId,
           'qty': draft.lines[index].qty,
-          'unit_price': draft.lines[index].unitPrice,
-          'discount': draft.lines[index].discount,
+          'unit_price': draft.lines[index].unitPrice.toYuan(),
+          'discount': draft.lines[index].discount.toYuan(),
         }),
     ]..sort();
     return jsonEncode(<String, Object?>{
       'version': 2,
       'lines': lines,
-      'total': draft.total,
+      'total': draft.total.toYuan(),
       'operator_id': operatorId.trim(),
       'shift_id': shiftId.trim(),
       'payments': <Object?>[
         for (final payment in payments)
-          <String, Object?>{'method': payment.method, 'amount': payment.amount},
+          <String, Object?>{
+            'method': payment.method,
+            'amount': payment.amount.toYuan(),
+          },
       ],
     });
   }

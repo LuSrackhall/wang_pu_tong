@@ -25,7 +25,7 @@ jobs:
     # 异步非阻塞：E2E / Android 成功后单独运行，不属于 required check
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -41,14 +41,20 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
-          flutter-version: "3.41.9"
+          # 3.41.9 的 flutter_tools 没有 #193142（#181771 iOS 模拟器 log stream 竞态：
+          # Xcode build 后无输出卡死）；3.51.0-0.3.pre 已含修复。
+          channel: beta
+          flutter-version: "3.51.0-0.3.pre"
           cache: true
           pub-cache: true
 
       - name: Install dependencies
         working-directory: apps/pos_app
         run: flutter pub get
+
+      - name: Disable Swift Package Manager
+        # 3.51 默认开 SPM，与项目现有 CocoaPods Podfile 冲突（pod install 后 Podfile.lock 不同步）。
+        run: flutter config --no-enable-swift-package-manager
 
       - name: Enable macOS desktop
         if: matrix.device == 'macos'
@@ -80,7 +86,7 @@ jobs:
           xcrun simctl list devices | grep -i booted || true
 
       - name: Run Apple E2E
-        timeout-minutes: 15
+        timeout-minutes: 45
         working-directory: apps/pos_app
         shell: bash
         env:
@@ -90,7 +96,7 @@ jobs:
           mkdir -p "$E2E_ARTIFACT_DIR"
           set +e
           bash "$GITHUB_WORKSPACE/tools/ci/e2e-watchdog.sh" \
-            "$E2E_ARTIFACT_DIR/apple-${{ matrix.device }}-e2e.log" 900 300 -- \
+            "$E2E_ARTIFACT_DIR/apple-${{ matrix.device }}-e2e.log" 2700 300 -- \
             bash "$GITHUB_WORKSPACE/tools/ci/e2e-apple-run.sh"
           test_exit=$?
           set -e

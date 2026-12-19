@@ -11,7 +11,7 @@ const MAX_IMAGES = 3;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES = 8 * 1024 * 1024;
 const FEEDBACK_ID_RE = /^WPT-FB-\d{8}-[A-Z0-9]{6}$/;
-const DEFAULT_LABELS = ['source:user-feedback', 'needs-triage'];
+const DEFAULT_LABELS = ['source:user-feedback｜用户反馈来源', 'needs-triage｜待分诊'];
 const ALLOWED_KINDS = new Set(['issue', 'suggestion', 'consultation', 'other']);
 
 const GITHUB_API = 'https://api.github.com';

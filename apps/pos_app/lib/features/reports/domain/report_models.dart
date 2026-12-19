@@ -1,8 +1,5 @@
 import 'package:ledger_core/ledger_core.dart';
 
-/// 金额按分比较时允许的浮点误差上限。
-const num moneyEpsilon = 0.005;
-
 /// 销售金额与笔数合计，口径与 [SalesSummary] 保持一致。
 class SalesTotals {
   const SalesTotals({
@@ -25,43 +22,43 @@ class SalesTotals {
       saleCount: summary.saleCount,
       returnCount: summary.returnCount,
       voidCount: summary.voidCount,
-      paymentTotals: Map<String, num>.unmodifiable(summary.paymentTotals),
+      paymentTotals: Map<String, Money>.unmodifiable(summary.paymentTotals),
     );
   }
 
   static const SalesTotals empty = SalesTotals(
-    grossSales: 0,
-    returnsTotal: 0,
-    voidsTotal: 0,
-    netSales: 0,
+    grossSales: Money.zero,
+    returnsTotal: Money.zero,
+    voidsTotal: Money.zero,
+    netSales: Money.zero,
     saleCount: 0,
     returnCount: 0,
     voidCount: 0,
-    paymentTotals: <String, num>{},
+    paymentTotals: <String, Money>{},
   );
 
-  final num grossSales;
-  final num returnsTotal;
-  final num voidsTotal;
-  final num netSales;
+  final Money grossSales;
+  final Money returnsTotal;
+  final Money voidsTotal;
+  final Money netSales;
   final int saleCount;
   final int returnCount;
   final int voidCount;
 
   /// 支付方式 -> 净金额；收银为正，退货与冲正为负。
-  final Map<String, num> paymentTotals;
+  final Map<String, Money> paymentTotals;
 
   Map<String, Object?> toJson() => <String, Object?>{
-    'gross_sales': grossSales,
-    'returns_total': returnsTotal,
-    'voids_total': voidsTotal,
-    'net_sales': netSales,
+    'gross_sales': grossSales.toYuan(),
+    'returns_total': returnsTotal.toYuan(),
+    'voids_total': voidsTotal.toYuan(),
+    'net_sales': netSales.toYuan(),
     'sale_count': saleCount,
     'return_count': returnCount,
     'void_count': voidCount,
     'payment_totals': <String, Object?>{
-      for (final MapEntry<String, num> entry in paymentTotals.entries)
-        entry.key: entry.value,
+      for (final MapEntry<String, Money> entry in paymentTotals.entries)
+        entry.key: entry.value.toYuan(),
     },
   };
 }
@@ -105,27 +102,26 @@ class ShiftCashReport {
   final bool closed;
 
   /// 开班现金。
-  final num openingCash;
+  final Money openingCash;
 
   final SalesTotals totals;
 
   /// 应有现金 = 开班现金 + 本班次现金净额（现金收银 − 现金退货 − 现金冲正）。
-  final num expectedCash;
+  final Money expectedCash;
 
   /// 关班申报的实收现金；未关班为 null。
-  final num? closingCash;
+  final Money? closingCash;
 
   /// 现金差异 = 实收现金 − 应有现金；未关班为 null。
-  final num? variance;
+  final Money? variance;
 
   /// 关班事件中申报的应有现金。
-  final num? reportedExpectedCash;
+  final Money? reportedExpectedCash;
 
   /// 关班事件中申报的现金差异。
-  final num? reportedVariance;
+  final Money? reportedVariance;
 
-  bool get hasCashDifference =>
-      variance != null && variance!.abs() >= moneyEpsilon;
+  bool get hasCashDifference => variance != null && !variance!.isZero;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'shift_id': shiftId,
@@ -133,12 +129,12 @@ class ShiftCashReport {
     'opened_at': openedAt.toUtc().toIso8601String(),
     'closed_at': closedAt?.toUtc().toIso8601String(),
     'closed': closed,
-    'opening_cash': openingCash,
-    'expected_cash': expectedCash,
-    'closing_cash': closingCash,
-    'variance': variance,
-    'reported_expected_cash': reportedExpectedCash,
-    'reported_variance': reportedVariance,
+    'opening_cash': openingCash.toYuan(),
+    'expected_cash': expectedCash.toYuan(),
+    'closing_cash': closingCash?.toYuan(),
+    'variance': variance?.toYuan(),
+    'reported_expected_cash': reportedExpectedCash?.toYuan(),
+    'reported_variance': reportedVariance?.toYuan(),
     'has_cash_difference': hasCashDifference,
     'totals': totals.toJson(),
   };
@@ -185,18 +181,41 @@ class DiscrepancyEntry {
   final DiscrepancySeverity severity;
   final String referenceId;
   final String message;
-  final num? expected;
-  final num? actual;
-  final num? delta;
+  final Money? expected;
+  final Money? actual;
+  final Money? delta;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'code': code,
     'severity': severity.wireName,
     'reference_id': referenceId,
     'message': message,
-    'expected': expected,
-    'actual': actual,
-    'delta': delta,
+    'expected': expected?.toYuan(),
+    'actual': actual?.toYuan(),
+    'delta': delta?.toYuan(),
+  };
+}
+
+/// 同步差异清单条目：本端账本中某台设备缺失的一段事件序号区间（闭区间）。
+class SyncDiscrepancyEntry {
+  const SyncDiscrepancyEntry({
+    required this.deviceId,
+    required this.startSeq,
+    required this.endSeq,
+  });
+
+  final String deviceId;
+  final int startSeq;
+  final int endSeq;
+
+  /// 该缺口区间内缺失的事件条数。
+  int get missingCount => endSeq - startSeq + 1;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'device_id': deviceId,
+    'start_seq': startSeq,
+    'end_seq': endSeq,
+    'missing_count': missingCount,
   };
 }
 
@@ -211,6 +230,7 @@ class ReportBundle {
     required this.shiftReports,
     required this.deviceReports,
     required this.discrepancies,
+    this.syncDiscrepancies = const <SyncDiscrepancyEntry>[],
   });
 
   final DateTime generatedAt;
@@ -221,6 +241,9 @@ class ReportBundle {
   final List<ShiftCashReport> shiftReports;
   final List<DeviceSalesReport> deviceReports;
   final List<DiscrepancyEntry> discrepancies;
+
+  /// 同步差异清单：事件账本中按设备记录的 seq 缺口。
+  final List<SyncDiscrepancyEntry> syncDiscrepancies;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'schema': 'wang_pu_tong.reports.v1',
@@ -239,6 +262,10 @@ class ReportBundle {
     ],
     'discrepancies': <Object?>[
       for (final DiscrepancyEntry entry in discrepancies) entry.toJson(),
+    ],
+    'sync_discrepancies': <Object?>[
+      for (final SyncDiscrepancyEntry entry in syncDiscrepancies)
+        entry.toJson(),
     ],
   };
 }

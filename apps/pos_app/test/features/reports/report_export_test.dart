@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ledger_core/ledger_core.dart';
 import 'package:pos_app/features/reports/data/report_export_service.dart';
 import 'package:pos_app/features/reports/domain/report_exporter.dart';
 import 'package:pos_app/features/reports/domain/report_models.dart';
@@ -25,6 +26,7 @@ void main() {
           'devices.csv',
           'payments.csv',
           'discrepancies.csv',
+          'sync_discrepancies.csv',
         ]),
       );
       expect(files['totals.csv']!.startsWith('﻿'), isTrue);
@@ -57,20 +59,38 @@ void main() {
       );
     });
 
+    test('CSV 同步差异清单输出设备与序号缺口', () {
+      final ReportBundle bundle = buildFixtureBundle(
+        syncGaps: <String, List<SyncSeqGap>>{
+          'device-a': <SyncSeqGap>[
+            const SyncSeqGap(deviceId: 'device-a', startSeq: 2, endSeq: 4),
+          ],
+        },
+      );
+      final Map<String, String> files = const ReportExporter().exportCsvFiles(
+        bundle,
+      );
+      expect(
+        files['sync_discrepancies.csv'],
+        contains('device_id,start_seq,end_seq,missing_count'),
+      );
+      expect(files['sync_discrepancies.csv'], contains('device-a,2,4,3'));
+    });
+
     test('CSV 字段包含逗号时使用引号转义', () {
       final ReportBundle bundle = ReportBundle(
         generatedAt: DateTime.utc(2026, 1, 1),
         utcOffsetMinutes: 0,
         eventCount: 0,
         totals: const SalesTotals(
-          grossSales: 1.5,
-          returnsTotal: 0,
-          voidsTotal: 0,
-          netSales: 1.5,
+          grossSales: Money.cents(150),
+          returnsTotal: Money.zero,
+          voidsTotal: Money.zero,
+          netSales: Money.cents(150),
           saleCount: 1,
           returnCount: 0,
           voidCount: 0,
-          paymentTotals: <String, num>{'cash,drawer': 1.5},
+          paymentTotals: <String, Money>{'cash,drawer': Money.cents(150)},
         ),
         dailyReports: const <DailySalesReport>[],
         shiftReports: const <ShiftCashReport>[],
@@ -96,10 +116,33 @@ void main() {
       expect((json['shifts']! as List<Object?>), hasLength(2));
       expect((json['devices']! as List<Object?>), hasLength(2));
       expect((json['discrepancies']! as List<Object?>), hasLength(1));
+      expect(json['sync_discrepancies'], isA<List<Object?>>());
+      expect((json['sync_discrepancies']! as List<Object?>), isEmpty);
       final Map<String, Object?> totals =
           json['totals']! as Map<String, Object?>;
       expect(totals['gross_sales'], 115);
       expect(totals['net_sales'], 80);
+    });
+
+    test('JSON 导出包含同步差异清单', () {
+      final ReportBundle bundle = buildFixtureBundle(
+        syncGaps: <String, List<SyncSeqGap>>{
+          'device-a': <SyncSeqGap>[
+            const SyncSeqGap(deviceId: 'device-a', startSeq: 2, endSeq: 4),
+          ],
+        },
+      );
+      final Map<String, Object?> json =
+          jsonDecode(const ReportExporter().encodeJson(bundle))
+              as Map<String, Object?>;
+      final List<Object?> gaps = json['sync_discrepancies']! as List<Object?>;
+      expect(gaps, hasLength(1));
+      expect(gaps.single, <String, Object?>{
+        'device_id': 'device-a',
+        'start_seq': 2,
+        'end_seq': 4,
+        'missing_count': 3,
+      });
     });
   });
 
@@ -127,7 +170,7 @@ void main() {
 
       final ReportExportResult csvResult = await service.exportCsv(bundle);
       expect(csvResult.format, 'csv');
-      expect(csvResult.files, hasLength(6));
+      expect(csvResult.files, hasLength(7));
       for (final String path in csvResult.files) {
         final File file = File(path);
         expect(await file.exists(), isTrue);

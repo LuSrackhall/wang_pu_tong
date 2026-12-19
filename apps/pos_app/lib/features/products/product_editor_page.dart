@@ -415,7 +415,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
           name: _nameController.text,
           category: _categoryController.text,
           unit: _unitController.text,
-          initialPrice: double.parse(_priceController.text.trim()),
+          initialPrice: Money.tryParseYuan(_priceController.text.trim())!,
           initialStock: num.tryParse(_initialStockController.text.trim()) ?? 0,
         );
       }
@@ -442,10 +442,11 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     }
   }
 
-  static String _plainPrice(num value) {
-    if (value == value.roundToDouble()) {
-      return value.toInt().toString();
+  static String _plainPrice(Money value) {
+    final num yuan = value.toYuan();
+    if (yuan == yuan.roundToDouble()) {
+      return yuan.toInt().toString();
     }
-    return value.toString();
+    return yuan.toString();
   }
 }

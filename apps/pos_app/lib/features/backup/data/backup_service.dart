@@ -22,6 +22,7 @@ class BackupExportResult {
     required this.contentHash,
     required this.from,
     required this.to,
+    this.encrypted = false,
   });
 
   final String filePath;
@@ -29,6 +30,9 @@ class BackupExportResult {
   final String contentHash;
   final DateTime? from;
   final DateTime? to;
+
+  /// 是否以口令加密格式导出。
+  final bool encrypted;
 }
 
 /// 应用层备份与换机恢复服务。
@@ -60,10 +64,13 @@ class BackupService {
   /// 导出（全量或时间范围）并写入文件，返回结果供界面展示与分享。
   ///
   /// [fileNamePrefix] 允许店主机换机备份等场景使用不同文件名前缀。
+  /// [passphrase] 非空时备份内容以 AES-256-GCM 口令加密信封写入文件，
+  /// 导入时必须提供同一口令；为空时保持旧版明文导出格式。
   Future<BackupExportResult> export({
     DateTime? from,
     DateTime? to,
     String fileNamePrefix = 'wang_pu_tong_backup',
+    String? passphrase,
   }) async {
     final String storeId = _effectiveStoreId();
     final String? deviceId = _eventStore.meta('device_id');
@@ -76,37 +83,56 @@ class BackupService {
     final String stamp =
         '${now.year}${_two(now.month)}${_two(now.day)}-'
         '${_two(now.hour)}${_two(now.minute)}${_two(now.second)}';
+    final bool encrypted = passphrase != null && passphrase.isNotEmpty;
     final String suggestedName = from == null && to == null
-        ? '${fileNamePrefix}_$stamp.json'
-        : '${fileNamePrefix}_${stamp}_range.json';
-    final String path = await _fileService.saveExport(
-      suggestedName,
-      bundle.encode(),
-    );
+        ? '${fileNamePrefix}_$stamp${encrypted ? '.wptbak' : '.json'}'
+        : '${fileNamePrefix}_${stamp}_range${encrypted ? '.wptbak' : '.json'}';
+    final String content = encrypted
+        ? await EncryptedBackupEnvelope.encrypt(
+            bundle.encode(),
+            passphrase: passphrase,
+          )
+        : bundle.encode();
+    final String path = await _fileService.saveExport(suggestedName, content);
     return BackupExportResult(
       filePath: path,
       eventCount: bundle.events.length,
       contentHash: bundle.manifest.contentHash,
       from: from,
       to: to,
+      encrypted: encrypted,
     );
   }
 
   /// 选择备份文件并导入，返回导入报告。
-  Future<ImportReport> importFromFile() async {
+  Future<ImportReport> importFromFile({String? passphrase}) async {
     final String? path = await _fileService.pickImportFile();
     if (path == null) {
       throw BackupException('未选择备份文件');
     }
     final String content = await _fileService.readFile(path);
-    return importContent(content);
+    return importContent(content, passphrase: passphrase);
   }
 
   /// 解析备份文件文本并导入，返回导入报告。
-  Future<ImportReport> importContent(String content) async {
+  ///
+  /// [content] 为加密信封时用 [passphrase] 解密后导入；明文旧格式仍可直接导入。
+  Future<ImportReport> importContent(
+    String content, {
+    String? passphrase,
+  }) async {
+    final String plainContent;
+    try {
+      plainContent = await decryptBackupContentIfNeeded(
+        content,
+        passphrase: passphrase,
+      );
+    } on EncryptedBackupException catch (error) {
+      throw BackupException(error.message);
+    }
     final Object? decoded;
     try {
-      decoded = jsonDecode(content);
+      decoded = jsonDecode(plainContent);
     } on FormatException catch (error) {
       throw BackupException('备份文件不是有效 JSON：${error.message}');
     }
