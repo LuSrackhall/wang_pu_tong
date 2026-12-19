@@ -32,6 +32,12 @@ LLM 用户视角 E2E GitHub Issue 记录沿用本表：`triage bead` 列填 GitH
 | 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441760721 | wpt-p5ygp | not_reproduced | wpt-id3ck | 已判定 |
 | 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441760721 | wpt-kbpun | reproduced | wpt-hz8n4 | 已判定 |
 | 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441760721 | wpt-8x8mf | not_reproduced | wpt-n6jor | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441760721 | wpt-ryhiy | not_reproduced | wpt-sl78b | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441760721 | wpt-o0309 | reproduced | wpt-q2uzf | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441769222 | wpt-913qu | not_reproduced | wpt-3gzwo | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441769222 | wpt-rlk32 | not_reproduced | wpt-bvdf2 | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441769222 | wpt-vc5v7 | not_reproduced | wpt-4zhgx | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441769222 | wpt-czplz | not_reproduced | wpt-c0nbt | 已判定 |
 
 - 日期：YYYY-MM-DD
 - LLM run：LLM 用户视角 E2E 的 run 链接或 run id

@@ -105,9 +105,11 @@
 | J10 | `j10_first_shift_test.dart` | 首次开班（收银页入口）：无班次提示 → 开班弹窗 → 当前班次信息与关班 |
 | J11 | `j11_settings_shift_test.dart` | 设置 → 班次管理：当前班次卡片与历史班次列表 |
 | J12 | `j12_reports_shift_test.dart` | 报表 → 班结：进行中当前班次卡片完整字段（班次 UUID、操作员、开班现金、应有现金、实收现金、现金差异、申报差异、销售汇总、支付方式汇总） |
-| J13 | `j13_host_recovery_picker_test.dart` | 设置 → 备份与恢复 → 店主机备份与换机恢复：选择备份文件并恢复按钮 → 系统文件选择器入口 |
+| J13 | `j13_host_recovery_picker_test.dart` | 设置 → 备份与恢复 → 店主机备份与换机恢复：选择备份文件并恢复按钮 → 系统文件选择器入口 → 取消选择后停留本页 / 显示「未选择备份文件」/ 恢复按钮恢复可点 → 再次点击才重新打开选择器 |
 | J14 | `j14_backup_host_recovery_test.dart` | 设置 → 备份与恢复 → 店主机备份与换机恢复：新装空账本不出现 device_id 配置读取错误 → 非店主机导出禁用提示 → 设为店主机后导出可点 |
 | J15 | `j15_owner_role_empty_ledger_test.dart` | 设置 → 店主机角色：新装空账本（无 device_id）角色 UI 正常渲染，不出现配置读取错误/重试态 |
+| J15 | `j15_offline_cash_sale_flow_test.dart` | 断网现金收银全流程：开班现金 0 → 建品 6901234567890/可乐/3.5 → 条码加购 → 现金结账 ¥3.50 → 日结 3.50/1 收/现金 3.50 → 班结应有现金 3.50 |
+| J16 | `j16_unpaired_sync_discrepancy_empty_test.dart` | 未配对设备离线收银 → 底部「报表」Tab → 「同步差异」Tab：「未发现同步差异」空状态与「待同步事件队列」卡片存在、无 seq 缺口条目 |
 
 ## E2E / LLM 用户视角（探索式）
 

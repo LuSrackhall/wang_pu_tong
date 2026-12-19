@@ -137,6 +137,7 @@ void main() {
     await pumpPage(tester, devices: const <PairedDevice>[]);
 
     expect(find.text('尚未配对设备'), findsOneWidget);
+    expect(find.text('本地账本已保存全部收银事件，断网也能正常使用；配对设备后可回到本页手动同步。'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('sync-goto-pairing')),
       findsOneWidget,
