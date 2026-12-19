@@ -3,6 +3,7 @@ import 'dart:async';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:ledger_core/ledger_core.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -10,11 +11,13 @@ import '../../platform/hardware_providers.dart';
 import '../../platform/hardware_settings.dart';
 import '../../platform/pos_hardware.dart';
 import '../products/product_editor_page.dart';
+import '../products/products_page.dart';
 import '../products/product_formatters.dart';
 import '../returns/returns_page.dart';
 import '../scanner/barcode_scan_capability.dart';
 import '../scanner/barcode_scan_dialog.dart';
 import '../scanner/barcode_scan_subscription.dart';
+import '../shifts/application/shift_controller.dart';
 import '../shifts/widgets/shift_bar.dart';
 import 'application/checkout_controller.dart';
 import 'data/checkout_repository.dart';
@@ -238,7 +241,12 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         if (_scannerOpen) _buildScannerArea(),
         Expanded(
           child: state.cart.isEmpty
-              ? const _CheckoutEmptyView()
+              ? _CheckoutEmptyView(
+                  onCreateProduct: _busy
+                      ? null
+                      : () => unawaited(_openQuickAddProduct(null)),
+                  onManageProducts: _openProductManagement,
+                )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                   itemCount: state.cart.lines.length,
@@ -544,16 +552,21 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       );
   }
 
-  Future<void> _openQuickAddProduct(String code) async {
+  Future<void> _openQuickAddProduct(String? code) async {
     if (_quickAddInFlight) {
       return;
     }
     _quickAddInFlight = true;
     try {
+      final String? initialSku = code?.trim();
       final ProductRecord? created = await Navigator.of(context)
           .push<ProductRecord>(
             MaterialPageRoute<ProductRecord>(
-              builder: (_) => ProductEditorPage(initialSku: code.trim()),
+              builder: (_) => ProductEditorPage(
+                initialSku: initialSku == null || initialSku.isEmpty
+                    ? null
+                    : initialSku,
+              ),
             ),
           );
       if (!mounted || created == null) {
@@ -572,6 +585,20 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     } finally {
       _quickAddInFlight = false;
     }
+  }
+
+  /// 进入商品管理：在应用外壳内切换到「商品」标签页，测试等无路由场景回退为压栈。
+  void _openProductManagement() {
+    final GoRouter? router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.go('/products');
+      return;
+    }
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (_) => const ProductsPage()),
+      ),
+    );
   }
 
   void _handleDetection(BarcodeScanResult result) {
@@ -823,7 +850,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
 }
 
 class _CheckoutEmptyView extends StatelessWidget {
-  const _CheckoutEmptyView();
+  const _CheckoutEmptyView({this.onCreateProduct, this.onManageProducts});
+
+  final VoidCallback? onCreateProduct;
+  final VoidCallback? onManageProducts;
 
   @override
   Widget build(BuildContext context) {
@@ -838,6 +868,32 @@ class _CheckoutEmptyView extends StatelessWidget {
             Text('购物车为空', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
             Text('扫码或输入条码开始收银', style: Theme.of(context).textTheme.bodyMedium),
+            const SizedBox(height: 4),
+            Text(
+              '新店还没有商品？先建档再开单',
+              style: Theme.of(context).textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 20),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: <Widget>[
+                FilledButton.icon(
+                  key: const ValueKey<String>('checkout-empty-create-product'),
+                  onPressed: onCreateProduct,
+                  icon: const Icon(Icons.add),
+                  label: const Text('新增商品'),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey<String>('checkout-empty-manage-products'),
+                  onPressed: onManageProducts,
+                  icon: const Icon(Icons.inventory_2_outlined),
+                  label: const Text('商品管理'),
+                ),
+              ],
+            ),
           ],
         ),
       ),
