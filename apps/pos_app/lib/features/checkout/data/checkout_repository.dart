@@ -52,10 +52,7 @@ class CheckoutRepository {
   }) {
     final productRepository = ProductRepository.open(eventStore, clock: clock);
     final StoreIdentity identity = ensureStoreIdentity(eventStore);
-    final deviceId = eventStore.meta('device_id');
-    if (deviceId == null || deviceId.isEmpty) {
-      throw StateError('账本缺少 device_id');
-    }
+    final String deviceId = ensureDeviceId(eventStore);
     return CheckoutRepository(
       eventStore: eventStore,
       localStore: CheckoutLocalStore(eventStore.database),
@@ -100,6 +97,10 @@ class CheckoutRepository {
 
   /// 全部商品，供手动选择商品等场景使用。
   List<ProductRecord> listProducts() => _productRepository.listProducts();
+
+  /// 指定商品当前投影库存。
+  num stockForProduct(String productId) =>
+      _productRepository.stockForProduct(productId);
 
   /// 当前购物车草稿；不存在时新建一个空草稿。
   CartDraft loadOrCreateActiveDraft() {

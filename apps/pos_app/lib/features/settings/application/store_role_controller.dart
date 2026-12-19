@@ -24,10 +24,7 @@ final storeConfigRepositoryProvider = FutureProvider<StoreConfigRepository>((
   Ref ref,
 ) async {
   final eventStore = await ref.watch(eventStoreProvider.future);
-  final String? deviceId = eventStore.meta('device_id');
-  if (deviceId == null || deviceId.isEmpty) {
-    throw StateError('账本缺少 device_id，无法加载店铺配置');
-  }
+  final String deviceId = ensureDeviceId(eventStore);
   final StoreIdentity identity = StoreIdentityService().ensureInitialized(
     eventStore,
   );

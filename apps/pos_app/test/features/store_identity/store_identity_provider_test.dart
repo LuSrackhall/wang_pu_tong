@@ -259,4 +259,36 @@ void main() {
     expect(store.meta('store_id'), 'store-a');
     expect(store.count(), 1);
   });
+
+  test('空账本缺少 device_id 时，店铺配置与配对仓储自动补建 device_id', () async {
+    final SqliteEventStore store = SqliteEventStore(
+      openInMemoryLedgerDatabase(),
+    );
+    expect(store.meta('device_id'), isNull);
+    final container = ProviderContainer(
+      overrides: [
+        eventStoreProvider.overrideWith((Ref ref) async => store),
+        pairingLocalStoreProvider.overrideWithValue(
+          InMemoryPairingLocalStore(),
+        ),
+      ],
+    );
+    addTearDown(() {
+      container.dispose();
+      store.database.dispose();
+    });
+
+    final StoreConfigRepository storeConfig = await container.read(
+      storeConfigRepositoryProvider.future,
+    );
+    final String? deviceId = store.meta('device_id');
+    expect(deviceId, isNotNull);
+    expect(deviceId, isNotEmpty);
+    expect(storeConfig.deviceId, deviceId);
+
+    final PairingRepository pairing = await container.read(
+      pairingRepositoryProvider.future,
+    );
+    expect(pairing.ledgerDeviceId, deviceId);
+  });
 }

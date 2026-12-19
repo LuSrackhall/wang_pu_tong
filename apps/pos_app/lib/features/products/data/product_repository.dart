@@ -64,11 +64,7 @@ class ProductRepository {
     DateTime Function()? clock,
   }) {
     final StoreIdentity identity = ensureStoreIdentity(eventStore);
-    String? deviceId = eventStore.meta('device_id');
-    if (deviceId == null || deviceId.isEmpty) {
-      deviceId = newEventId();
-      eventStore.setMeta('device_id', deviceId);
-    }
+    final String deviceId = ensureDeviceId(eventStore);
     return ProductRepository(
       eventStore: eventStore,
       projectionStore: SqliteProjectionStore(eventStore),
@@ -96,6 +92,10 @@ class ProductRepository {
       });
     return List<ProductRecord>.unmodifiable(products);
   }
+
+  /// 指定商品当前投影库存；负库存照常返回。
+  num stockForProduct(String productId) =>
+      _ledger().inventory.stockFor(productId);
 
   /// 按 SKU 精确查询商品（只读）；编辑时可用 [excludeProductId] 排除自身。
   List<ProductRecord> listProductsBySku(
