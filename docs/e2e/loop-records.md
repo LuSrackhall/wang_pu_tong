@@ -2,6 +2,8 @@
 
 每次 LLM 用户视角 E2E 的报告交回城市（Gas City）后的 triage 判定，在本表追加一行。表头固定，不得改动列名与列序。
 
+LLM 用户视角 E2E GitHub Issue 记录沿用本表：`triage bead` 列填 GitHub Issue 编号（如 `#123`），`判定` 列填 github-issue-triage 的 verdict，`后续 bead` 列填后续处理/bead。新记录追加到表尾，已有 14 行不动。
+
 | 日期 | LLM run | triage bead | 判定 | 后续 bead | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-16 | 本机 agent 驱动 macOS desktop 走查（审计 wpt-ykvb，无 GitHub run 链接） | 待创建 | 待判定 | — | 待办 |
@@ -21,9 +23,9 @@
 
 - 日期：YYYY-MM-DD
 - LLM run：LLM 用户视角 E2E 的 run 链接或 run id
-- triage bead：为报告建的 triage bead id（每个发现或汇总一条）
-- 判定：产品缺陷 / 固定 E2E 缺口 / 不采纳 / 其它
-- 后续 bead：判定后走正常 bead → worker 流程的 bead id
+- triage bead：LLM 用户视角 E2E GitHub Issue 记录填 GitHub Issue 编号（如 `#123`）
+- 判定：LLM 用户视角 E2E GitHub Issue 记录填 github-issue-triage 的 verdict
+- 后续 bead：LLM 用户视角 E2E GitHub Issue 记录填后续处理/bead
 - 结论：已判定 / 待办
 
 ## 第 1 条记录的来龙去脉（2026-12-16）
