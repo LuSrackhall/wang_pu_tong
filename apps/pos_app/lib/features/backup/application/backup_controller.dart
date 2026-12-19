@@ -110,11 +110,7 @@ class BackupController extends AsyncNotifier<BackupState> {
     );
     try {
       final BackupExportResult result = await _withPickerCancellation(
-        () => service.export(
-          from: from,
-          to: to,
-          passphrase: passphrase,
-        ),
+        () => service.export(from: from, to: to, passphrase: passphrase),
       );
       if (operationId == _operationId) {
         state = AsyncData(

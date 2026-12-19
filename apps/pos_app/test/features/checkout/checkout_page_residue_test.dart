@@ -104,9 +104,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('切到其他 Tab 再回到收银页不显示上次的收款成功横幅', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('切到其他 Tab 再回到收银页不显示上次的收款成功横幅', (WidgetTester tester) async {
     productRepository.createProduct(
       sku: '6901234567890',
       name: '可口可乐',
@@ -114,10 +112,7 @@ void main() {
       unit: '瓶',
       initialPrice: Money.fromYuan(3.5),
     );
-    shiftRepository.openShift(
-      operatorId: '店员',
-      openingCash: Money.fromYuan(0),
-    );
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     await pumpApp(tester);
 
     await addBarcode(tester, '6901234567890');
@@ -143,9 +138,7 @@ void main() {
     expect(find.text('收款成功'), findsNothing);
   });
 
-  testWidgets('快捷添加商品后按返回放弃建档时清空未匹配条码', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('快捷添加商品后按返回放弃建档时清空未匹配条码', (WidgetTester tester) async {
     await pumpApp(tester);
 
     await addBarcode(tester, '1234567890123');
@@ -173,9 +166,7 @@ void main() {
     );
   });
 
-  testWidgets('快捷添加保存成功返回收银后输入框不残留条码', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('快捷添加保存成功返回收银后输入框不残留条码', (WidgetTester tester) async {
     await pumpApp(tester);
 
     await addBarcode(tester, '6900000000123');

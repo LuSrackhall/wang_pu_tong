@@ -153,7 +153,9 @@ class _HostRecoveryPageState extends ConsumerState<HostRecoveryPage> {
                             child: Text(
                               '正在等待系统文件对话框，请在系统窗口中选择或取消；'
                               '若窗口未出现，可点击右侧取消。',
-                              key: ValueKey<String>('host-recovery-picker-waiting'),
+                              key: ValueKey<String>(
+                                'host-recovery-picker-waiting',
+                              ),
                               style: TextStyle(fontSize: 12),
                             ),
                           ),

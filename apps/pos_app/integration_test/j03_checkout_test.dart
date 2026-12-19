@@ -140,10 +140,7 @@ void main() {
       const String unknownBarcode = '1234567890123';
       await enterTextByKey(tester, 'checkout-barcode-field', unknownBarcode);
       await tapByKey(tester, 'checkout-barcode-add');
-      await pumpUntilVisible(
-        tester,
-        find.text('未找到条码 $unknownBarcode 对应的商品'),
-      );
+      await pumpUntilVisible(tester, find.text('未找到条码 $unknownBarcode 对应的商品'));
       await tapByKey(tester, 'checkout-quick-add-action');
       await pumpUntilVisible(
         tester,

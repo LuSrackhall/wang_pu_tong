@@ -46,7 +46,8 @@ class _PendingSaveFileService extends _FakeBackupFileService {
   final Completer<String> save = Completer<String>();
 
   @override
-  Future<String> saveExport(String suggestedName, String content) => save.future;
+  Future<String> saveExport(String suggestedName, String content) =>
+      save.future;
 }
 
 void main() {
@@ -234,10 +235,7 @@ void main() {
       find.byKey(const ValueKey<String>('backup-picker-waiting')),
       findsOneWidget,
     );
-    expect(
-      find.textContaining('正在等待系统文件对话框'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('正在等待系统文件对话框'), findsOneWidget);
     final FilledButton exportAll = tester.widget<FilledButton>(
       find.byKey(const ValueKey<String>('backup-export-all')),
     );
@@ -257,15 +255,17 @@ void main() {
       findsNothing,
     );
     expect(
-      tester.widget<Text>(
-        find.byKey(const ValueKey<String>('backup-error')),
-      ).data,
+      tester
+          .widget<Text>(find.byKey(const ValueKey<String>('backup-error')))
+          .data,
       '已取消等待系统文件对话框',
     );
     expect(
-      tester.widget<FilledButton>(
-        find.byKey(const ValueKey<String>('backup-export-all')),
-      ).onPressed,
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('backup-export-all')),
+          )
+          .onPressed,
       isNotNull,
     );
   });
