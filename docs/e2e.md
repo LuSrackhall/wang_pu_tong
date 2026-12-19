@@ -102,6 +102,8 @@
 | J7 | `j07_pairing_sync_test.dart` | 设置 → 配对/同步状态 |
 | J8 | `j08_feedback_test.dart` | 反馈页 → 反馈历史 |
 | J9 | `j09_barcode_sample_test.dart` | 模拟条码样本在扫描结果入口注入 → 条码加购 → 结账（摄像头真扫码不作为验收项） |
+| J10 | `j10_first_shift_test.dart` | 首次开班（收银页入口）：无班次提示 → 开班弹窗 → 当前班次信息与关班 |
+| J11 | `j11_settings_shift_test.dart` | 设置 → 班次管理：当前班次卡片与历史班次列表 |
 
 ## E2E / LLM 用户视角（探索式）
 
