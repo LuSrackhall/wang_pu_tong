@@ -46,7 +46,7 @@
 - 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
 - 运行环境：`ubuntu-latest` + 开启 KVM + `reactivecircus/android-emulator-runner@v2`（api-level 34、arch x86_64、target google_apis、profile pixel_6）。
 - 步骤：`actions/checkout@v4` → `./.github/actions/e2e-android-env` → `reactivecircus/android-emulator-runner@v2` → `actions/upload-artifact@v4`（`if: always()`）。
-- 执行：emulator-runner 的 `script` 入口是 `tools/ci/e2e-android-run.sh`：在 `apps/pos_app` 下逐文件 `flutter test <file> --reporter expanded`（`flutter test integration_test` 一次跑完整个目录时多文件连续执行会跨文件累积状态、在用例「应用启动」后无输出被 watchdog 300s 杀掉，故与桌面端一样逐文件单独起 `flutter test` 进程；`tools/ci/e2e-watchdog.sh` 包裹，输出 `e2e-artifacts/android-e2e.log`）。
+- 执行：emulator-runner 的 `script` 入口是 `tools/ci/e2e-android-run.sh`：在 `apps/pos_app` 下 `flutter test integration_test --reporter expanded`（`tools/ci/e2e-watchdog.sh` 包裹，输出 `e2e-artifacts/android-e2e.log`）。
 - PR 不设 path filter，全量 PR 触发，保证 required check 每次上报、不会 pending。
 - 把 `E2E / Android` 加入 main 分支保护的 required status checks（与 `CI / Ubuntu`、`CI / Windows` 并列）。
 - 独立 workflow：不修改 `.github/workflows/ci.yml`，不改变既有 CI 的触发与节奏，不降低现有 CI 门禁。
@@ -224,7 +224,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 
 - 上传步骤均为 `actions/upload-artifact@v4` 且 `if: always()`：失败 run 也保留 artifact。
 - 固定 E2E artifact 内容：`e2e-artifacts/android-e2e.log`、`e2e-artifacts/windows-e2e.log`、`e2e-artifacts/screenshots/<journey>/<NN>.png`（`E2E_ARTIFACT_DIR: e2e-artifacts`）。
-- 固定 E2E 截图：Android 的测试进程在设备内，截图写应用文件目录（`files/e2e-artifacts/screenshots/<journey>/<NN>.png`），workflow 在测试后用 `adb exec-out run-as dev.wangputong.pos_app tar` 拉回 `e2e-artifacts/screenshots/**`；macOS 的 App 有 App Sandbox，写不了 `E2E_ARTIFACT_DIR`（`Operation not permitted`），截图写应用容器 `getApplicationSupportDirectory()/e2e-artifacts/screenshots/<journey>/<NN>.png`，由 `tools/ci/e2e-apple-run.sh` 拷回；Windows 等其它桌面端没有 integration_test 的 captureScreenshot 原生实现，用 `captureImage()` 的 RepaintBoundary 渲染截图直接写 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`。
+- 固定 E2E 截图：Android 的测试进程在设备内，截图写应用文件目录（`files/e2e-artifacts/screenshots/<journey>/<NN>.png`），workflow 在测试后用 `adb exec-out run-as dev.wangputong.pos_app tar` 拉回 `e2e-artifacts/screenshots/**`；macOS 的 App 有 App Sandbox，写不了 `E2E_ARTIFACT_DIR`（`Operation not permitted`），截图写应用容器 `getApplicationSupportDirectory()/e2e-artifacts/screenshots/<journey>/<NN>.png`，由 `tools/ci/e2e-apple-run.sh` 拷回；Windows 等其它桌面端没有 integration_test 的 captureScreenshot 原生实现，用 `captureImage()` 的 RepaintBoundary 渲染截图直接写 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`。`JourneyDriver.screenshot()` 对单次截图设 30s 超时：Android 的 `takeScreenshot` 偶发不返回（不抛错，整条用例静默到 watchdog 300s 静默阈值被杀），超时按截图失败告警、不影响用例结果。
 - LLM artifact 内容：`e2e-artifacts/llm/<run_id>/trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`、`logs/`、`run-meta.json`。
 
 ## Fail-fast 与 CI 等待纪律

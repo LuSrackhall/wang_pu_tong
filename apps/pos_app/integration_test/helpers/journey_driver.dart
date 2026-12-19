@@ -60,11 +60,17 @@ class JourneyDriver {
   ///
   /// 截图名固定为 `<journey>-<NN>`；Android 首次截图前先做
   /// convertFlutterSurfaceToImage()。截图失败只打印警告，不影响用例结果。
+  ///
+  /// Android 的 integration_test takeScreenshot 偶发不返回（不抛错，用例
+  /// 静默等到 watchdog 的 300s 静默阈值被杀）；单次截图 30s 超时按截图
+  /// 失败处理，避免拖垮用例。
   Future<void> screenshot() async {
     _screenshotSequence += 1;
     final String number = _screenshotSequence.toString().padLeft(2, '0');
     try {
-      final List<int> bytes = await _captureBytes(number);
+      final List<int> bytes = await _captureBytes(
+        number,
+      ).timeout(const Duration(seconds: 30));
       final Directory directory = await _screenshotDirectory(journey);
       await directory.create(recursive: true);
       await File('${directory.path}/$number.png').writeAsBytes(bytes);
@@ -81,6 +87,8 @@ class JourneyDriver {
         await binding.convertFlutterSurfaceToImage();
         await tester.pumpAndSettle();
         _surfaceConverted = true;
+      } else {
+        await tester.pump();
       }
       return binding.takeScreenshot('$journey-$number');
     }
