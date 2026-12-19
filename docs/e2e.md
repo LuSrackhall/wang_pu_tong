@@ -56,7 +56,7 @@
 - 文件：`.github/workflows/e2e-windows.yml`；工作流名称与 job 名称：`E2E / Windows`。
 - 触发：`pull_request`（branches: [main]）、`push`（branches: [main]）、`workflow_dispatch`。
 - 权限：`permissions: contents: read`（顶层）。
-- 超时：job `timeout-minutes: 30`；`Run E2E tests on Windows` step `timeout-minutes: 15`（`tools/ci/e2e-watchdog.sh`：总 900s / 静默 300s / 失败标记即杀 → 退出 124）。
+- 超时：job `timeout-minutes: 45`；`Run E2E tests on Windows` step `timeout-minutes: 30`（`tools/ci/e2e-watchdog.sh`：总 1500s / 静默 300s / 失败标记即杀 → 退出 124；新增 J19 后原 15 分钟不够，2026-12-20 上调）。
 - 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
 - 运行环境：`windows-latest` + Flutter 桌面工具链（`flutter config --enable-windows-desktop`）→ `tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`（flutter/flutter#135673：desktop 一次跑多个 integration_test 文件从第二个起 `Unable to start the app on the device`，必须逐文件单独调用）。
 - 与 `E2E / Android` 同为主门禁：全量 PR 触发（不设 path filter）、required check、失败阻止合并；不得 `continue-on-error`。
@@ -236,7 +236,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 
 ## Fail-fast 与 CI 等待纪律
 
-- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android step 自身 `timeout-minutes: 30`、watchdog 总时 1500 秒（第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调）；Windows step 自身 `timeout-minutes: 15`、watchdog 总时 900 秒；Apple step `timeout-minutes: 45`、watchdog 总时 2700 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
+- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android step 自身 `timeout-minutes: 30`、watchdog 总时 1500 秒（第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调）；Windows step 自身 `timeout-minutes: 30`、watchdog 总时 1500 秒（新增 J19 后原 15 分钟不够，2026-12-20 上调）；Apple step `timeout-minutes: 45`、watchdog 总时 2700 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
 - CI 等待纪律：等待 E2E 结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`）；一看到失败或 watchdog 终止，立即读取日志（或下载 artifact）并派人处理，不能等 job timeout 自动取消才知道。
 
 ## 失败复现步骤

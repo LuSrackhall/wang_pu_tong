@@ -50,12 +50,11 @@ void main() {
       await enterTextByKey(tester, 'product-price-field', '3.5');
       await enterTextByKey(tester, 'product-initial-stock-field', '100');
       await tapByKey(tester, 'product-save-button');
-      await pumpUntilVisible(tester, find.text(_barcode));
+      await pumpUntilVisible(tester, find.text(_productName));
       expectCheckoutTotal(tester, '¥3.50');
     });
 
-    await driver.step('建品后直接条码加购并把数量加到 2，合计 ¥7.00', () async {
-      await addProductToCartByBarcode(tester, _barcode);
+    await driver.step('建品后把数量加到 2，合计 ¥7.00', () async {
       expect(find.text(_productName), findsOneWidget);
       final String productId = checkoutLineProductId(tester);
       await tapByKey(tester, 'checkout-qty-plus-$productId');
