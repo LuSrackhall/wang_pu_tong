@@ -42,7 +42,7 @@
 - 文件：`.github/workflows/e2e-android.yml`；工作流名称与 job 名称：`E2E / Android`。
 - 触发：`pull_request`（branches: [main]）、`push`（branches: [main]）、`workflow_dispatch`。
 - 权限：`permissions: contents: read`（顶层）。
-- 超时：job `timeout-minutes: 30`；`Run E2E tests on Android emulator` step `timeout-minutes: 15`（`tools/ci/e2e-watchdog.sh`：总 900s / 静默 300s / 失败标记即杀 → 退出 124）。
+- 超时：job `timeout-minutes: 45`；`Run E2E tests on Android emulator` step `timeout-minutes: 30`（`tools/ci/e2e-watchdog.sh`：总 1500s / 静默 300s / 失败标记即杀 → 退出 124；第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调）。
 - 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
 - 运行环境：`ubuntu-latest` + 开启 KVM + `reactivecircus/android-emulator-runner@v2`（api-level 34、arch x86_64、target google_apis、profile pixel_6）。
 - 步骤：`actions/checkout@v4` → `./.github/actions/e2e-android-env` → `reactivecircus/android-emulator-runner@v2` → `actions/upload-artifact@v4`（`if: always()`）。
@@ -105,6 +105,8 @@
 | J10 | `j10_first_shift_test.dart` | 首次开班（收银页入口）：无班次提示 → 开班弹窗 → 当前班次信息与关班 |
 | J11 | `j11_settings_shift_test.dart` | 设置 → 班次管理：当前班次卡片与历史班次列表 |
 | J12 | `j12_reports_shift_test.dart` | 报表 → 班结：进行中当前班次卡片完整字段（班次 UUID、操作员、开班现金、应有现金、实收现金、现金差异、申报差异、销售汇总、支付方式汇总） |
+| J13 | `j13_host_recovery_picker_test.dart` | 设置 → 备份与恢复 → 店主机备份与换机恢复：选择备份文件并恢复按钮 → 系统文件选择器入口 |
+| J14 | `j14_backup_host_recovery_test.dart` | 设置 → 备份与恢复 → 店主机备份与换机恢复：新装空账本不出现 device_id 配置读取错误 → 非店主机导出禁用提示 → 设为店主机后导出可点 |
 
 ## E2E / LLM 用户视角（探索式）
 
@@ -229,7 +231,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 
 ## Fail-fast 与 CI 等待纪律
 
-- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android/Windows step 自身 `timeout-minutes: 15`、watchdog 总时 900 秒；Apple step `timeout-minutes: 45`、watchdog 总时 2700 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
+- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android step 自身 `timeout-minutes: 30`、watchdog 总时 1500 秒（第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调）；Windows step 自身 `timeout-minutes: 15`、watchdog 总时 900 秒；Apple step `timeout-minutes: 45`、watchdog 总时 2700 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
 - CI 等待纪律：等待 E2E 结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`）；一看到失败或 watchdog 终止，立即读取日志（或下载 artifact）并派人处理，不能等 job timeout 自动取消才知道。
 
 ## 失败复现步骤
