@@ -36,6 +36,7 @@ cd apps/pos_app && flutter test integration_test/j15_owner_role_empty_ledger_tes
 cd apps/pos_app && flutter test integration_test/j15_offline_cash_sale_flow_test.dart -d emulator-5554
 cd apps/pos_app && flutter test integration_test/j16_unpaired_sync_discrepancy_empty_test.dart -d emulator-5554
 cd apps/pos_app && flutter test integration_test/j18_zero_stock_checkout_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j19_new_store_first_sale_test.dart -d emulator-5554
 ```
 
 Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文件（flutter/flutter#135673：第一个文件后 `Unable to start the app on the device`）——`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`。macOS 桌面端（`E2E / Apple`）同理，走 `tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d macos --reporter expanded`。
@@ -71,6 +72,7 @@ Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文
 - `j15_offline_cash_sale_flow_test.dart` — J15：断网现金收银全流程：开班现金 0 → 建品 6901234567890/可乐/3.5 → 条码加购 → 现金结账 ¥3.50 → 日结 3.50/1 收/现金 3.50 → 班结应有现金 3.50。
 - `j16_unpaired_sync_discrepancy_empty_test.dart` — J16：未配对设备离线收银 → 底部「报表」Tab → 「同步差异」Tab：断言「未发现同步差异」空状态、「待同步事件队列」卡片存在且无 seq 缺口条目。
 - `j18_zero_stock_checkout_test.dart` — J18：新建商品不填初始库存 → 条码加购 → 收银行显示「库存不足：当前库存 0 件，本单 1 件」→ 现金结账 → 库存页显示 -1 件与「负库存」标记。
+- `j19_new_store_first_sale_test.dart` — J19：新店首单主链路：首次启动提示未开班 → 开班现金 500 → 收银页空购物车点「新建商品」直销档 → 加购数量 2 → 现金结账 ¥7.00（收款流水号）→ 小票明细 → 库存 98 瓶 → 报表日结销售额/净销售 7.00、收银单 1、现金 7.00。
 - `helpers/barcode_samples.dart` — 模拟条码样本与 `injectBarcodeSample(tester, barcode)` 扫描结果入口注入入口。
 
 ## 约定

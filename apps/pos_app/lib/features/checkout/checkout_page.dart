@@ -255,7 +255,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   ),
                 ),
               if (_scannerOpen) _buildScannerArea(),
-              if (state.cart.isEmpty) const _CheckoutEmptyView(),
+              if (state.cart.isEmpty)
+                _CheckoutEmptyView(onNewProduct: _openNewProductFromEmptyCart),
             ],
           ),
         ),
@@ -582,6 +583,22 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       );
   }
 
+  Future<void> _openNewProductFromEmptyCart() async {
+    final ProductRecord? created = await Navigator.of(context)
+        .push<ProductRecord>(
+          MaterialPageRoute<ProductRecord>(
+            builder: (_) => const ProductEditorPage(),
+          ),
+        );
+    if (created == null || !mounted) {
+      return;
+    }
+    await _run(
+      () => ref.read(checkoutControllerProvider.notifier).addProduct(created),
+      successMessage: '已添加商品：${created.name}',
+    );
+  }
+
   Future<void> _openQuickAddProduct(String code) async {
     if (_quickAddInFlight) {
       return;
@@ -897,7 +914,9 @@ class _CheckoutOfflineBanner extends StatelessWidget {
 }
 
 class _CheckoutEmptyView extends StatelessWidget {
-  const _CheckoutEmptyView();
+  const _CheckoutEmptyView({required this.onNewProduct});
+
+  final VoidCallback onNewProduct;
 
   @override
   Widget build(BuildContext context) {
@@ -911,7 +930,19 @@ class _CheckoutEmptyView extends StatelessWidget {
             const SizedBox(height: 16),
             Text('购物车为空', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 8),
-            Text('扫码或输入条码开始收银', style: Theme.of(context).textTheme.bodyMedium),
+            Text(
+              '扫码或输入条码开始收银；没有商品档案时，'
+              '先新建商品，或输入未知条码快捷建档。',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 16),
+            FilledButton.tonalIcon(
+              key: const ValueKey<String>('checkout-new-product'),
+              onPressed: onNewProduct,
+              icon: const Icon(Icons.add_business_outlined),
+              label: const Text('新建商品'),
+            ),
           ],
         ),
       ),
