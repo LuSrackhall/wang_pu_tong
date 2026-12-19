@@ -13,13 +13,17 @@ class PaymentDialogResult {
 }
 
 /// 弹出结账收款对话框；取消时返回 null。
+///
+/// [operatorId] 为默认操作人，通常取当前开班操作员；为空时回退为「店员」。
 Future<PaymentDialogResult?> showCheckoutPaymentDialog(
   BuildContext context, {
   required num total,
+  String? operatorId,
 }) {
   return showDialog<PaymentDialogResult>(
     context: context,
-    builder: (BuildContext context) => _CheckoutPaymentDialog(total: total),
+    builder: (BuildContext context) =>
+        _CheckoutPaymentDialog(total: total, operatorId: operatorId),
   );
 }
 
@@ -31,9 +35,10 @@ class _PaymentRow {
 }
 
 class _CheckoutPaymentDialog extends StatefulWidget {
-  const _CheckoutPaymentDialog({required this.total});
+  const _CheckoutPaymentDialog({required this.total, this.operatorId});
 
   final num total;
+  final String? operatorId;
 
   @override
   State<_CheckoutPaymentDialog> createState() => _CheckoutPaymentDialogState();
@@ -47,7 +52,10 @@ class _CheckoutPaymentDialogState extends State<_CheckoutPaymentDialog> {
   @override
   void initState() {
     super.initState();
-    _operatorController = TextEditingController(text: '店员');
+    final String operator = widget.operatorId?.trim() ?? '';
+    _operatorController = TextEditingController(
+      text: operator.isEmpty ? '店员' : operator,
+    );
     _rows = <_PaymentRow>[
       _PaymentRow(
         method: PaymentMethods.cash,

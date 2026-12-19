@@ -694,9 +694,15 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       _showMessage('购物车为空，无法结账', error: true);
       return;
     }
+    // 收款操作人默认沿用开班操作员，避免销售小票与班次操作人不一致。
+    final ShiftRecord? shift = await ref.read(currentShiftProvider.future);
+    if (!mounted) {
+      return;
+    }
     final PaymentDialogResult? result = await showCheckoutPaymentDialog(
       context,
       total: snapshot.cart.total,
+      operatorId: shift?.operatorId,
     );
     if (result == null || !mounted) {
       return;

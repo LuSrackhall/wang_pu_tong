@@ -189,6 +189,22 @@ void main() {
     expect(payment['amount'], 6);
   });
 
+  testWidgets('结账收款操作人默认继承开班操作员', (WidgetTester tester) async {
+    createProduct();
+    shiftRepository.openShift(operatorId: '王小明', openingCash: 0);
+    await pumpCheckout(tester);
+    await addBarcode(tester);
+
+    await tester.tap(find.byKey(const ValueKey<String>('checkout-pay')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('结账收款'), findsOneWidget);
+    final TextFormField operatorField = tester.widget<TextFormField>(
+      find.byKey(const ValueKey<String>('checkout-payment-operator')),
+    );
+    expect(operatorField.controller!.text, '王小明');
+  });
+
   testWidgets('挂单与取单完整流程', (WidgetTester tester) async {
     createProduct();
     await pumpCheckout(tester);
