@@ -5,11 +5,11 @@
 # 保留：上一版把 `cd apps/pos_app` 单独拆行后，flutter test 在仓库根目录跑成
 # “No supported devices connected” 仍然 exit 0（假绿）。整段逻辑统一放在这里。
 #
-# `flutter test integration_test` 一次跑完整个目录时所有测试文件共用一个 Dart
-# 进程，跨文件的 binding/路由/定时器状态会累积：新增 j10/j11/j12 后多次在某个
-# 用例「应用启动」后无输出被 watchdog 300s 杀掉（J12、J03 都中过）。与 Windows/
-# Apple 桌面端（flutter/flutter#135673）同样改为逐文件单独起 `flutter test`
-# 进程隔离；遇到第一个失败即停。
+# `flutter test integration_test` 一次跑完整个目录时，多个测试文件在同一个
+# flutter test 会话里连续执行，跨文件累积的状态会让用例「应用启动」后无输出被
+# watchdog 300s 杀掉（新增 j10/j11/j12 后 J12、J03 都中过）。与 Windows/Apple
+# 桌面端（flutter/flutter#135673）同样改为逐文件单独起 `flutter test` 进程隔离；
+# 遇到第一个失败即停。
 set -uo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
