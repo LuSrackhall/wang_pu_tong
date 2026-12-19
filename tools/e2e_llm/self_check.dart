@@ -644,8 +644,10 @@ void main() {
       'file_issue 自检：正文六要素齐全',
     );
     _check(
-      fileIssueOut.contains('<!-- llm-user-perspective-finding: 123456:'),
-      'file_issue 自检：去重标记',
+      fileIssueOut.contains(
+        '<!-- llm-user-perspective-finding: 123456:Windows:',
+      ),
+      'file_issue 自检：去重标记含平台',
     );
   } finally {
     fileIssueTmp.deleteSync(recursive: true);

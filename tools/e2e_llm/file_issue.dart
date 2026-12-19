@@ -124,6 +124,7 @@ class IssueDraft {
     required this.title,
     required this.body,
     required this.marker,
+    required this.legacyMarker,
     required this.section,
     required this.index,
   });
@@ -131,6 +132,7 @@ class IssueDraft {
   final String title;
   final String body;
   final String marker;
+  final String legacyMarker;
   final String section;
   final int index;
 }
@@ -274,8 +276,11 @@ List<IssueDraft> buildIssueDrafts({
     for (int i = 0; i < section.findings.length; i++) {
       final ReportFinding finding = section.findings[i];
       final int index = i + 1;
-      final String marker =
+      final String legacyMarker =
           '<!-- llm-user-perspective-finding: $runId:${section.key}:$index -->';
+      final String marker = platform.isEmpty
+          ? legacyMarker
+          : '<!-- llm-user-perspective-finding: $runId:$platform:${section.key}:$index -->';
       drafts.add(
         IssueDraft(
           title: '[LLM 用户视角] ${_findingTitle(finding)}',
@@ -291,6 +296,7 @@ List<IssueDraft> buildIssueDrafts({
             model: model,
           ),
           marker: marker,
+          legacyMarker: legacyMarker,
           section: section.key,
           index: index,
         ),
@@ -311,7 +317,7 @@ String _dryRunBlock(int position, int total, IssueDraft draft, String repo) {
   return buffer.toString();
 }
 
-bool _issueAlreadyExists(String repo, String marker) {
+List<String> _issueBodiesMatching(String repo, String marker) {
   final ProcessResult result = Process.runSync('gh', <String>[
     'issue',
     'list',
@@ -328,15 +334,45 @@ bool _issueAlreadyExists(String repo, String marker) {
   ]);
   if (result.exitCode != 0) {
     stderr.writeln('gh issue list 失败：${result.stderr}');
-    return false;
+    return const <String>[];
   }
   final Object? decoded = jsonDecode(result.stdout as String);
+  final List<String> bodies = <String>[];
   if (decoded is List<Object?>) {
     for (final Object? item in decoded) {
-      if (item is Map<String, Object?> &&
-          _stringOf(item['body']).contains(marker)) {
-        return true;
+      if (item is Map<String, Object?>) {
+        bodies.add(_stringOf(item['body']));
       }
+    }
+  }
+  return bodies;
+}
+
+bool _issueBodyMatchesPlatform(String body, String platform) {
+  for (final String line in body.split('\n')) {
+    final String trimmed = line.trim();
+    if (trimmed.startsWith('- 场景卡/平台：') && trimmed.endsWith(' / $platform')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _issueAlreadyExists(String repo, IssueDraft draft, String platform) {
+  for (final String body in _issueBodiesMatching(repo, draft.marker)) {
+    if (body.contains(draft.marker)) {
+      return true;
+    }
+  }
+  if (draft.legacyMarker == draft.marker) {
+    return false;
+  }
+  // 旧标记不含 platform：只有正文的「场景卡/平台」也指向当前平台时才算已存在，
+  // 否则同 run 另一平台的旧 Issue 会把本平台的发现误判为已存在。
+  for (final String body in _issueBodiesMatching(repo, draft.legacyMarker)) {
+    if (body.contains(draft.legacyMarker) &&
+        _issueBodyMatchesPlatform(body, platform)) {
+      return true;
     }
   }
   return false;
@@ -413,7 +449,7 @@ int _run(List<String> args) {
   int created = 0;
   int skipped = 0;
   for (final IssueDraft draft in drafts) {
-    if (_issueAlreadyExists(options.repo, draft.marker)) {
+    if (_issueAlreadyExists(options.repo, draft, platform)) {
       skipped++;
       stdout.writeln('跳过已存在的 Issue：${draft.title}');
       continue;
