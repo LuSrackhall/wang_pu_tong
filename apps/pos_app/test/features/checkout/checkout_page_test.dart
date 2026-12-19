@@ -434,4 +434,19 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('手机窄屏收银页首屏显示离线提示且不溢出', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 1979);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await pumpCheckout(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey<String>('checkout-offline-banner')),
+      findsOneWidget,
+    );
+  });
 }
