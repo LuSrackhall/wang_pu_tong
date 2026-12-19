@@ -293,6 +293,47 @@ void main() {
     );
   });
 
+  testWidgets('空购物车可直接新建商品并加入购物车', (WidgetTester tester) async {
+    await pumpCheckout(tester);
+
+    expect(find.text('购物车为空'), findsOneWidget);
+    expect(find.textContaining('先新建商品，或输入未知条码快捷建档'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('checkout-new-product')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-new-product')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ProductEditorPage), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+      '6901234567890',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-name-field')),
+      '可口可乐',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-price-field')),
+      '3.5',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProductEditorPage), findsNothing);
+    expect(find.text('可口可乐'), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))
+          .data,
+      '¥3.50',
+    );
+  });
+
   testWidgets('未找到条码的「快捷添加商品」入口打开 initialSku 新建表单', (
     WidgetTester tester,
   ) async {
