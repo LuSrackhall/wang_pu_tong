@@ -73,6 +73,9 @@ jobs:
       - name: Check feedback issue template and triage rubric
         run: bash tools/ci/check-feedback-template.sh
 
+      - name: Check LLM user perspective E2E issue template and triage rubric
+        run: bash tools/ci/check-e2e-llm-issue-template.sh
+
       - name: Check feedback relay workflow, worker config and docs
         run: bash tools/ci/check-feedback-relay.sh
 
