@@ -61,3 +61,15 @@ final currentShiftProvider = FutureProvider<ShiftRecord?>((Ref ref) async {
   );
   return repository.currentOpenShift();
 });
+
+/// 指定班次的班结汇总（含销售汇总与应有现金）。
+final shiftReportProvider = FutureProvider.family<ShiftReport?, String>((
+  Ref ref,
+  String shiftId,
+) async {
+  ref.watch(shiftsProvider);
+  final ShiftRepository repository = await ref.watch(
+    shiftRepositoryProvider.future,
+  );
+  return repository.shiftReportFor(shiftId);
+});

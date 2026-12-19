@@ -27,6 +27,9 @@ cd apps/pos_app && flutter test integration_test/j06_shift_report_test.dart -d e
 cd apps/pos_app && flutter test integration_test/j07_pairing_sync_test.dart -d emulator-5554
 cd apps/pos_app && flutter test integration_test/j08_feedback_test.dart -d emulator-5554
 cd apps/pos_app && flutter test integration_test/j09_barcode_sample_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j10_first_shift_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j11_settings_shift_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j12_reports_shift_test.dart -d emulator-5554
 ```
 
 Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文件（flutter/flutter#135673：第一个文件后 `Unable to start the app on the device`）——`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`。macOS 桌面端（`E2E / Apple`）同理，走 `tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d macos --reporter expanded`。
@@ -53,6 +56,9 @@ Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文
 - `j07_pairing_sync_test.dart` — J7：设备配对页（身份/二维码/配对码校验/空列表）→ 同步状态空状态与跳转。
 - `j08_feedback_test.dart` — J8：意见反馈编写（编号/类型/描述/预览/诊断开关）→ 我的反馈空状态。
 - `j09_barcode_sample_test.dart` — J9：模拟条码样本在扫描结果入口注入 → 条码加购 → 结账（摄像头真扫码不作为验收项）。
+- `j10_first_shift_test.dart` — J10：首次开班（收银页入口）：无班次提示 → 开班弹窗 → 当前班次信息与关班。
+- `j11_settings_shift_test.dart` — J11：设置 → 班次管理：当前班次卡片与历史班次列表。
+- `j12_reports_shift_test.dart` — J12：报表 → 班结：进行中当前班次卡片完整字段（班次 UUID、操作员、开班现金、应有现金、实收现金、现金差异、申报差异、销售汇总、支付方式汇总）。
 - `helpers/barcode_samples.dart` — 模拟条码样本与 `injectBarcodeSample(tester, barcode)` 扫描结果入口注入入口。
 
 ## 约定

@@ -102,6 +102,9 @@
 | J7 | `j07_pairing_sync_test.dart` | 设置 → 配对/同步状态 |
 | J8 | `j08_feedback_test.dart` | 反馈页 → 反馈历史 |
 | J9 | `j09_barcode_sample_test.dart` | 模拟条码样本在扫描结果入口注入 → 条码加购 → 结账（摄像头真扫码不作为验收项） |
+| J10 | `j10_first_shift_test.dart` | 首次开班（收银页入口）：无班次提示 → 开班弹窗 → 当前班次信息与关班 |
+| J11 | `j11_settings_shift_test.dart` | 设置 → 班次管理：当前班次卡片与历史班次列表 |
+| J12 | `j12_reports_shift_test.dart` | 报表 → 班结：进行中当前班次卡片完整字段（班次 UUID、操作员、开班现金、应有现金、实收现金、现金差异、申报差异、销售汇总、支付方式汇总） |
 
 ## E2E / LLM 用户视角（探索式）
 
@@ -221,7 +224,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 
 - 上传步骤均为 `actions/upload-artifact@v4` 且 `if: always()`：失败 run 也保留 artifact。
 - 固定 E2E artifact 内容：`e2e-artifacts/android-e2e.log`、`e2e-artifacts/windows-e2e.log`、`e2e-artifacts/screenshots/<journey>/<NN>.png`（`E2E_ARTIFACT_DIR: e2e-artifacts`）。
-- 固定 E2E 截图：Android 的测试进程在设备内，截图写应用文件目录（`files/e2e-artifacts/screenshots/<journey>/<NN>.png`），workflow 在测试后用 `adb exec-out run-as dev.wangputong.pos_app tar` 拉回 `e2e-artifacts/screenshots/**`；macOS 的 App 有 App Sandbox，写不了 `E2E_ARTIFACT_DIR`（`Operation not permitted`），截图写应用容器 `getApplicationSupportDirectory()/e2e-artifacts/screenshots/<journey>/<NN>.png`，由 `tools/ci/e2e-apple-run.sh` 拷回；Windows 等其它桌面端没有 integration_test 的 captureScreenshot 原生实现，用 `captureImage()` 的 RepaintBoundary 渲染截图直接写 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`。
+- 固定 E2E 截图：Android 的测试进程在设备内，截图写应用文件目录（`files/e2e-artifacts/screenshots/<journey>/<NN>.png`），workflow 在测试后用 `adb exec-out run-as dev.wangputong.pos_app tar` 拉回 `e2e-artifacts/screenshots/**`；macOS 的 App 有 App Sandbox，写不了 `E2E_ARTIFACT_DIR`（`Operation not permitted`），截图写应用容器 `getApplicationSupportDirectory()/e2e-artifacts/screenshots/<journey>/<NN>.png`，由 `tools/ci/e2e-apple-run.sh` 拷回；Windows 等其它桌面端没有 integration_test 的 captureScreenshot 原生实现，用 `captureImage()` 的 RepaintBoundary 渲染截图直接写 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`。`JourneyDriver.screenshot()` 对单次截图设 30s 超时：Android 的 `takeScreenshot` 偶发不返回（不抛错，整条用例静默到 watchdog 300s 静默阈值被杀），超时按截图失败告警、不影响用例结果。
 - LLM artifact 内容：`e2e-artifacts/llm/<run_id>/trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`、`logs/`、`run-meta.json`。
 
 ## Fail-fast 与 CI 等待纪律
