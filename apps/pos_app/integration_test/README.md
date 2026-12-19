@@ -33,6 +33,8 @@ cd apps/pos_app && flutter test integration_test/j12_reports_shift_test.dart -d 
 cd apps/pos_app && flutter test integration_test/j13_host_recovery_picker_test.dart -d emulator-5554
 cd apps/pos_app && flutter test integration_test/j14_backup_host_recovery_test.dart -d emulator-5554
 cd apps/pos_app && flutter test integration_test/j15_owner_role_empty_ledger_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j15_offline_cash_sale_flow_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j16_unpaired_sync_discrepancy_empty_test.dart -d emulator-5554
 ```
 
 Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文件（flutter/flutter#135673：第一个文件后 `Unable to start the app on the device`）——`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`。macOS 桌面端（`E2E / Apple`）同理，走 `tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d macos --reporter expanded`。
@@ -62,9 +64,11 @@ Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文
 - `j10_first_shift_test.dart` — J10：首次开班（收银页入口）：无班次提示 → 开班弹窗 → 当前班次信息与关班。
 - `j11_settings_shift_test.dart` — J11：设置 → 班次管理：当前班次卡片与历史班次列表。
 - `j12_reports_shift_test.dart` — J12：报表 → 班结：进行中当前班次卡片完整字段（班次 UUID、操作员、开班现金、应有现金、实收现金、现金差异、申报差异、销售汇总、支付方式汇总）。
-- `j13_host_recovery_picker_test.dart` — J13：设置 → 备份与恢复 → 店主机备份与换机恢复：选择备份文件并恢复按钮 → 系统文件选择器入口。
+- `j13_host_recovery_picker_test.dart` — J13：设置 → 备份与恢复 → 店主机备份与换机恢复：选择备份文件并恢复按钮 → 系统文件选择器入口 → 取消选择后停留本页、显示「未选择备份文件」、恢复按钮可点 → 再次点击才重新打开选择器。
 - `j14_backup_host_recovery_test.dart` — J14：设置 → 备份与恢复 → 店主机备份与换机恢复：新装空账本不出现 device_id 配置读取错误 → 非店主机导出禁用提示 → 设为店主机后导出可点。
 - `j15_owner_role_empty_ledger_test.dart` — J15：设置 → 店主机角色：新装空账本（无 device_id）角色 UI 正常渲染，不出现配置读取错误/重试态。
+- `j15_offline_cash_sale_flow_test.dart` — J15：断网现金收银全流程：开班现金 0 → 建品 6901234567890/可乐/3.5 → 条码加购 → 现金结账 ¥3.50 → 日结 3.50/1 收/现金 3.50 → 班结应有现金 3.50。
+- `j16_unpaired_sync_discrepancy_empty_test.dart` — J16：未配对设备离线收银 → 底部「报表」Tab → 「同步差异」Tab：断言「未发现同步差异」空状态、「待同步事件队列」卡片存在且无 seq 缺口条目。
 - `helpers/barcode_samples.dart` — 模拟条码样本与 `injectBarcodeSample(tester, barcode)` 扫描结果入口注入入口。
 
 ## 约定
