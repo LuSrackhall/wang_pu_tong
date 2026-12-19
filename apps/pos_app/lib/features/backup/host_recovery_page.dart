@@ -29,7 +29,14 @@ class _HostRecoveryPageState extends ConsumerState<HostRecoveryPage> {
           .exportHostBackup(passphrase: passphrase);
     } catch (error) {
       if (mounted) {
-        setState(() => _errorText = '备份导出失败：$error');
+        final String text = error.toString();
+        setState(
+          () => _errorText = text.contains('已取消等待系统文件对话框')
+              ? '已取消等待系统文件对话框'
+              : text.contains('对话框等待超时')
+              ? '系统文件对话框等待超时，请在系统窗口中取消后重试'
+              : '备份导出失败：$error',
+        );
       }
     }
   }
@@ -68,7 +75,14 @@ class _HostRecoveryPageState extends ConsumerState<HostRecoveryPage> {
       }
     } catch (error) {
       if (mounted) {
-        setState(() => _errorText = '换机恢复失败：$error');
+        final String text = error.toString();
+        setState(
+          () => _errorText = text.contains('已取消等待系统文件对话框')
+              ? '已取消等待系统文件对话框'
+              : text.contains('对话框等待超时')
+              ? '系统文件对话框等待超时，请在系统窗口中取消后重试'
+              : '换机恢复失败：$error',
+        );
       }
     }
   }
@@ -124,6 +138,37 @@ class _HostRecoveryPageState extends ConsumerState<HostRecoveryPage> {
                   const SizedBox(height: 8),
                   const Text('全量导出本机账本（含所有终端已同步事件）与校验信息。'),
                   const SizedBox(height: 12),
+                  if (state.waitingForSystemPicker)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(
+                        children: <Widget>[
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              '正在等待系统文件对话框，请在系统窗口中选择或取消；'
+                              '若窗口未出现，可点击右侧取消。',
+                              key: ValueKey<String>('host-recovery-picker-waiting'),
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          TextButton(
+                            key: const ValueKey<String>(
+                              'host-recovery-picker-cancel',
+                            ),
+                            onPressed: () => ref
+                                .read(hostRecoveryControllerProvider.notifier)
+                                .cancelWaitingForPicker(),
+                            child: const Text('取消等待'),
+                          ),
+                        ],
+                      ),
+                    ),
                   FilledButton.icon(
                     key: const ValueKey<String>('host-recovery-export'),
                     onPressed: state.busy || !isStoreHost

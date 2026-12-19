@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
@@ -31,29 +33,67 @@ final importBatchesProvider = FutureProvider<List<ImportBatchRecord>>((
 
 /// 备份页状态：最近一次导出与导入结果。
 class BackupState {
-  const BackupState({this.lastExport, this.lastImport, this.busy = false});
+  const BackupState({
+    this.lastExport,
+    this.lastImport,
+    this.busy = false,
+    this.waitingForSystemPicker = false,
+  });
 
   final BackupExportResult? lastExport;
   final ImportReport? lastImport;
   final bool busy;
 
+  /// 原生文件对话框已打开但未完成，界面需显示提示与取消入口。
+  final bool waitingForSystemPicker;
+
   BackupState copyWith({
     BackupExportResult? lastExport,
     ImportReport? lastImport,
     bool? busy,
+    bool? waitingForSystemPicker,
   }) {
     return BackupState(
       lastExport: lastExport ?? this.lastExport,
       lastImport: lastImport ?? this.lastImport,
       busy: busy ?? this.busy,
+      waitingForSystemPicker:
+          waitingForSystemPicker ?? this.waitingForSystemPicker,
     );
   }
 }
 
 /// 备份与恢复页面控制器。
 class BackupController extends AsyncNotifier<BackupState> {
+  Completer<Object?> _pickerWait = Completer<Object?>();
+  int _operationId = 0;
+
   @override
   Future<BackupState> build() async => const BackupState();
+
+  /// 放弃等待原生文件对话框，让当前操作以取消错误结束。
+  void cancelWaitingForPicker() {
+    if (!_pickerWait.isCompleted) {
+      _pickerWait.complete(BackupException('已取消等待系统文件对话框'));
+    }
+  }
+
+  Future<T> _withPickerCancellation<T>(Future<T> Function() operation) async {
+    final Completer<Object?> wait = Completer<Object?>();
+    _pickerWait = wait;
+    final Future<T> pending = operation();
+    unawaited(
+      pending.then(
+        (T _) => wait.complete(),
+        onError: (Object _, StackTrace _) => wait.complete(),
+      ),
+    );
+    final Object? cancellation = await wait.future;
+    if (cancellation != null) {
+      throw cancellation;
+    }
+    return pending;
+  }
 
   Future<BackupExportResult> export({
     DateTime? from,
@@ -61,38 +101,56 @@ class BackupController extends AsyncNotifier<BackupState> {
     String? passphrase,
   }) async {
     final BackupService service = await ref.read(backupServiceProvider.future);
+    final int operationId = ++_operationId;
     state = AsyncData(
-      (state.value ?? const BackupState()).copyWith(busy: true),
+      (state.value ?? const BackupState()).copyWith(
+        busy: true,
+        waitingForSystemPicker: true,
+      ),
     );
     try {
-      final BackupExportResult result = await service.export(
-        from: from,
-        to: to,
-        passphrase: passphrase,
-      );
-      state = AsyncData(
-        (state.value ?? const BackupState()).copyWith(
-          lastExport: result,
-          busy: false,
+      final BackupExportResult result = await _withPickerCancellation(
+        () => service.export(
+          from: from,
+          to: to,
+          passphrase: passphrase,
         ),
       );
+      if (operationId == _operationId) {
+        state = AsyncData(
+          (state.value ?? const BackupState()).copyWith(
+            lastExport: result,
+            busy: false,
+            waitingForSystemPicker: false,
+          ),
+        );
+      }
       return result;
     } catch (_) {
-      state = AsyncData(
-        (state.value ?? const BackupState()).copyWith(busy: false),
-      );
+      if (operationId == _operationId) {
+        state = AsyncData(
+          (state.value ?? const BackupState()).copyWith(
+            busy: false,
+            waitingForSystemPicker: false,
+          ),
+        );
+      }
       rethrow;
     }
   }
 
   Future<ImportReport> importBackup({String? passphrase}) async {
     final BackupService service = await ref.read(backupServiceProvider.future);
+    final int operationId = ++_operationId;
     state = AsyncData(
-      (state.value ?? const BackupState()).copyWith(busy: true),
+      (state.value ?? const BackupState()).copyWith(
+        busy: true,
+        waitingForSystemPicker: true,
+      ),
     );
     try {
-      final ImportReport report = await service.importFromFile(
-        passphrase: passphrase,
+      final ImportReport report = await _withPickerCancellation(
+        () => service.importFromFile(passphrase: passphrase),
       );
       // 导入可能恢复了店铺身份并写入大量事件：刷新所有仓储与报表缓存。
       ref.invalidate(productRepositoryProvider);
@@ -107,13 +165,19 @@ class BackupController extends AsyncNotifier<BackupState> {
         (state.value ?? const BackupState()).copyWith(
           lastImport: report,
           busy: false,
+          waitingForSystemPicker: false,
         ),
       );
       return report;
     } catch (_) {
-      state = AsyncData(
-        (state.value ?? const BackupState()).copyWith(busy: false),
-      );
+      if (operationId == _operationId) {
+        state = AsyncData(
+          (state.value ?? const BackupState()).copyWith(
+            busy: false,
+            waitingForSystemPicker: false,
+          ),
+        );
+      }
       rethrow;
     }
   }

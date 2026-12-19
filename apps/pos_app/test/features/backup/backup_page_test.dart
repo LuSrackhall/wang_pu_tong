@@ -1,3 +1,6 @@
+// ignore_for_file: depend_on_referenced_packages
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -38,6 +41,13 @@ Map<String, Object?> _movementPayload(int index) => <String, Object?>{
   'reason': 'test',
   'reference': 'ref-$index',
 };
+
+class _PendingSaveFileService extends _FakeBackupFileService {
+  final Completer<String> save = Completer<String>();
+
+  @override
+  Future<String> saveExport(String suggestedName, String content) => save.future;
+}
 
 void main() {
   testWidgets('备份页导出、导入报告与冲突明细渲染', (WidgetTester tester) async {
@@ -182,6 +192,82 @@ void main() {
     );
     expect(targetStore.count(), 0);
     expect(targetStore.meta('store_id'), isNull);
+  });
+
+  testWidgets('原生保存对话框未完成时显示等待提示并可取消等待', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+
+    final fileService = _PendingSaveFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'shop1234',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('正在等待系统文件对话框'),
+      findsOneWidget,
+    );
+    final FilledButton exportAll = tester.widget<FilledButton>(
+      find.byKey(const ValueKey<String>('backup-export-all')),
+    );
+    final FilledButton importButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey<String>('backup-import')),
+    );
+    expect(exportAll.onPressed, isNull);
+    expect(importButton.onPressed, isNull);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-picker-cancel')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsNothing,
+    );
+    expect(
+      tester.widget<Text>(
+        find.byKey(const ValueKey<String>('backup-error')),
+      ).data,
+      '已取消等待系统文件对话框',
+    );
+    expect(
+      tester.widget<FilledButton>(
+        find.byKey(const ValueKey<String>('backup-export-all')),
+      ).onPressed,
+      isNotNull,
+    );
   });
 
   testWidgets('最近导入批次列表展示 content_hash', (WidgetTester tester) async {
