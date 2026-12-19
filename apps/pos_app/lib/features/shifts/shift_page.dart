@@ -34,6 +34,9 @@ class _ShiftPageState extends ConsumerState<ShiftPage> {
           final ShiftRecord? current = list
               .where((ShiftRecord s) => !s.closed)
               .firstOrNull;
+          final List<ShiftRecord> history = list
+              .where((ShiftRecord s) => s.closed)
+              .toList(growable: false);
           return ListView(
             padding: const EdgeInsets.all(16),
             children: <Widget>[
@@ -80,10 +83,10 @@ class _ShiftPageState extends ConsumerState<ShiftPage> {
               const SizedBox(height: 8),
               Text('历史班次', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
-              if (list.isEmpty)
+              if (history.isEmpty)
                 const Text('暂无班次记录')
               else
-                for (final ShiftRecord shift in list)
+                for (final ShiftRecord shift in history)
                   Card(
                     child: ListTile(
                       key: ValueKey<String>('shift-history-${shift.shiftId}'),
