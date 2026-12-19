@@ -449,4 +449,28 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('macOS 800x600 窗口结账成功后仍能查到购物车为空', (WidgetTester tester) async {
+    // macOS 窗口 800x600，AppShell 底部 NavigationBar 占 80，收银页可用高度 520。
+    tester.view.physicalSize = const Size(800, 520);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    createProduct();
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
+    await pumpCheckout(tester);
+    await addBarcode(tester);
+
+    await tester.tap(find.byKey(const ValueKey<String>('checkout-pay')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-payment-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('结账成功：¥3.50'), findsOneWidget);
+    expect(find.text('购物车为空'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

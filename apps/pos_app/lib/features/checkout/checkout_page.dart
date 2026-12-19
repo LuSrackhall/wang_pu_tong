@@ -246,15 +246,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   ),
                 ),
               if (_scannerOpen) _buildScannerArea(),
+              if (state.cart.isEmpty) const _CheckoutEmptyView(),
             ],
           ),
         ),
-        if (state.cart.isEmpty)
-          const SliverFillRemaining(
-            hasScrollBody: false,
-            child: _CheckoutEmptyView(),
-          )
-        else
+        if (!state.cart.isEmpty)
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
             sliver: SliverList.builder(
