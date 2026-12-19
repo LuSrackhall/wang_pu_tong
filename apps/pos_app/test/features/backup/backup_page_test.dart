@@ -71,6 +71,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.textContaining('HarmonyOS'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
     await tester.pumpAndSettle();

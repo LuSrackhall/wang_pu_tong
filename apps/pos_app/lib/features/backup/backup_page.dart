@@ -113,8 +113,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                   Text('导出备份', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
                   const Text(
-                    '按时间范围导出仅用于审计与人工核对，不得作为恢复包导入。'
-                    'HarmonyOS 仅支持手输条码，摄像头扫码待 ScanKit 交付。',
+                    '按时间范围导出仅用于审计与人工核对，不得作为恢复包导入。',
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 12),
