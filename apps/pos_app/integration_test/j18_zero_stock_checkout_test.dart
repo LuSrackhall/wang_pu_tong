@@ -30,6 +30,10 @@ void main() {
       await pumpUntilVisible(tester, find.text('购物车为空'));
     });
 
+    await driver.step('收银页开班（操作员店员、开班现金 0）', () async {
+      await openShiftFromCheckout(tester, operatorId: '店员', openingCash: '0');
+    });
+
     await driver.step('建品（不填初始库存）', () async {
       await createProductViaUi(
         tester,
@@ -64,15 +68,7 @@ void main() {
       await tapByKey(tester, 'checkout-pay');
       await pumpUntilVisible(tester, find.text('结账收款'));
       await tapByKey(tester, 'checkout-payment-confirm');
-      await pumpUntilVisible(
-        tester,
-        find.byKey(const ValueKey<String>('checkout-success-panel')),
-      );
-      expect(
-        find.byKey(const ValueKey<String>('checkout-success-panel')),
-        findsOneWidget,
-      );
-      expect(find.textContaining('应收 ¥3.50'), findsOneWidget);
+      await pumpUntilVisible(tester, find.text('结账成功：¥3.50'));
       expect(find.text('购物车为空'), findsOneWidget);
     });
 
