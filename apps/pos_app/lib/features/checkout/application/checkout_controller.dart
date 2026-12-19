@@ -12,15 +12,33 @@ enum AddProductOutcome { added, notFound, inactive }
 
 /// 收银界面状态：当前购物车与挂单列表。
 final class CheckoutState {
-  const CheckoutState({required this.cart, required this.heldOrders});
+  const CheckoutState({
+    required this.cart,
+    required this.heldOrders,
+    this.stockByProduct = const <String, num>{},
+  });
 
   final CartDraft cart;
   final List<CartDraft> heldOrders;
 
-  CheckoutState copyWith({CartDraft? cart, List<CartDraft>? heldOrders}) {
+  /// 商品 ID → 当前投影库存；用于收银时提示库存不足。
+  final Map<String, num> stockByProduct;
+
+  /// 该行数量超过当前库存：结账后会形成负库存，界面必须提示。
+  bool isStockShort(CheckoutLine line) {
+    final num? stock = stockByProduct[line.productId];
+    return stock != null && stock < line.qty;
+  }
+
+  CheckoutState copyWith({
+    CartDraft? cart,
+    List<CartDraft>? heldOrders,
+    Map<String, num>? stockByProduct,
+  }) {
     return CheckoutState(
       cart: cart ?? this.cart,
       heldOrders: heldOrders ?? this.heldOrders,
+      stockByProduct: stockByProduct ?? this.stockByProduct,
     );
   }
 }
@@ -41,7 +59,15 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     return CheckoutState(
       cart: repository.loadOrCreateActiveDraft(),
       heldOrders: repository.heldDrafts(),
+      stockByProduct: _stockSnapshot(repository),
     );
+  }
+
+  Map<String, num> _stockSnapshot(CheckoutRepository repository) {
+    return <String, num>{
+      for (final ProductRecord product in repository.listProducts())
+        product.productId: repository.stockForProduct(product.productId),
+    };
   }
 
   CheckoutState? get _current => state.value;
@@ -81,7 +107,9 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
       updatedAt: DateTime.now(),
     );
     repository.saveDraft(cart);
-    state = AsyncData(current.copyWith(cart: cart));
+    state = AsyncData(
+      current.copyWith(cart: cart, stockByProduct: _stockSnapshot(repository)),
+    );
   }
 
   /// 修改某行数量；数量不大于 0 时删除该行。
@@ -103,7 +131,9 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
       updatedAt: DateTime.now(),
     );
     repository.saveDraft(cart);
-    state = AsyncData(current.copyWith(cart: cart));
+    state = AsyncData(
+      current.copyWith(cart: cart, stockByProduct: _stockSnapshot(repository)),
+    );
   }
 
   Future<void> removeLine(String productId) => setQty(productId, 0);
@@ -155,7 +185,9 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
       updatedAt: DateTime.now(),
     );
     repository.saveDraft(cart);
-    state = AsyncData(current.copyWith(cart: cart));
+    state = AsyncData(
+      current.copyWith(cart: cart, stockByProduct: _stockSnapshot(repository)),
+    );
   }
 
   /// 挂单并开启一张新的空购物车。
@@ -168,7 +200,11 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     repository.holdDraft(current.cart, note: note);
     final fresh = repository.createDraft();
     state = AsyncData(
-      CheckoutState(cart: fresh, heldOrders: repository.heldDrafts()),
+      current.copyWith(
+        cart: fresh,
+        heldOrders: repository.heldDrafts(),
+        stockByProduct: _stockSnapshot(repository),
+      ),
     );
   }
 
@@ -184,7 +220,11 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
       repository.deleteDraft(current.cart.draftId);
     }
     state = AsyncData(
-      CheckoutState(cart: draft, heldOrders: repository.heldDrafts()),
+      current.copyWith(
+        cart: draft,
+        heldOrders: repository.heldDrafts(),
+        stockByProduct: _stockSnapshot(repository),
+      ),
     );
   }
 
@@ -197,7 +237,9 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     }
     repository.deleteDraft(current.cart.draftId);
     final fresh = repository.createDraft();
-    state = AsyncData(current.copyWith(cart: fresh));
+    state = AsyncData(
+      current.copyWith(cart: fresh, stockByProduct: _stockSnapshot(repository)),
+    );
   }
 
   /// 结账：生成 `sale.committed` 事件，返回结账结果。
@@ -226,7 +268,11 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     );
     final fresh = repository.createDraft();
     state = AsyncData(
-      CheckoutState(cart: fresh, heldOrders: repository.heldDrafts()),
+      current.copyWith(
+        cart: fresh,
+        heldOrders: repository.heldDrafts(),
+        stockByProduct: _stockSnapshot(repository),
+      ),
     );
     ref.invalidate(stockProvider);
     return result;

@@ -6,6 +6,7 @@ import 'package:ledger_core/ledger_core.dart';
 import '../backup/data/backup_file_service.dart';
 import '../settings/application/staff_role_controller.dart';
 import '../settings/domain/staff_role.dart';
+import '../sync/sync_status_page.dart';
 import 'data/report_export_service.dart';
 import 'data/report_repository.dart';
 import 'data/report_repository_provider.dart';
@@ -192,6 +193,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                           _DiscrepancyTab(entries: data.bundle.discrepancies),
                           _SyncDiscrepancyTab(
                             entries: data.bundle.syncDiscrepancies,
+                            eventCount: data.bundle.eventCount,
                           ),
                         ],
                       ),
@@ -661,53 +663,102 @@ class _DiscrepancyTab extends StatelessWidget {
   }
 }
 
-class _SyncDiscrepancyTab extends StatelessWidget {
-  const _SyncDiscrepancyTab({required this.entries});
+class _SyncDiscrepancyTab extends ConsumerWidget {
+  const _SyncDiscrepancyTab({required this.entries, required this.eventCount});
 
   final List<SyncDiscrepancyEntry> entries;
+  final int eventCount;
 
   @override
-  Widget build(BuildContext context) {
-    if (entries.isEmpty) {
-      return const _EmptyState(text: '未发现同步差异');
-    }
+  Widget build(BuildContext context, WidgetRef ref) {
     final Color color = Theme.of(context).colorScheme.error;
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: entries.length,
-      itemBuilder: (BuildContext context, int index) {
-        final SyncDiscrepancyEntry entry = entries[index];
-        return Card(
-          key: ValueKey<String>(
-            'sync-gap-${entry.deviceId}-${entry.startSeq}-${entry.endSeq}',
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final Widget header = Card(
+      key: const ValueKey<String>('sync-pending-queue'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Icon(Icons.report_problem_outlined, color: color),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '同步差异 · ${entry.deviceId}',
-                        style: Theme.of(
-                          context,
-                        ).textTheme.titleSmall?.copyWith(color: color),
-                      ),
-                    ),
-                    Text('缺失 ${entry.missingCount} 条'),
-                  ],
+                const Icon(Icons.sync_outlined),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '待同步事件队列',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                 ),
-                const SizedBox(height: 8),
-                Text('事件序号缺口：seq ${entry.startSeq}–${entry.endSeq}'),
+                Text(
+                  '本地账本 $eventCount 条',
+                  key: const ValueKey<String>('sync-pending-count'),
+                ),
               ],
             ),
+            const SizedBox(height: 8),
+            const Text('本地账本事件已保存在本机，断网也能正常收银；到「设置 → 同步状态」可查看各设备链路并手动同步。'),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                key: const ValueKey<String>('sync-diff-goto-sync'),
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SyncStatusPage(),
+                  ),
+                ),
+                icon: const Icon(Icons.sync),
+                label: const Text('前往同步状态'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (entries.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          header,
+          const _EmptyState(text: '未发现同步差异'),
+        ],
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        header,
+        for (final SyncDiscrepancyEntry entry in entries)
+          Card(
+            key: ValueKey<String>(
+              'sync-gap-${entry.deviceId}-${entry.startSeq}-${entry.endSeq}',
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(Icons.report_problem_outlined, color: color),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '同步差异 · ${entry.deviceId}',
+                          style: Theme.of(
+                            context,
+                          ).textTheme.titleSmall?.copyWith(color: color),
+                        ),
+                      ),
+                      Text('缺失 ${entry.missingCount} 条'),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text('事件序号缺口：seq ${entry.startSeq}–${entry.endSeq}'),
+                ],
+              ),
+            ),
           ),
-        );
-      },
+      ],
     );
   }
 }

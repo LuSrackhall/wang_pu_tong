@@ -398,4 +398,40 @@ void main() {
     expect(find.text('本单优惠价（需管理授权）'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('库存不足时购物车行显示库存不足警告', (WidgetTester tester) async {
+    final product = createProduct();
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
+    await pumpCheckout(tester);
+    await addBarcode(tester);
+
+    expect(
+      find.byKey(
+        ValueKey<String>('checkout-stock-warning-${product.productId}'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('库存不足：当前库存 0 件，本单 1 件'), findsOneWidget);
+  });
+
+  testWidgets('库存充足时购物车行不显示库存不足警告', (WidgetTester tester) async {
+    final product = productRepository.createProduct(
+      sku: '6901234567890',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+      initialStock: 5,
+    );
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
+    await pumpCheckout(tester);
+    await addBarcode(tester);
+
+    expect(
+      find.byKey(
+        ValueKey<String>('checkout-stock-warning-${product.productId}'),
+      ),
+      findsNothing,
+    );
+  });
 }

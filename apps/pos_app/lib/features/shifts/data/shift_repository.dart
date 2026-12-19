@@ -36,11 +36,7 @@ class ShiftRepository {
     DateTime Function()? clock,
   }) {
     final StoreIdentity identity = ensureStoreIdentity(eventStore);
-    String? deviceId = eventStore.meta('device_id');
-    if (deviceId == null || deviceId.isEmpty) {
-      deviceId = newEventId();
-      eventStore.setMeta('device_id', deviceId);
-    }
+    final String deviceId = ensureDeviceId(eventStore);
     return ShiftRepository(
       eventStore: eventStore,
       projectionStore: SqliteProjectionStore(eventStore),

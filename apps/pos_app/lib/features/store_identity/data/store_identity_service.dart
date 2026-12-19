@@ -242,3 +242,20 @@ final class StoreIdentityService {
 StoreIdentity ensureStoreIdentity(SqliteEventStore eventStore) {
   return StoreIdentityService().ensureInitialized(eventStore);
 }
+
+/// 账本设备 ID 元数据键。
+const String deviceIdKey = 'device_id';
+
+/// 确保账本有本机设备 ID：首次使用时生成并持久化到账本元数据。
+///
+/// device_id 是事件 device_id 与同步身份的基础，空账本首次进入店主机角色、
+/// 设备配对等页面时也必须可用。
+String ensureDeviceId(SqliteEventStore eventStore) {
+  final String? existing = eventStore.meta(deviceIdKey);
+  if (existing != null && existing.isNotEmpty) {
+    return existing;
+  }
+  final String deviceId = newEventId();
+  eventStore.setMeta(deviceIdKey, deviceId);
+  return deviceId;
+}

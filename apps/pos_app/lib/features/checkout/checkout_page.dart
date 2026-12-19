@@ -16,6 +16,7 @@ import '../scanner/barcode_scan_capability.dart';
 import '../scanner/barcode_scan_dialog.dart';
 import '../scanner/barcode_scan_subscription.dart';
 import '../shifts/widgets/shift_bar.dart';
+import '../stock/stock_formatters.dart';
 import 'application/checkout_controller.dart';
 import 'data/checkout_repository.dart';
 import 'data/checkout_repository_provider.dart';
@@ -154,6 +155,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     return Column(
       children: <Widget>[
         const CheckoutShiftBar(),
+        const _CheckoutOfflineBanner(),
         if (_lastCheckoutResult != null && state.cart.isEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -243,7 +245,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
                   itemCount: state.cart.lines.length,
                   itemBuilder: (BuildContext context, int index) {
-                    return _buildLine(state.cart.lines[index]);
+                    return _buildLine(state.cart.lines[index], state);
                   },
                 ),
         ),
@@ -280,7 +282,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     );
   }
 
-  Widget _buildLine(CheckoutLine line) {
+  Widget _buildLine(CheckoutLine line, CheckoutState state) {
     final CheckoutController controller = ref.read(
       checkoutControllerProvider.notifier,
     );
@@ -301,6 +303,22 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   Text(line.name, style: textTheme.titleMedium),
                   const SizedBox(height: 2),
                   Text('SKU ${line.sku}', style: textTheme.bodySmall),
+                  if (state.isStockShort(line))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '库存不足：当前库存 '
+                        '${formatQuantity(state.stockByProduct[line.productId]!)} 件，'
+                        '本单 ${formatQuantity(line.qty)} 件',
+                        key: ValueKey<String>(
+                          'checkout-stock-warning-${line.productId}',
+                        ),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 4),
                   Row(
                     children: <Widget>[
@@ -813,6 +831,39 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           backgroundColor: error ? Theme.of(context).colorScheme.error : null,
         ),
       );
+  }
+}
+
+class _CheckoutOfflineBanner extends StatelessWidget {
+  const _CheckoutOfflineBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+      child: Container(
+        key: const ValueKey<String>('checkout-offline-banner'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: BoxDecoration(
+          color: colors.secondaryContainer,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: <Widget>[
+            const Icon(Icons.offline_bolt_outlined, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '离线可用：断网也能正常收银，数据保存在本机账本；'
+                '网络恢复后到「设置 → 同步状态」确认同步。',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
