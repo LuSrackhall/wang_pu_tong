@@ -9,6 +9,7 @@ $ErrorActionPreference = "Stop"
 $expectedSigner = "Microsoft Corporation"
 $destinationDir = (New-Item -ItemType Directory -Force -Path $Destination).FullName
 $redist = Join-Path $destinationDir "vc_redist.x64.exe"
+$required = @("MSVCP140.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll")
 
 function Assert-MicrosoftSigned([string]$Path) {
   $signature = Get-AuthenticodeSignature $Path
@@ -36,23 +37,26 @@ if (-not (Test-Path $redist)) {
 $hash = (Get-FileHash $redist -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Host "Staged VC++ redistributable: $redist (sha256: $hash)"
 
-$extractDir = Join-Path $destinationDir "extracted"
-if (Test-Path $extractDir) { Remove-Item $extractDir -Recurse -Force }
-New-Item -ItemType Directory -Force $extractDir | Out-Null
-$process = Start-Process -FilePath $redist -ArgumentList "/x:`"$extractDir`" /q" -Wait -PassThru
-if ($process.ExitCode -ne 0) {
-  throw "VC++ redistributable extraction failed with exit code $($process.ExitCode)"
+# 1638 表示目标机器已有更新版本的运行库；GitHub-hosted runners 通常已预装，
+# 此时直接复用系统目录中已由 Microsoft 签名的 DLL。
+$process = Start-Process -FilePath $redist -ArgumentList "/install /quiet /norestart" -Wait -PassThru
+if ($process.ExitCode -notin @(0, 1638)) {
+  throw "VC++ redistributable install failed with exit code $($process.ExitCode)"
 }
 
 $runtimeDir = Join-Path $destinationDir "runtime"
 New-Item -ItemType Directory -Force $runtimeDir | Out-Null
-$required = @("MSVCP140.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll")
+$system32 = [Environment]::GetFolderPath("System")
 foreach ($name in $required) {
-  $candidates = @(Get-ChildItem -Path $extractDir -File -Recurse -Filter $name -ErrorAction SilentlyContinue)
-  if ($candidates.Count -eq 0) {
-    throw "VC++ redistributable extraction did not contain $name"
+  $source = Join-Path $system32 $name
+  if (-not (Test-Path $source)) {
+    throw "VC++ runtime DLL not found after install: $source"
   }
-  Copy-Item $candidates[0].FullName (Join-Path $runtimeDir $name) -Force
+  $signature = Get-AuthenticodeSignature $source
+  if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch [regex]::Escape($expectedSigner)) {
+    throw "System runtime DLL is not Microsoft-signed: $source"
+  }
+  Copy-Item $source (Join-Path $runtimeDir $name) -Force
 }
-Write-Host "Extracted runtime DLLs: $(($required | ForEach-Object { Join-Path $runtimeDir $_ }) -join ', ')"
+Write-Host "Staged verified runtime DLLs from $system32`: $($required -join ', ')"
 return $redist
