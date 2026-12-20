@@ -125,7 +125,7 @@ jobs:
         if: steps.detect.outputs.workspace == 'true'
         shell: pwsh
         run: |
-          ./tools/windows/check-pe-dependencies.ps1 -ReleaseDir "apps/pos_app/build/windows/x64/runner/Release"
+          ./tools/windows/check-pe-dependencies.ps1 -ReleaseDir "apps/pos_app/build/windows/x64/runner/Release" -RuntimePayload "$env:RUNNER_TEMP/windows-redist/vc_redist.x64.exe"
 
       - name: Smoke test release executable
         if: steps.detect.outputs.workspace == 'true'

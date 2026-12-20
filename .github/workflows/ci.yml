@@ -257,12 +257,9 @@ jobs:
         shell: pwsh
         run: |
           ./tools/windows/download-vc-redist.ps1 -Destination "$env:RUNNER_TEMP/windows-redist"
-
-      - name: Check release PE dependency closure
-        if: steps.detect.outputs.workspace == 'true'
-        shell: pwsh
-        run: |
-          ./tools/windows/check-pe-dependencies.ps1 -ReleaseDir "apps/pos_app/build/windows/x64/runner/Release"
+          New-Item -ItemType Directory -Force "apps/pos_app/build/windows/x64/runner/Release/runtime" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/windows-redist/vc_redist.x64.exe" "apps/pos_app/build/windows/x64/runner/Release/runtime/vc_redist.x64.exe" -Force
+          ./tools/windows/check-pe-dependencies.ps1 -ReleaseDir "apps/pos_app/build/windows/x64/runner/Release" -RuntimePayload "$env:RUNNER_TEMP/windows-redist/vc_redist.x64.exe"
 
       - name: Smoke test release executable
         if: steps.detect.outputs.workspace == 'true'

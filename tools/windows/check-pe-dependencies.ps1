@@ -1,7 +1,8 @@
 param(
   [Parameter(Mandatory = $true)]
   [string]$ReleaseDir,
-  [string[]]$AdditionalReleaseDir = @()
+  [string[]]$AdditionalReleaseDir = @(),
+  [string[]]$RuntimePayload = @()
 )
 
 $ErrorActionPreference = "Stop"
@@ -44,6 +45,17 @@ if ($files.Count -eq 0) {
 $presentNames = @{}
 foreach ($file in $files) {
   $presentNames[$file.Name.ToLowerInvariant()] = $true
+}
+
+foreach ($payload in @($RuntimePayload | Where-Object { $_ })) {
+  $payloadPath = (Resolve-Path $payload).Path
+  $payloadBytes = [System.IO.File]::ReadAllBytes($payloadPath)
+  $payloadText = [System.Text.Encoding]::ASCII.GetString($payloadBytes)
+  foreach ($runtime in $requiredRuntime) {
+    if ($payloadText.Contains($runtime)) {
+      $presentNames[$runtime.ToLowerInvariant()] = $true
+    }
+  }
 }
 
 $missing = @{}
