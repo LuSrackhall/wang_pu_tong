@@ -25,8 +25,9 @@ $systemDlls = @(
   "winusb.dll", "hid.dll", "sensorsapi.dll", "windows.devices.bluetooth.dll", "windows.graphics.dll",
   "windows.foundation.dll", "runtimeobject.dll", "combbase.dll", "xmllite.dll", "wtsapi32.dll",
   "authz.dll", "aclui.dll", "cryptsp.dll", "msasn1.dll", "winscard.dll", "winsta.dll", "uxtheme.dll",
-  "duser.dll", "msimg32.dll", "jvm.dll"
+  "duser.dll", "msimg32.dll", "d3d9.dll", "opengl32.dll", "uiautomationcore.dll"
 )
+$system32 = Join-Path $env:SystemRoot "System32"
 
 $files = @()
 foreach ($dir in @($releaseDir) + $extraDirs) {
@@ -113,6 +114,7 @@ foreach ($file in $files) {
     if ($presentNames.ContainsKey($lower)) { continue }
     if ($systemPrefixes | Where-Object { $lower -like "$_*" }) { continue }
     if ($systemDlls -contains $lower) { continue }
+    if (Test-Path (Join-Path $system32 $name)) { continue }
     if (-not $missing.ContainsKey($lower)) { $missing[$lower] = @() }
     $missing[$lower] += $file.Name
   }
