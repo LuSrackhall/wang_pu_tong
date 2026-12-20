@@ -66,9 +66,25 @@ gh workflow run release.yml --repo <owner>/<repo> -f tag=vX.Y.Z
 
 `edge.yml` 的 Android job 在构建前解码密钥库到 `$RUNNER_TEMP`，生成 `apps/pos_app/android/key.properties`；`apps/pos_app/android/app/build.gradle.kts` 检测到该文件时使用 release 签名配置，否则回退 debug 签名并在构建日志与 `BUILD-INFO.txt` 中标注。stable 提升的是 edge 同一批签名产物，不会重新签名。
 
-### Windows（规划中）
+### Windows（已接入 edge.yml）
 
-Windows 签名为后续任务（Windows 构建与安装包）范围，预留 Secrets 名称：`WINDOWS_CERTIFICATE_BASE64`、`WINDOWS_CERTIFICATE_PASSWORD`；当前 Windows zip 为 unsigned。
+Windows 客户端仅支持 Windows 10/11 x64。安装包与便携包都随包内置 Microsoft 官方签发的
+VC++ 2015-2022 x64 Redistributable（`vc_redist.x64.exe`，从 `https://aka.ms/vc14/vc_redist.x64.exe`
+下载），可合法再分发：
+
+- **安装包**：按用户安装，无需管理员权限；安装结束时先静默执行
+  `vc_redist.x64.exe /install /quiet /norestart`，再启动应用。若系统已安装新版运行库，
+  redistributable 会直接返回成功。
+- **便携包**：解压后在 `runtime/vc_redist.x64.exe` 找到同一官方 redistributable；若目标机器
+  缺少运行库，先以当前用户身份执行该文件，再运行 `pos_app.exe`。
+- CI 在打包前校验 `pos_app.exe`、插件 DLL 与随包 DLL 的 PE 静态导入闭包，缺
+  `MSVCP140.dll` / `VCRUNTIME140.dll` / `VCRUNTIME140_1.dll` 或出现未随包的系统外依赖时失败；
+  同时用带启动探针的发布包可执行文件做启动冒烟，缺 DLL 导致加载失败时失败。
+- 源码级 `flutter test integration_test` 不能替代发布包冒烟；发布包检查在 `CI / Windows`
+  与 Windows 发布构建中执行。
+
+Windows 签名仍为后续任务，预留 Secrets 名称：`WINDOWS_CERTIFICATE_BASE64`、
+`WINDOWS_CERTIFICATE_PASSWORD`；当前 Windows 产物为 unsigned，仅用于内部/种子店测试。
 
 ### 安全要求
 
