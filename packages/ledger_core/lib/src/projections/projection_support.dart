@@ -19,6 +19,15 @@ num projectionNumber(Map<String, Object?> payload, String key) {
   return value;
 }
 
+/// 从事件 payload 读取必填整数字段。
+int projectionInt(Map<String, Object?> payload, String key) {
+  final value = payload[key];
+  if (value is! int) {
+    throw FormatException('payload field "$key" must be an integer');
+  }
+  return value;
+}
+
 /// 从事件 payload 读取必填金额字段。
 ///
 /// 新事件以 `*_cents` 整数分字段为准；旧事件没有该字段时，按原有元

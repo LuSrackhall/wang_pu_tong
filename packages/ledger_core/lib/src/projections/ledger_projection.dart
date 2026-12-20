@@ -137,6 +137,7 @@ final class LedgerProjection {
       'inventory': inventory.toJson(),
       'sales': sales.toJson(),
       'shifts': shifts.toJson(),
+      'packaging': products.packagingToJson(),
     },
   );
 
@@ -149,8 +150,13 @@ final class LedgerProjection {
           : <String, Object?>{};
     }
 
+    final products = ProductProjection.fromJson(section('products'));
+    final packaging = snapshot.state['packaging'];
+    if (packaging is Map) {
+      products.applyPackagingSnapshot(Map<String, Object?>.from(packaging));
+    }
     final projection = LedgerProjection._(
-      products: ProductProjection.fromJson(section('products')),
+      products: products,
       inventory: InventoryProjection.fromJson(section('inventory')),
       sales: SalesProjection.fromJson(section('sales')),
       shifts: ShiftProjection.fromJson(section('shifts')),
