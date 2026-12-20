@@ -44,6 +44,18 @@ LLM 用户视角 E2E GitHub Issue 记录沿用本表：`triage bead` 列填 GitH
 | 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50398660600 | #109 | reproduced | wpt-p9e2w | 已判定 |
 | 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50398660600 | #110 | not_a_bug | wpt-b1u3k | 已判定 |
 | 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50398660600 | #111 | reproduced | wpt-13mju | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50398660600 | #112 | not_reproduced | wpt-rpeax | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441755429 | #113 | not_reproduced | wpt-ddk9u | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441755429 | #114 | not_a_bug | wpt-qyu5u | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441755429 | #115 | not_reproduced | wpt-i5iqg | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441760721 | #116 | not_a_bug | wpt-q4u65 | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441760721 | #117 | reproduced | wpt-qle13 | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441760721 | #118 | not_reproduced | wpt-7583g | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441769222 | #119 | not_reproduced | wpt-hczsw | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441769222 | #120 | duplicate | — | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50441769222 | #121 | not_reproduced | wpt-ixryt | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50398660600 | #122 | not_a_bug | wpt-quqvy | 已判定 |
+| 2026-12-19 | https://github.com/LuSrackhall/wang_pu_tong/actions/runs/50398660600 | #124 | reproduced | wpt-6kmrn | 已判定 |
 
 注：#109/#110/#111 曾因基线不合规打回重做（wpt-ennk5/wpt-7fcvl），已更正为 origin/main 50beedf 且判定不变。
 
