@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -25,6 +26,9 @@ void main() {
         logger,
       );
       logger.info('应用启动');
+      if (Platform.environment['WANGPUTONG_SMOKE_TEST'] == '1') {
+        exit(0);
+      }
       runApp(
         ProviderScope(
           overrides: [

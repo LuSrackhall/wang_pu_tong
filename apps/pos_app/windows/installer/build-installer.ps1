@@ -2,10 +2,17 @@ param(
   [Parameter(Mandatory = $true)]
   [string]$Version,
   [string]$OutputDir = "dist",
-  [string]$Configuration = "Release"
+  [string]$Configuration = "Release",
+  [Parameter(Mandatory = $true)]
+  [string]$VcRedist
 )
 
 $ErrorActionPreference = "Stop"
+
+$vcRedistPath = (Resolve-Path $VcRedist).Path
+if ((Split-Path -Leaf $vcRedistPath) -ne "vc_redist.x64.exe") {
+  throw "Expected vc_redist.x64.exe, got: $vcRedistPath"
+}
 
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $appDir = (Resolve-Path (Join-Path $scriptDir "..\..")).Path
@@ -25,7 +32,7 @@ if (-not $iscc) {
   throw "ISCC.exe not found; install Inno Setup 6 before building the installer"
 }
 
-& $iscc "/DAppVersion=$Version" "/DOutputDir=$outputPath" "/DSourceDir=$releaseDir" (Join-Path $scriptDir "wangputong.iss")
+& $iscc "/DAppVersion=$Version" "/DOutputDir=$outputPath" "/DSourceDir=$releaseDir" "/DVcRedist=$vcRedistPath" (Join-Path $scriptDir "wangputong.iss")
 if ($LASTEXITCODE -ne 0) {
   throw "Inno Setup failed with exit code $LASTEXITCODE"
 }

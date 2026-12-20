@@ -252,6 +252,21 @@ jobs:
         if: steps.detect.outputs.workspace == 'true'
         run: cd apps/pos_app && flutter build windows --release
 
+      - name: Stage VC++ 2015-2022 x64 runtime
+        if: steps.detect.outputs.workspace == 'true'
+        shell: pwsh
+        run: |
+          ./tools/windows/download-vc-redist.ps1 -Destination "$env:RUNNER_TEMP/windows-redist"
+          New-Item -ItemType Directory -Force "apps/pos_app/build/windows/x64/runner/Release/runtime" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP/windows-redist/runtime/*" "apps/pos_app/build/windows/x64/runner/Release/runtime" -Force
+          ./tools/windows/check-pe-dependencies.ps1 -ReleaseDir "apps/pos_app/build/windows/x64/runner/Release"
+
+      - name: Smoke test release executable
+        if: steps.detect.outputs.workspace == 'true'
+        shell: pwsh
+        run: |
+          ./tools/windows/smoke-release.ps1 -Executable "apps/pos_app/build/windows/x64/runner/Release/pos_app.exe"
+
       - name: Install Inno Setup
         if: steps.detect.outputs.workspace == 'true'
         run: choco install innosetup -y --no-progress
@@ -261,7 +276,7 @@ jobs:
         shell: pwsh
         run: |
           $version = (& bash tools/release/edge-version.sh $env:GITHUB_SHA | Out-String).Trim()
-          ./apps/pos_app/windows/installer/build-installer.ps1 -Version $version -OutputDir "$env:RUNNER_TEMP/windows-installer"
+          ./apps/pos_app/windows/installer/build-installer.ps1 -Version $version -OutputDir "$env:RUNNER_TEMP/windows-installer" -VcRedist "$env:RUNNER_TEMP/windows-redist/vc_redist.x64.exe"
 
       - name: Upload Windows build
         if: steps.detect.outputs.workspace == 'true'

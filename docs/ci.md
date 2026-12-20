@@ -88,7 +88,8 @@ E2E 各工作流为独立 workflow，不改 `.github/workflows/ci.yml`，不改�
 
 ## Windows 安装包与自动更新
 
-- `build-windows.yml` 在 `windows-latest` 上执行 `flutter build windows --release`，并用 Inno Setup 6 生成按用户安装的 `wangputong-setup-<version>-x64.exe`（无需管理员权限），同时产出 `wangputong-windows-x64-portable-<version>.zip` 与 `SHA256SUMS-windows.txt`。
+- `build-windows.yml` 在 `windows-latest` 上执行 `flutter build windows --release`，用 Microsoft 官方签发的 VC++ 2015-2022 x64 redistributable 同时组装安装包与便携包，并用 Inno Setup 6 生成按用户安装的 `wangputong-setup-<version>-x64.exe`（无需管理员权限），同时产出 `wangputong-windows-x64-portable-<version>.zip` 与 `SHA256SUMS-windows.txt`。
+- 打包前后执行 `tools/windows/check-pe-dependencies.ps1`：扫描 `pos_app.exe`、插件 DLL 与随包 DLL 的 PE 静态导入，随包 DLL 或系统 API-set 白名单之外的缺失依赖（特别是 `MSVCP140.dll`、`VCRUNTIME140.dll`、`VCRUNTIME140_1.dll`）会让 CI 失败；`tools/windows/smoke-release.ps1` 用发布包可执行文件执行启动探针，缺 DLL 导致加载失败时退出码非零。该探针只在 CI 设置 `WANGPUTONG_SMOKE_TEST=1` 时通过 `main.dart` 的启动钩子退出，不影响正常用户启动。
 - Windows 构建通过 reusable workflow 的 `source_sha` 使用触发 workflow_run 的 head_sha，禁止使用默认分支 tip；`edge.yml` 的 Windows job 会传入 `${{ github.event.workflow_run.head_sha || github.sha }}`，静态检查见 `tools/ci/check-workflow-sha.sh`。
 - 安装包与便携包作为 `windows-dist` 产物上传，由 `edge.yml` 的发布 job 一并写入 edge Pre-release；`release.yml` 继续按标签提升同一批产物到 stable Release。
 - 构建时通过 `--dart-define=GC_APP_VERSION`、`--dart-define=GC_BUILD_COMMIT` 与 `--dart-define=GC_BUILD_TIMESTAMP=<utc 秒>` 固化版本、提交和构建时间，用于判断 edge 更新；应用内“设置 → 应用更新”默认使用 stable 渠道，可在 edge/stable 间切换、检查 GitHub Release、下载并校验 SHA-256 后静默启动安装包。

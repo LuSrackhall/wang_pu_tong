@@ -1,5 +1,5 @@
 ; 旺铺通 Windows 安装包（Inno Setup 6）
-; 构建方式：build-installer.ps1 传入 AppVersion / OutputDir / SourceDir。
+; 构建方式：build-installer.ps1 传入 AppVersion / OutputDir / SourceDir / VcRedist。
 
 #ifndef AppVersion
   #define AppVersion "0.1.0"
@@ -9,6 +9,9 @@
 #endif
 #ifndef SourceDir
   #define SourceDir "..\build\windows\x64\runner\Release"
+#endif
+#ifndef VcRedist
+  #define VcRedist "..\..\..\..\tools\windows\vc_redist.x64.exe"
 #endif
 
 [Setup]
@@ -43,10 +46,12 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#VcRedist}"; DestDir: "{app}\runtime"; DestName: "vc_redist.x64.exe"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\旺铺通"; Filename: "{app}\pos_app.exe"
 Name: "{autodesktop}\旺铺通"; Filename: "{app}\pos_app.exe"; Tasks: desktopicon
 
 [Run]
+Filename: "{app}\runtime\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "正在安装 VC++ 运行库..."; Flags: waituntilterminated skipifsilent
 Filename: "{app}\pos_app.exe"; Description: "启动旺铺通"; Flags: nowait postinstall skipifsilent
