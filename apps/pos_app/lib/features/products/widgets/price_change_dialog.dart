@@ -13,20 +13,25 @@ class PriceChangeRequest {
 }
 
 /// 弹出改价对话框；取消时返回 null。
+///
+/// 传入 [form] 时为该包装形态改价（每形态独立价目）；不传时按商品级旧价改价。
 Future<PriceChangeRequest?> showPriceChangeDialog(
   BuildContext context, {
   required ProductRecord product,
+  PackagingFormRecord? form,
 }) {
   return showDialog<PriceChangeRequest>(
     context: context,
-    builder: (BuildContext context) => _PriceChangeDialog(product: product),
+    builder: (BuildContext context) =>
+        _PriceChangeDialog(product: product, form: form),
   );
 }
 
 class _PriceChangeDialog extends StatefulWidget {
-  const _PriceChangeDialog({required this.product});
+  const _PriceChangeDialog({required this.product, this.form});
 
   final ProductRecord product;
+  final PackagingFormRecord? form;
 
   @override
   State<_PriceChangeDialog> createState() => _PriceChangeDialogState();
@@ -51,17 +56,19 @@ class _PriceChangeDialogState extends State<_PriceChangeDialog> {
     super.dispose();
   }
 
+  Money get _currentPrice => widget.form?.price ?? widget.product.currentPrice;
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('改价'),
+      title: Text(widget.form == null ? '改价' : '改价 · ${widget.form!.name}'),
       content: Form(
         key: _formKey,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Text(
-              '当前售价：${formatMoney(widget.product.currentPrice)}',
+              '当前售价：${formatMoney(_currentPrice)}',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 12),
@@ -119,7 +126,7 @@ class _PriceChangeDialogState extends State<_PriceChangeDialog> {
     if (price.isNegative) {
       return '售价不能为负数';
     }
-    if (price == widget.product.currentPrice) {
+    if (price == _currentPrice) {
       return '新价格与当前价格相同';
     }
     return null;
