@@ -25,7 +25,7 @@ $systemDlls = @(
   "winusb.dll", "hid.dll", "sensorsapi.dll", "windows.devices.bluetooth.dll", "windows.graphics.dll",
   "windows.foundation.dll", "runtimeobject.dll", "combbase.dll", "xmllite.dll", "wtsapi32.dll",
   "authz.dll", "aclui.dll", "cryptsp.dll", "msasn1.dll", "winscard.dll", "winsta.dll", "uxtheme.dll",
-  "duser.dll", "msimg32.dll", "d3d9.dll", "opengl32.dll", "uiautomationcore.dll"
+  "duser.dll", "msimg32.dll", "d3d9.dll", "opengl32.dll", "uiautomationcore.dll", "jvm.dll"
 )
 $system32 = Join-Path $env:SystemRoot "System32"
 
