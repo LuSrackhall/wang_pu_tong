@@ -19,7 +19,8 @@ String buildCliPrompt({
 
 1) 观察当前界面（每次行动前先做）：
    $toolCommand observe
-   它会打印当前界面的语义树摘要，并给出一张截图文件的绝对路径——用 Read 工具查看该 PNG 截图。
+   它会打印当前界面的语义树摘要，并给出一张截图文件的绝对路径——用 Read 工具查看该 PNG 截图；
+   若输出「截图：不可用」则本步没有有效 PNG，不要读取提示路径，只依据语义树判断，并可重跑 observe 重试。
 
 2) 执行一个动作（用 act，每 act 一次计 1 步）：
    $toolCommand act tap --node <语义节点 id> --thought "<你的简短思考>"

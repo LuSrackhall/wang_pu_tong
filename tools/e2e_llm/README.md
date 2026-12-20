@@ -72,7 +72,7 @@ dart run tools/e2e_llm/run_e2e.dart \
 ## 产物（`--output-dir`）
 
 - `trajectory.jsonl` — 每一步的 thought / action / result / screenshot
-- `screenshots/step-NNN.png` — 每一步的截图
+- `screenshots/step-NNN.png` — 每一步的截图（仅截图成功时生成；失败时 observe 输出「截图：不可用」并给出原因与重试命令，不写 `last_screenshot` 路径）
 - `observations/step-NNN.json|txt` — 每一步的语义树（原始节点 JSON + 摘要文本）
 - `report.agent.json` — CLI 写下的最终报告（三数组 + summary）
 - `report.md` — 三固定小节：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`（+ `## 未验证`）

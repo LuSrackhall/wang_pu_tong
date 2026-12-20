@@ -108,6 +108,12 @@ void main() {
     prompt.contains('/tmp/e2e-out/report.agent.json'),
     'CLI 提示词含 report.agent.json 路径',
   );
+  _check(
+    prompt.contains('截图：不可用') &&
+        prompt.contains('不要读取提示路径') &&
+        prompt.contains('重跑 observe 重试'),
+    'CLI 提示词说明截图失败时勿读取路径并可重试',
+  );
   _check(prompt.contains('Android 手机'), 'CLI 提示词默认 Android 平台描述');
   final String windowsPrompt = buildCliPrompt(
     goal: '新店开张',
@@ -364,6 +370,53 @@ void main() {
         }) ==
         null,
     'inspector screenshot 不读 data 键',
+  );
+  final Map<String, Object?> screenshotState = <String, Object?>{};
+  e2e_tool.updateScreenshotState(screenshotState, step: 7, captured: false);
+  _check(
+    screenshotState['last_observation'] == 7 &&
+        screenshotState['last_screenshot'] == '' &&
+        screenshotState['last_screenshot_captured'] == false,
+    '截图失败不写 last_screenshot 路径',
+  );
+  e2e_tool.updateScreenshotState(screenshotState, step: 8, captured: true);
+  _check(
+    screenshotState['last_observation'] == 8 &&
+        screenshotState['last_screenshot'] == 'screenshots/step-008.png' &&
+        screenshotState['last_screenshot_captured'] == true,
+    '截图成功写真实 last_screenshot 路径',
+  );
+  final String failedScreenshotText = e2e_tool.screenshotStatus(
+    path: '/tmp/e2e-out/screenshots/step-001.png',
+    captured: false,
+  );
+  _check(
+    failedScreenshotText.contains('截图：不可用') &&
+        failedScreenshotText.contains('仅能依据语义树判断') &&
+        failedScreenshotText.contains(
+          '可重试：dart run tools/e2e_llm/e2e_tool.dart observe',
+        ) &&
+        !failedScreenshotText.contains(
+          '截图：/tmp/e2e-out/screenshots/step-001.png',
+        ),
+    '截图失败输出明确诊断和重试信息，不伪装成有效 PNG',
+  );
+  final String capturedScreenshotText = e2e_tool.screenshotStatus(
+    path: '/tmp/e2e-out/screenshots/step-002.png',
+    captured: true,
+  );
+  _check(
+    capturedScreenshotText.contains(
+          '截图：/tmp/e2e-out/screenshots/step-002.png',
+        ) &&
+        capturedScreenshotText.contains('截图失败时勿用本路径读取 PNG'),
+    '截图成功保留 PNG 路径并提示失败判别',
+  );
+  _check(
+    e2e_tool.hasPngSignature(<int>[137, 80, 78, 71, 13, 10, 26, 10, 0]) &&
+        !e2e_tool.hasPngSignature(<int>[137, 80, 78, 71]) &&
+        !e2e_tool.hasPngSignature(<int>[0, 1, 2, 3, 4, 5, 6, 7]),
+    '截图 PNG 魔数校验',
   );
 
   // 9) 场景卡自检：3 张新卡存在、goals 共 10 张、新卡格式与 docs/e2e.md 覆盖矩阵。

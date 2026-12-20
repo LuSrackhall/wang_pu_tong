@@ -169,6 +169,27 @@ int _state(List<String> args) {
 
 String _pad(int step) => step.toString().padLeft(3, '0');
 
+String screenshotStatus({required String path, required bool captured}) {
+  if (captured) {
+    return '截图：$path\n截图失败时勿用本路径读取 PNG。';
+  }
+  return '截图：不可用（本次未生成有效 PNG：$path）\n'
+      '截图失败：本步无 PNG 可查看，仅能依据语义树判断；不要读取该路径。\n'
+      '可重试：dart run tools/e2e_llm/e2e_tool.dart observe。';
+}
+
+void updateScreenshotState(
+  Map<String, Object?> state, {
+  required int step,
+  required bool captured,
+}) {
+  state['last_observation'] = step;
+  state['last_screenshot'] = captured
+      ? 'screenshots/step-${_pad(step)}.png'
+      : '';
+  state['last_screenshot_captured'] = captured;
+}
+
 /// Windows 桌面截图走 Flutter Widget Inspector 服务扩展（ext.flutter.inspector.screenshot）：
 /// Windows runner 的会话没有可用桌面句柄，System.Windows.Forms 的 Graphics.CopyFromScreen
 /// 会抛「The handle is invalid」并以 1 退出；改由应用渲染层自己截图，不依赖宿主桌面。
@@ -189,7 +210,10 @@ Future<bool> _captureScreenshotWindows(
     // `data` 只有 accessibility.getSemanticsTree 用。
     final String? valueId = findInspectorRootValueId(rootResponse);
     if (valueId == null) {
-      stdout.writeln('截图失败（inspector 未返回 root widget valueId）');
+      stdout.writeln(
+        '截图失败（inspector 未返回 root widget valueId）：本步无 PNG 可查看，仅能依据语义树判断；'
+        '可重试：dart run tools/e2e_llm/e2e_tool.dart observe。',
+      );
       return false;
     }
     final Map<String, Object?> shotResponse = await client
@@ -202,22 +226,52 @@ Future<bool> _captureScreenshotWindows(
         });
     final String? encoded = inspectorScreenshotBase64(shotResponse);
     if (encoded == null) {
-      stdout.writeln('截图失败（inspector 返回空）');
+      stdout.writeln(
+        '截图失败（inspector 返回空）：本步无 PNG 可查看，仅能依据语义树判断；'
+        '可重试：dart run tools/e2e_llm/e2e_tool.dart observe。',
+      );
       return false;
     }
     final List<int> bytes = base64Decode(encoded);
     if (bytes.isEmpty) {
-      stdout.writeln('截图失败（inspector 返回空）');
+      stdout.writeln(
+        '截图失败（inspector 返回空）：本步无 PNG 可查看，仅能依据语义树判断；'
+        '可重试：dart run tools/e2e_llm/e2e_tool.dart observe。',
+      );
       return false;
     }
     final File file = File(path);
     await file.parent.create(recursive: true);
     await file.writeAsBytes(bytes, flush: true);
+    if (!hasPngSignature(bytes)) {
+      stdout.writeln(
+        '截图失败（inspector 未返回 PNG 魔数）：本步无 PNG 可查看，仅能依据语义树判断；'
+        '可重试：dart run tools/e2e_llm/e2e_tool.dart observe。',
+      );
+      await file.delete();
+      return false;
+    }
     return true;
   } catch (error) {
-    stdout.writeln('截图异常：$error');
+    stdout.writeln(
+      '截图异常：$error；本步无 PNG 可查看，仅能依据语义树判断；'
+      '可重试：dart run tools/e2e_llm/e2e_tool.dart observe。',
+    );
     return false;
   }
+}
+
+bool hasPngSignature(List<int> bytes) {
+  const List<int> signature = <int>[137, 80, 78, 71, 13, 10, 26, 10];
+  if (bytes.length < signature.length) {
+    return false;
+  }
+  for (int i = 0; i < signature.length; i++) {
+    if (bytes[i] != signature[i]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /// 从 getRootWidget 的 JSON-RPC 响应里取根节点 valueId。
@@ -262,7 +316,10 @@ Future<bool> _captureScreenshot({
 }) async {
   // CI 宿主是 Linux，Platform.isAndroid 只反映宿主平台；Android 模拟器按设备 id 判定走 adb。
   if (!Platform.isAndroid && !_isAndroidEmulatorDevice(device)) {
-    stdout.writeln('截图失败（不支持的平台：${Platform.operatingSystem}）');
+    stdout.writeln(
+      '截图失败（不支持的平台：${Platform.operatingSystem}）：本步无 PNG 可查看，仅能依据语义树判断；'
+      '可重试：dart run tools/e2e_llm/e2e_tool.dart observe。',
+    );
     return false;
   }
   try {
@@ -274,7 +331,10 @@ Future<bool> _captureScreenshot({
       '-p',
     ], stdoutEncoding: null).timeout(const Duration(seconds: 30));
     if (result.exitCode != 0) {
-      stdout.writeln('截图失败（adb exit ${result.exitCode}）');
+      stdout.writeln(
+        '截图失败（adb exit ${result.exitCode}）：本步无 PNG 可查看，仅能依据语义树判断；'
+        '可重试：dart run tools/e2e_llm/e2e_tool.dart observe。',
+      );
       return false;
     }
     final Object? out = result.stdout;
@@ -282,12 +342,26 @@ Future<bool> _captureScreenshot({
       final File file = File(path);
       await file.parent.create(recursive: true);
       await file.writeAsBytes(Uint8List.fromList(out), flush: true);
+      if (!hasPngSignature(out)) {
+        stdout.writeln(
+          '截图失败（screencap 未返回 PNG 魔数）：本步无 PNG 可查看，仅能依据语义树判断；'
+          '可重试：dart run tools/e2e_llm/e2e_tool.dart observe。',
+        );
+        await file.delete();
+        return false;
+      }
       return true;
     }
-    stdout.writeln('截图失败（screencap 返回空）');
+    stdout.writeln(
+      '截图失败（screencap 返回空）：本步无 PNG 可查看，仅能依据语义树判断；'
+      '可重试：dart run tools/e2e_llm/e2e_tool.dart observe。',
+    );
     return false;
   } catch (error) {
-    stdout.writeln('截图异常：$error');
+    stdout.writeln(
+      '截图异常：$error；本步无 PNG 可查看，仅能依据语义树判断；'
+      '可重试：dart run tools/e2e_llm/e2e_tool.dart observe。',
+    );
     return false;
   }
 }
@@ -369,8 +443,12 @@ Future<int> _observe(List<String> args) async {
   final String pad = _pad(step);
   final String shotAbs = '$outDir/screenshots/step-$pad.png';
 
+  bool screenshotCaptured = false;
   if (!Platform.isWindows) {
-    await _captureScreenshot(device: _stringOf(state['device']), path: shotAbs);
+    screenshotCaptured = await _captureScreenshot(
+      device: _stringOf(state['device']),
+      path: shotAbs,
+    );
   }
 
   List<SemanticNodeView> nodes = <SemanticNodeView>[];
@@ -379,7 +457,7 @@ Future<int> _observe(List<String> args) async {
   try {
     client = await VmServiceClient.connect(_stringOf(state['vm_uri']));
     if (Platform.isWindows) {
-      await _captureScreenshotWindows(
+      screenshotCaptured = await _captureScreenshotWindows(
         client,
         _stringOf(state['isolate_id']),
         path: shotAbs,
@@ -424,15 +502,14 @@ Future<int> _observe(List<String> args) async {
   final StringBuffer buffer = StringBuffer()
     ..writeln('第 $step / $maxSteps 步（剩余约 $remainMinutes 分钟）')
     ..writeln(lastResult.isEmpty ? '' : '上一步结果：$lastResult')
-    ..writeln('截图：$shotAbs')
+    ..writeln(screenshotStatus(path: shotAbs, captured: screenshotCaptured))
     ..writeln('语义树：')
     ..writeln(semanticsSummary);
   final String text = buffer.toString();
   await File('$outDir/observations/step-$pad.txt').writeAsString(text);
   stdout.writeln(text);
 
-  state['last_observation'] = step;
-  state['last_screenshot'] = 'screenshots/step-$pad.png';
+  updateScreenshotState(state, step: step, captured: screenshotCaptured);
   _writeState(state);
   return 0;
 }
@@ -540,6 +617,7 @@ Future<int> _act(List<String> args) async {
   state['steps_used'] = obsStep;
   state['last_observation'] = 0;
   state['last_screenshot'] = '';
+  state['last_screenshot_captured'] = false;
   state['last_result'] = resultText;
   if (type == 'done') {
     state['outcome'] = 'done';
