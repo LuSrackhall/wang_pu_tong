@@ -321,7 +321,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(line.name, style: textTheme.titleMedium),
+                  Text(line.displayName, style: textTheme.titleMedium),
                   const SizedBox(height: 2),
                   Text('SKU ${line.sku}', style: textTheme.bodySmall),
                   if (state.isStockShort(line))
@@ -330,7 +330,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                       child: Text(
                         '库存不足：当前库存 '
                         '${formatQuantity(state.stockByProduct[line.productId]!)} 件，'
-                        '本单 ${formatQuantity(line.qty)} 件',
+                        '本单 ${formatQuantity(line.effectiveLeafQty)} 件',
                         key: ValueKey<String>(
                           'checkout-stock-warning-${line.productId}',
                         ),
@@ -385,7 +385,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                             ? null
                             : () => unawaited(
                                 _run(
-                                  () => controller.removeLine(line.productId),
+                                  () => controller.removeLine(
+                                    line.productId,
+                                    formId: line.formId,
+                                  ),
                                 ),
                               ),
                         icon: const Icon(Icons.delete_outline, size: 18),
@@ -413,6 +416,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                 () => controller.setQty(
                                   line.productId,
                                   line.qty - 1,
+                                  formId: line.formId,
                                 ),
                               ),
                             ),
@@ -436,6 +440,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                 () => controller.setQty(
                                   line.productId,
                                   line.qty + 1,
+                                  formId: line.formId,
                                 ),
                               ),
                             ),
@@ -555,8 +560,57 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           return;
         case AddProductOutcome.inactive:
           throw CheckoutException('商品 $code 已停用');
+        case AddProductOutcome.multipleCandidates:
+          await _handleMultipleCandidates(code);
+          return;
       }
     });
+  }
+
+  /// 条码命中多个包装形态候选：全列出来让收银员手工选，绝不静默选第一个。
+  Future<void> _handleMultipleCandidates(String code) async {
+    final CheckoutController controller = ref.read(
+      checkoutControllerProvider.notifier,
+    );
+    final List<CheckoutBarcodeCandidate> candidates = await controller
+        .barcodeCandidates(code);
+    if (!mounted || candidates.isEmpty) {
+      return;
+    }
+    final CheckoutBarcodeCandidate? selected =
+        await showDialog<CheckoutBarcodeCandidate>(
+          context: context,
+          builder: (BuildContext dialogContext) => AlertDialog(
+            title: const Text('条码对应多个包装形态，请选择'),
+            content: SizedBox(
+              width: 420,
+              child: ListView(
+                shrinkWrap: true,
+                children: <Widget>[
+                  for (final CheckoutBarcodeCandidate candidate in candidates)
+                    ListTile(
+                      key: ValueKey<String>(
+                        'checkout-barcode-candidate-${candidate.form.formId}',
+                      ),
+                      title: Text(candidate.displayName),
+                      subtitle: Text('条码 $code'),
+                      onTap: () => Navigator.of(dialogContext).pop(candidate),
+                    ),
+                ],
+              ),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('取消'),
+              ),
+            ],
+          ),
+        );
+    if (selected == null || !mounted) {
+      return;
+    }
+    await _run(() => controller.addForm(selected.product, selected.form));
   }
 
   void _handleNotFound(String code) {
@@ -656,6 +710,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         _handleNotFound(code);
         return;
       }
+      if (outcome == AddProductOutcome.multipleCandidates) {
+        await _handleMultipleCandidates(code);
+        return;
+      }
       throw CheckoutException('商品 $code 已停用');
     });
   }
@@ -681,6 +739,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     await _run(
       () => controller.overridePrice(
         productId: line.productId,
+        formId: line.formId,
         newPrice: request.newPrice,
         operatorId: request.operatorId,
         authorizationCode: request.authorizationCode,

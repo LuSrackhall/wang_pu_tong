@@ -171,6 +171,10 @@ class ProductRepository {
   List<PackagingFormRecord> packagingForms(String productId) =>
       _ledger().products.formsForProduct(productId);
 
+  /// 按 form_id 查包装形态（含旧单形态合成记录）。
+  PackagingFormRecord? packagingForm(String formId) =>
+      _ledger().products.form(formId);
+
   /// 某货品的全部包装层级边。
   List<PackagingEdgeRecord> packagingEdges(String productId) =>
       _ledger().products.edgesForProduct(productId);

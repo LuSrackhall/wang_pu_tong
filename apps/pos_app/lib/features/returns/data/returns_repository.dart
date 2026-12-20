@@ -145,6 +145,12 @@ class ReturnsRepository {
       final Money discount = fullLine
           ? line.remainingDiscount
           : line.remainingDiscount * qty / line.remainingQty;
+      final SaleLine saleLine = line.line;
+      final bool hasFormSnapshot =
+          saleLine.formId != null &&
+          saleLine.formNameSnapshot != null &&
+          saleLine.formPathSnapshot != null &&
+          saleLine.leafQtySnapshot != null;
       lines.add(<String, Object?>{
         'line_id': line.lineId,
         'product_id': line.line.productId,
@@ -155,6 +161,13 @@ class ReturnsRepository {
         'unit_price_cents': line.line.unitPrice.cents,
         'discount': discount.toYuan(),
         'discount_cents': discount.cents,
+        if (hasFormSnapshot) ...<String, Object?>{
+          'form_id': saleLine.formId,
+          'form_name_snapshot': saleLine.formNameSnapshot,
+          'form_path_snapshot': saleLine.formPathSnapshot,
+          'leaf_qty_snapshot': saleLine.leafQtySnapshot,
+          'leaf_qty': qty * saleLine.leafQtySnapshot!,
+        },
       });
     }
     if (selectedCount == 0) {
