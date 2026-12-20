@@ -125,7 +125,7 @@ jobs:
         if: steps.detect.outputs.workspace == 'true'
         shell: pwsh
         run: |
-          ./tools/windows/check-pe-dependencies.ps1 -ReleaseDir "apps/pos_app/build/windows/x64/runner/Release" -RuntimePayload "$env:RUNNER_TEMP/windows-redist/vc_redist.x64.exe"
+          ./tools/windows/check-pe-dependencies.ps1 -ReleaseDir "apps/pos_app/build/windows/x64/runner/Release"
 
       - name: Smoke test release executable
         if: steps.detect.outputs.workspace == 'true'
@@ -154,8 +154,9 @@ jobs:
             New-Item -ItemType Directory -Force $stage | Out-Null
             Copy-Item -Path "$releaseDir/*" -Destination $stage -Recurse -Force
             New-Item -ItemType Directory -Force (Join-Path $stage "runtime") | Out-Null
+            Copy-Item "$env:RUNNER_TEMP/windows-redist/runtime/*" (Join-Path $stage "runtime") -Force
             Copy-Item "$env:RUNNER_TEMP/windows-redist/vc_redist.x64.exe" (Join-Path $stage "runtime\vc_redist.x64.exe") -Force
-            ./tools/windows/check-pe-dependencies.ps1 -ReleaseDir $stage -RuntimePayload "$env:RUNNER_TEMP/windows-redist/vc_redist.x64.exe"
+            ./tools/windows/check-pe-dependencies.ps1 -ReleaseDir $stage
             if ((Get-ChildItem $stage -Force | Measure-Object).Count -gt 0) {
               Compress-Archive -Path "$stage/*" -DestinationPath "dist/wangputong-windows-x64-portable-$version.zip" -Force
             }

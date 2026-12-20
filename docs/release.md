@@ -70,7 +70,7 @@ gh workflow run release.yml --repo <owner>/<repo> -f tag=vX.Y.Z
 
 Windows 客户端仅支持 Windows 10/11 x64。安装包与便携包都随包内置 Microsoft 官方签发的
 VC++ 2015-2022 x64 Redistributable（`vc_redist.x64.exe`，从 `https://aka.ms/vc14/vc_redist.x64.exe`
-下载），可合法再分发：
+下载）及其提取出的 `MSVCP140.dll` / `VCRUNTIME140.dll` / `VCRUNTIME140_1.dll`，可合法再分发：
 
 - **安装包**：按用户安装，无需管理员权限；安装结束时先静默执行
   `vc_redist.x64.exe /install /quiet /norestart`，再启动应用。若系统已安装新版运行库，
