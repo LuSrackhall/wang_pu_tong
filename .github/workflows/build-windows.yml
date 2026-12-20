@@ -155,7 +155,7 @@ jobs:
             Copy-Item -Path "$releaseDir/*" -Destination $stage -Recurse -Force
             New-Item -ItemType Directory -Force (Join-Path $stage "runtime") | Out-Null
             Copy-Item "$env:RUNNER_TEMP/windows-redist/vc_redist.x64.exe" (Join-Path $stage "runtime\vc_redist.x64.exe") -Force
-            ./tools/windows/check-pe-dependencies.ps1 -ReleaseDir $stage
+            ./tools/windows/check-pe-dependencies.ps1 -ReleaseDir $stage -RuntimePayload "$env:RUNNER_TEMP/windows-redist/vc_redist.x64.exe"
             if ((Get-ChildItem $stage -Force | Measure-Object).Count -gt 0) {
               Compress-Archive -Path "$stage/*" -DestinationPath "dist/wangputong-windows-x64-portable-$version.zip" -Force
             }
