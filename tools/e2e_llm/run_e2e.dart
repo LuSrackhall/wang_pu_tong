@@ -503,6 +503,7 @@ Future<int> runE2E(AgentConfig config) async {
         'steps_used': 0,
         'last_observation': 0,
         'last_screenshot': '',
+        'last_screenshot_captured': false,
         'last_result': '',
         'outcome': '',
       }),
