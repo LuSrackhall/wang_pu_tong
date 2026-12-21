@@ -314,6 +314,9 @@ class SqliteProjectionStore {
       for (final record in projection.stockUnits.pairs.values) {
         _insertStockUnitPair(record);
       }
+      for (final record in projection.stockUnits.unpacks.values) {
+        _insertStockUnpack(record);
+      }
       for (final record in projection.inventory.allMovements) {
         _insertStockMovement(record);
       }
@@ -457,6 +460,32 @@ INSERT INTO projection_stock_unit_pairs (
     );
   }
 
+  void _insertStockUnpack(StockUnpackRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_stock_unpacks (
+  unpack_id, source_stock_unit_id, target_stock_unit_id, actual_qty,
+  operator_id, authorized_by, note, occurred_at_ms,
+  event_id, hlc_physical, hlc_logical, hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.unpackId,
+        record.sourceStockUnitId,
+        record.targetStockUnitId,
+        record.actualQty,
+        record.operatorId,
+        record.authorizedBy,
+        record.note,
+        record.occurredAt.millisecondsSinceEpoch,
+        record.eventId,
+        record.hlc.physical,
+        record.hlc.logical,
+        record.hlc.deviceId,
+      ],
+    );
+  }
+
   void _insertStockMovement(StockMovementRecord record) {
     _db.execute(
       '''
@@ -565,7 +594,8 @@ INSERT INTO projection_shifts (
 
   /// 查询单个库存单位当前投影库存。
   ///
-  /// 库存永远由投影流水求和得到：初始库存 + Σ(入库 − 出库 + 盘点差额)。
+  /// 库存永远由投影流水求和得到：初始库存 + Σ(入库 − 出库 + 盘点差额)，
+  /// 拆箱单按源 −1、目标 +actual_qty 原子计入。
   num stockFor(String stockUnitId) {
     final rows = _db.select(
       '''
@@ -575,7 +605,17 @@ FROM projection_stock_movements WHERE stock_unit_id = ?
       <Object?>[stockUnitId],
     );
     final delta = rows.first['total'] as num;
-    return (_initialStock[stockUnitId] ?? 0) + delta;
+    final unpackRows = _db.select(
+      '''
+SELECT COALESCE(SUM(CASE WHEN target_stock_unit_id = ? THEN actual_qty ELSE 0 END), 0) AS added,
+       COALESCE(SUM(CASE WHEN source_stock_unit_id = ? THEN 1 ELSE 0 END), 0) AS removed
+FROM projection_stock_unpacks
+''',
+      <Object?>[stockUnitId, stockUnitId],
+    );
+    final added = unpackRows.first['added'] as num;
+    final removed = unpackRows.first['removed'] as num;
+    return (_initialStock[stockUnitId] ?? 0) + delta + added - removed;
   }
 
   /// 全部库存单位的当前投影库存。
@@ -588,6 +628,16 @@ FROM projection_stock_movements GROUP BY stock_unit_id
     for (final row in rows) {
       final stockUnitId = row['stock_unit_id'] as String;
       levels[stockUnitId] = (levels[stockUnitId] ?? 0) + (row['total'] as num);
+    }
+    final unpackRows = _db.select('''
+SELECT source_stock_unit_id, target_stock_unit_id, actual_qty
+FROM projection_stock_unpacks
+''');
+    for (final row in unpackRows) {
+      final source = row['source_stock_unit_id'] as String;
+      final target = row['target_stock_unit_id'] as String;
+      levels[source] = (levels[source] ?? 0) - 1;
+      levels[target] = (levels[target] ?? 0) + (row['actual_qty'] as num);
     }
     return levels;
   }
@@ -643,6 +693,31 @@ ORDER BY stock_unit_id ASC
   List<Map<String, Object?>> stockUnitPairs() {
     final rows = _db.select(
       'SELECT * FROM projection_stock_unit_pairs ORDER BY pair_id ASC',
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 全部拆箱单投影行，按发生时间升序。
+  List<Map<String, Object?>> stockUnpackRows() {
+    final rows = _db.select(
+      'SELECT * FROM projection_stock_unpacks ORDER BY occurred_at_ms ASC, unpack_id ASC',
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 指定库存单位相关的全部拆箱单投影行（作为源或目标），按发生时间升序。
+  List<Map<String, Object?>> stockUnpacksFor(String stockUnitId) {
+    final rows = _db.select(
+      '''
+SELECT * FROM projection_stock_unpacks
+WHERE source_stock_unit_id = ? OR target_stock_unit_id = ?
+ORDER BY occurred_at_ms ASC, unpack_id ASC
+''',
+      <Object?>[stockUnitId, stockUnitId],
     );
     return rows
         .map((row) => Map<String, Object?>.from(row))
@@ -774,6 +849,7 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value
     'projection_product_updates',
     'projection_stock_units',
     'projection_stock_unit_pairs',
+    'projection_stock_unpacks',
     'projection_stock_movements',
     'projection_sales',
     'projection_returns',
@@ -860,6 +936,24 @@ CREATE TABLE IF NOT EXISTS projection_stock_unit_pairs (
   created_at_ms INTEGER NOT NULL
 ) WITHOUT ROWID
 ''',
+    '''
+CREATE TABLE IF NOT EXISTS projection_stock_unpacks (
+  unpack_id TEXT NOT NULL PRIMARY KEY,
+  source_stock_unit_id TEXT NOT NULL,
+  target_stock_unit_id TEXT NOT NULL,
+  actual_qty INTEGER NOT NULL,
+  operator_id TEXT NOT NULL,
+  authorized_by TEXT NOT NULL,
+  note TEXT NOT NULL,
+  occurred_at_ms INTEGER NOT NULL,
+  event_id TEXT NOT NULL,
+  hlc_physical INTEGER NOT NULL,
+  hlc_logical INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL
+) WITHOUT ROWID
+''',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_unpacks_source ON projection_stock_unpacks (source_stock_unit_id)',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_unpacks_target ON projection_stock_unpacks (target_stock_unit_id)',
     '''
 CREATE TABLE IF NOT EXISTS projection_stock_movements (
   event_id TEXT NOT NULL PRIMARY KEY,

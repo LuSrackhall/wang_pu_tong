@@ -37,6 +37,30 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     return record;
   }
 
+  Future<StockUnpackRecord> recordStockUnpack({
+    required String sourceStockUnitId,
+    required String targetStockUnitId,
+    required int actualQty,
+    required String operatorId,
+    required String authorizedBy,
+    String authorizationCode = '',
+    String? note,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.recordStockUnpack(
+      sourceStockUnitId: sourceStockUnitId,
+      targetStockUnitId: targetStockUnitId,
+      actualQty: actualQty,
+      operatorId: operatorId,
+      authorizedBy: authorizedBy,
+      authorizationCode: authorizationCode,
+      note: note,
+    );
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
+    ref.invalidate(stockUnpacksProvider);
+    return record;
+  }
+
   Future<StockUnitRecord> createStockUnit({
     required String productId,
     required String barcode,
@@ -146,6 +170,17 @@ final stockUnitsProvider = FutureProvider.family<List<StockUnitRecord>, String>(
     return repository.listStockUnits(productId: productId);
   },
 );
+
+/// 指定库存单位相关的拆箱单列表。
+final stockUnpacksProvider =
+    FutureProvider.family<List<StockUnpackRecord>, String>((
+      Ref ref,
+      String stockUnitId,
+    ) async {
+      ref.watch(stockProvider);
+      final repository = await ref.watch(stockRepositoryProvider.future);
+      return repository.stockUnpacksFor(stockUnitId);
+    });
 
 /// 指定商品下的可拆配对列表。
 final stockUnitPairsProvider =

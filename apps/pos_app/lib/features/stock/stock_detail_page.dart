@@ -8,6 +8,7 @@ import 'data/stock_repository.dart';
 import '../products/product_formatters.dart';
 import 'stock_formatters.dart';
 import 'stock_movement_page.dart';
+import 'stock_unpack_page.dart';
 
 /// 库存单位详情页：当前投影库存、负库存提示与完整库存流水。
 class StockDetailPage extends ConsumerWidget {
@@ -23,6 +24,11 @@ class StockDetailPage extends ConsumerWidget {
     final AsyncValue<List<StockMovementRecord>> movements = ref.watch(
       stockMovementsProvider(stockUnitId),
     );
+    final AsyncValue<List<StockUnpackRecord>> unpacks = ref.watch(
+      stockUnpacksProvider(stockUnitId),
+    );
+    final List<StockItem> stockItems =
+        ref.watch(stockProvider).value ?? const <StockItem>[];
 
     return Scaffold(
       appBar: AppBar(title: Text(item.value?.product.name ?? '库存详情')),
@@ -68,6 +74,17 @@ class StockDetailPage extends ConsumerWidget {
                         icon: const Icon(Icons.fact_check_outlined),
                         label: const Text('盘点'),
                       ),
+                      OutlinedButton.icon(
+                        key: const ValueKey<String>('stock-unpack-button'),
+                        onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                StockUnpackPage(sourceStockUnitId: stockUnitId),
+                          ),
+                        ),
+                        icon: const Icon(Icons.unarchive_outlined),
+                        label: const Text('拆箱'),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 24),
@@ -92,6 +109,42 @@ class StockDetailPage extends ConsumerWidget {
                               for (final StockMovementRecord record
                                   in records.reversed)
                                 _StockMovementCard(record: record),
+                            ],
+                          ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text('拆箱单', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  unpacks.when(
+                    loading: () => const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                    error: (Object error, StackTrace stackTrace) => Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text('拆箱单加载失败：$error'),
+                    ),
+                    data: (List<StockUnpackRecord> records) => records.isEmpty
+                        ? const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: Text('暂无拆箱单'),
+                          )
+                        : Column(
+                            children: <Widget>[
+                              for (final StockUnpackRecord record
+                                  in records.reversed)
+                                _StockUnpackCard(
+                                  record: record,
+                                  productName: value.product.name,
+                                  sourceLabel: _stockUnitLabel(
+                                    stockItems,
+                                    record.sourceStockUnitId,
+                                  ),
+                                  targetLabel: _stockUnitLabel(
+                                    stockItems,
+                                    record.targetStockUnitId,
+                                  ),
+                                ),
                             ],
                           ),
                   ),
@@ -229,6 +282,56 @@ class _StockMovementCard extends StatelessWidget {
           ],
         ),
         trailing: isStocktake ? const Chip(label: Text('盘点')) : null,
+      ),
+    );
+  }
+}
+
+String _stockUnitLabel(List<StockItem> items, String stockUnitId) {
+  for (final StockItem item in items) {
+    if (item.stockUnit.stockUnitId == stockUnitId) {
+      return '${item.stockUnit.barcode} · ${item.stockUnit.unit}';
+    }
+  }
+  return stockUnitId;
+}
+
+class _StockUnpackCard extends StatelessWidget {
+  const _StockUnpackCard({
+    required this.record,
+    required this.productName,
+    required this.sourceLabel,
+    required this.targetLabel,
+  });
+
+  final StockUnpackRecord record;
+  final String productName;
+  final String sourceLabel;
+  final String targetLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      key: ValueKey<String>('stock-unpack-card-${record.unpackId}'),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              '拆箱单号：${record.unpackId}',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            Text('时间：${formatStockDateTime(record.occurredAt)}'),
+            Text('商品：$productName'),
+            Text('源库存单位：$sourceLabel'),
+            Text('目标库存单位：$targetLabel'),
+            Text('实点 N：${record.actualQty}'),
+            Text('操作人：${record.operatorId}'),
+            Text('授权人：${record.authorizedBy}'),
+            if (record.note.isNotEmpty) Text('备注：${record.note}'),
+          ],
+        ),
       ),
     );
   }

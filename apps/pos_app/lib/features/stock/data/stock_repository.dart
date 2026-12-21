@@ -410,6 +410,116 @@ class StockRepository {
     return _ledger().stockUnits.pair(pairId)!;
   }
 
+  /// 指定库存单位相关的拆箱单（作为源或目标），按发生时间（HLC）升序。
+  List<StockUnpackRecord> stockUnpacksFor(String stockUnitId) {
+    final List<StockUnpackRecord> sorted =
+        _ledger().stockUnits.unpacksFor(stockUnitId).toList()
+          ..sort((StockUnpackRecord a, StockUnpackRecord b) {
+            final int byHlc = a.hlc.compareTo(b.hlc);
+            return byHlc != 0 ? byHlc : a.eventId.compareTo(b.eventId);
+          });
+    return List<StockUnpackRecord>.unmodifiable(sorted);
+  }
+
+  /// 全店拆箱单，按发生时间（HLC）升序。
+  List<StockUnpackRecord> listStockUnpacks() {
+    final List<StockUnpackRecord> sorted =
+        _ledger().stockUnits.allUnpacks.toList()
+          ..sort((StockUnpackRecord a, StockUnpackRecord b) {
+            final int byHlc = a.hlc.compareTo(b.hlc);
+            return byHlc != 0 ? byHlc : a.eventId.compareTo(b.eventId);
+          });
+    return List<StockUnpackRecord>.unmodifiable(sorted);
+  }
+
+  /// 记录拆箱单：追加一条 `stock.unpacked` 原子事件。
+  ///
+  /// 一条事件原子生效：源库存单位 −1、目标库存单位 +actual_qty（不另写
+  /// stock.moved）。前置 active 的 source → target 可拆配对存在、源库存
+  /// ≥1；实点 N 为 integer ≥0（0 表示空箱/全损，必填 note）；授权必填。
+  StockUnpackRecord recordStockUnpack({
+    required String sourceStockUnitId,
+    required String targetStockUnitId,
+    required int actualQty,
+    required String operatorId,
+    required String authorizedBy,
+    String authorizationCode = '',
+    String? note,
+  }) {
+    final LedgerProjection ledger = _ledger();
+    final StockUnitRecord? source = ledger.stockUnits.stockUnit(
+      sourceStockUnitId,
+    );
+    if (source == null) {
+      throw ArgumentError('源库存单位不存在: $sourceStockUnitId');
+    }
+    final StockUnitRecord? target = ledger.stockUnits.stockUnit(
+      targetStockUnitId,
+    );
+    if (target == null) {
+      throw ArgumentError('目标库存单位不存在: $targetStockUnitId');
+    }
+    if (sourceStockUnitId == targetStockUnitId) {
+      throw ArgumentError('拆箱单的源库存单位与目标库存单位不能相同');
+    }
+    if (!ledger.stockUnits.hasActivePair(
+      sourceStockUnitId,
+      targetStockUnitId,
+    )) {
+      throw const StockUnitPairException('只有 active 的可拆配对存在才允许 stock.unpacked');
+    }
+    if (actualQty < 0) {
+      throw ArgumentError('实点数量不能为负数');
+    }
+    final String normalizedNote = (note ?? '').trim();
+    if (actualQty == 0 && normalizedNote.isEmpty) {
+      throw ArgumentError('实点数量为 0 时必须填写备注');
+    }
+    final String normalizedOperator = operatorId.trim();
+    if (normalizedOperator.isEmpty) {
+      throw ArgumentError('操作人不能为空');
+    }
+    final String normalizedAuthorizer = authorizedBy.trim();
+    if (normalizedAuthorizer.isEmpty) {
+      throw ArgumentError('拆箱必须填写授权人');
+    }
+    if (!_permissions.canPerformSensitiveOperations) {
+      throw StockPermissionException('当前员工角色无拆箱权限，请切换老板角色');
+    }
+    if (!_permissions.verifyManagerPin(authorizationCode)) {
+      throw StockPermissionException('管理授权码不正确，操作未生效');
+    }
+    final database = _eventStore.database;
+    database.execute('BEGIN IMMEDIATE');
+    late final String unpackId;
+    try {
+      if (ledger.inventory.stockFor(sourceStockUnitId) < 1) {
+        throw ArgumentError('库存不足：源库存单位库存必须 ≥1，请先拆箱');
+      }
+      unpackId = newEventId();
+      _eventStore.appendNew(
+        storeId: _storeId,
+        deviceId: _deviceId,
+        type: LedgerEventType.stockUnpacked.wireName,
+        payload: <String, Object?>{
+          'unpack_id': unpackId,
+          'source_stock_unit_id': sourceStockUnitId,
+          'target_stock_unit_id': targetStockUnitId,
+          'actual_qty': actualQty,
+          'operator_id': normalizedOperator,
+          'authorized_by': normalizedAuthorizer,
+          'note': normalizedNote,
+        },
+        now: _clock(),
+      );
+      database.execute('COMMIT');
+    } catch (_) {
+      database.execute('ROLLBACK');
+      rethrow;
+    }
+    return _ledger().stockUnits.unpack(unpackId)!;
+  }
+
   /// 录入一条库存变动，追加 `stock.moved` 事件。
   ///
   /// 入库/出库数量必须大于 0；盘点数量是实盘数量，可为 0。

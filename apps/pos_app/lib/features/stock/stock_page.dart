@@ -9,6 +9,7 @@ import 'data/stock_repository_provider.dart';
 import 'stock_detail_page.dart';
 import 'stock_formatters.dart';
 import 'stock_movement_page.dart';
+import 'stock_unpack_page.dart';
 
 /// 库存总览页：展示各库存单位当前投影库存，负库存标红，并进入流水详情。
 class StockPage extends ConsumerWidget {
@@ -22,6 +23,13 @@ class StockPage extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('库存'),
         actions: <Widget>[
+          TextButton(
+            key: const ValueKey<String>('stock-unpack-entry-button'),
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(builder: (_) => const StockUnpackPage()),
+            ),
+            child: const Text('拆箱单'),
+          ),
           IconButton(
             key: const ValueKey<String>('stock-refresh'),
             tooltip: '刷新',

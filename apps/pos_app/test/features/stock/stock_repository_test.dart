@@ -541,4 +541,140 @@ void main() {
       await directory.delete(recursive: true);
     }
   });
+
+  group('StockRepository 拆箱单', () {
+    ({StockUnitRecord source, StockUnitRecord target}) createPair() {
+      final product = createProduct(sku: 'SKU-BOX', name: '可口可乐');
+      final source = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOX',
+        unit: '箱',
+        priceCents: 3500,
+      );
+      final target = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOTTLE',
+        unit: '瓶',
+        priceCents: 350,
+      );
+      stock.createStockUnitPair(
+        sourceStockUnitId: source.stockUnitId,
+        targetStockUnitId: target.stockUnitId,
+        operatorId: '店员',
+      );
+      stock.recordMovement(
+        stockUnitId: source.stockUnitId,
+        direction: StockDirection.inbound,
+        qty: 2,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+      return (source: source, target: target);
+    }
+
+    test('recordStockUnpack 写 stock.unpacked 原子事件并结算库存', () {
+      final pair = createPair();
+
+      final record = stock.recordStockUnpack(
+        sourceStockUnitId: pair.source.stockUnitId,
+        targetStockUnitId: pair.target.stockUnitId,
+        actualQty: 5,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+        note: '实点 5 瓶',
+      );
+
+      final event = store.eventsForDevice('device-test').last;
+      expect(event.type, 'stock.unpacked');
+      expect(event.payload['unpack_id'], record.unpackId);
+      expect(event.payload['source_stock_unit_id'], pair.source.stockUnitId);
+      expect(event.payload['target_stock_unit_id'], pair.target.stockUnitId);
+      expect(event.payload['actual_qty'], 5);
+      expect(event.payload['operator_id'], '店员');
+      expect(event.payload['authorized_by'], '店长');
+      expect(event.payload['note'], '实点 5 瓶');
+      expect(
+        store
+            .eventsForDevice('device-test')
+            .where((event) => event.type == 'stock.moved'),
+        hasLength(1),
+      );
+      expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 1);
+      expect(stock.stockItem(pair.target.stockUnitId)!.quantity, 5);
+      expect(record.sourceStockUnitId, pair.source.stockUnitId);
+      expect(record.targetStockUnitId, pair.target.stockUnitId);
+      expect(record.actualQty, 5);
+      expect(stock.stockUnpacksFor(pair.source.stockUnitId), hasLength(1));
+    });
+
+    test('recordStockUnpack 校验实点 ≥0、0 必填 note、配对与库存前置', () {
+      final pair = createPair();
+
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: -1,
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: '8888',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: 0,
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: '8888',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: 1,
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: 'wrong',
+        ),
+        throwsA(isA<StockPermissionException>()),
+      );
+
+      stock.recordStockUnpack(
+        sourceStockUnitId: pair.source.stockUnitId,
+        targetStockUnitId: pair.target.stockUnitId,
+        actualQty: 2,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+      expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 1);
+      stock.recordStockUnpack(
+        sourceStockUnitId: pair.source.stockUnitId,
+        targetStockUnitId: pair.target.stockUnitId,
+        actualQty: 1,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+      expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 0);
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: 1,
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: '8888',
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
 }

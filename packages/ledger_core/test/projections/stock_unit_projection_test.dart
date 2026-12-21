@@ -46,6 +46,36 @@ Map<String, Object?> _moved(
   'reference': 'ref-$movementId',
 };
 
+Map<String, Object?> _unpacked({
+  String unpackId = 'unpack-1',
+  String sourceStockUnitId = 'su-2',
+  String targetStockUnitId = 'su-1',
+  int actualQty = 3,
+  String operatorId = 'op-1',
+  String authorizedBy = 'mgr-1',
+  String note = '',
+}) => <String, Object?>{
+  'unpack_id': unpackId,
+  'source_stock_unit_id': sourceStockUnitId,
+  'target_stock_unit_id': targetStockUnitId,
+  'actual_qty': actualQty,
+  'operator_id': operatorId,
+  'authorized_by': authorizedBy,
+  'note': note,
+};
+
+List<LedgerEvent> _unpackEvents() => <LedgerEvent>[
+  _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+  _event('stock.unit.created', _created(stockUnitId: 'su-2', unit: '箱')),
+  _event('stock.unit.pair.created', <String, Object?>{
+    'pair_id': 'pair-1',
+    'source_stock_unit_id': 'su-2',
+    'target_stock_unit_id': 'su-1',
+    'operator_id': 'op-1',
+  }),
+  _event('stock.moved', _moved('m1', 'su-2', 'in', 2)),
+];
+
 void main() {
   group('StockUnitProjection 库存单位核心模型', () {
     test('stock.unit.created 建立 StockUnitRecord（条码 + 单位 + 独立售价）', () {
@@ -265,6 +295,88 @@ void main() {
       final removed = LedgerProjection.rebuild(events(removed: true));
       expect(removed.stockUnits.hasActivePair('su-2', 'su-1'), isFalse);
       expect(removed.stockUnits.activePairsForSource('su-2'), isEmpty);
+    });
+
+    test('stock.unpacked 原子生效：源库存单位 −1、目标库存单位 +actual_qty', () {
+      final projection = LedgerProjection.rebuild(<LedgerEvent>[
+        ..._unpackEvents(),
+        _event('stock.unpacked', _unpacked(actualQty: 6, note: '实点 6')),
+      ]);
+
+      expect(projection.inventory.stockFor('su-2'), 1);
+      expect(projection.inventory.stockFor('su-1'), 6);
+      expect(projection.inventory.allMovements, hasLength(1));
+      final record = projection.stockUnits.unpack('unpack-1');
+      expect(record, isNotNull);
+      expect(record!.sourceStockUnitId, 'su-2');
+      expect(record.targetStockUnitId, 'su-1');
+      expect(record.actualQty, 6);
+      expect(record.operatorId, 'op-1');
+      expect(record.authorizedBy, 'mgr-1');
+      expect(record.note, '实点 6');
+      expect(record.eventId, isNotEmpty);
+      expect(projection.stockUnits.unpacksFor('su-1'), hasLength(1));
+      expect(projection.stockUnits.allUnpacks, hasLength(1));
+    });
+
+    test('stock.unpacked 拒绝负数 actual_qty，实点 0 必须带 note', () {
+      expect(
+        () => LedgerProjection.rebuild(<LedgerEvent>[
+          ..._unpackEvents(),
+          _event('stock.unpacked', _unpacked(actualQty: -1)),
+        ]),
+        throwsFormatException,
+      );
+      expect(
+        () => LedgerProjection.rebuild(<LedgerEvent>[
+          ..._unpackEvents(),
+          _event('stock.unpacked', _unpacked(actualQty: 0)),
+        ]),
+        throwsFormatException,
+      );
+      final empty = LedgerProjection.rebuild(<LedgerEvent>[
+        ..._unpackEvents(),
+        _event('stock.unpacked', _unpacked(actualQty: 0, note: '空箱')),
+      ]);
+      expect(empty.stockUnits.unpack('unpack-1')!.actualQty, 0);
+      expect(empty.inventory.stockFor('su-2'), 1);
+      expect(empty.inventory.stockFor('su-1'), 0);
+    });
+
+    test('stock.unpacked 前置：必须有 active 的可拆配对且源≠目标', () {
+      expect(
+        () => LedgerProjection.rebuild(<LedgerEvent>[
+          _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+          _event(
+            'stock.unit.created',
+            _created(stockUnitId: 'su-2', unit: '箱'),
+          ),
+          _event('stock.moved', _moved('m1', 'su-2', 'in', 2)),
+          _event('stock.unpacked', _unpacked()),
+        ]),
+        throwsA(isA<StockUnitPairException>()),
+      );
+      expect(
+        () => LedgerProjection.rebuild(<LedgerEvent>[
+          ..._unpackEvents(),
+          _event('stock.unit.pair.removed', <String, Object?>{
+            'pair_id': 'pair-1',
+            'reason': '取消配对',
+          }),
+          _event('stock.unpacked', _unpacked()),
+        ]),
+        throwsA(isA<StockUnitPairException>()),
+      );
+      expect(
+        () => LedgerProjection.rebuild(<LedgerEvent>[
+          ..._unpackEvents(),
+          _event(
+            'stock.unpacked',
+            _unpacked(sourceStockUnitId: 'su-1', targetStockUnitId: 'su-1'),
+          ),
+        ]),
+        throwsFormatException,
+      );
     });
   });
 }

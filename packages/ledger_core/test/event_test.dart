@@ -425,6 +425,15 @@ const Map<String, Map<String, Object?>> _validPayloads =
         'reason': 'restock',
         'reference': 'po-1',
       },
+      'stock.unpacked': <String, Object?>{
+        'unpack_id': 'unpack-1',
+        'source_stock_unit_id': 'stock-unit-1',
+        'target_stock_unit_id': 'stock-unit-2',
+        'actual_qty': 12,
+        'operator_id': 'operator-1',
+        'authorized_by': 'manager-1',
+        'note': '',
+      },
       'stock.unit.created': <String, Object?>{
         'stock_unit_id': 'stock-unit-1',
         'product_id': 'product-1',

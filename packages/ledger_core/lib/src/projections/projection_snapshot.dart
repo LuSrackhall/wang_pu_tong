@@ -27,7 +27,8 @@ final class LedgerProjectionSnapshot {
   /// 可能固化了错误库存值，升级后必须失效重算。
   /// v4：库存模型重构回退 W1–W4 包装形态投影后的新基线。
   /// v5：库存模型重构库存单位核心模型（StockUnitProjection 快照节）。
-  static const int currentSchemaVersion = 5;
+  /// v6：库存模型重构拆箱单投影（StockUnitProjection 的 stock_unpacks 快照节）。
+  static const int currentSchemaVersion = 6;
 
   final int schemaVersion;
   final Hlc? watermark;

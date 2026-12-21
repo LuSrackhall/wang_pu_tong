@@ -94,6 +94,7 @@ final class InventoryProjection {
   final Map<String, List<StockMovementRecord>> _movements =
       <String, List<StockMovementRecord>>{};
   final Map<String, num> _stock = <String, num>{};
+  final List<Map<String, Object?>> _unpackEffects = <Map<String, Object?>>[];
 
   Map<String, num> get initialStock =>
       Map<String, num>.unmodifiable(_initialStock);
@@ -115,9 +116,15 @@ final class InventoryProjection {
       ]);
 
   void apply(DomainEvent event) {
-    if (event.type != 'stock.moved') {
-      return;
+    switch (event.type) {
+      case 'stock.moved':
+        _applyStockMoved(event);
+      case 'stock.unpacked':
+        _applyStockUnpacked(event);
     }
+  }
+
+  void _applyStockMoved(DomainEvent event) {
     final payload = event.payload;
     final stockUnitId = projectionString(payload, 'stock_unit_id');
     final direction = projectionString(payload, 'direction');
@@ -157,6 +164,33 @@ final class InventoryProjection {
     _stock[stockUnitId] = current + delta;
   }
 
+  void _applyStockUnpacked(DomainEvent event) {
+    final payload = event.payload;
+    final sourceStockUnitId = projectionString(payload, 'source_stock_unit_id');
+    final targetStockUnitId = projectionString(payload, 'target_stock_unit_id');
+    final rawActualQty = payload['actual_qty'];
+    if (rawActualQty is! int) {
+      throw const FormatException(
+        'stock.unpacked actual_qty must be an integer',
+      );
+    }
+    if (rawActualQty < 0) {
+      throw const FormatException('stock.unpacked actual_qty must be >= 0');
+    }
+    if (sourceStockUnitId == targetStockUnitId) {
+      throw const FormatException(
+        'stock.unpacked source and target stock unit must differ',
+      );
+    }
+    _stock[sourceStockUnitId] = stockFor(sourceStockUnitId) - 1;
+    _stock[targetStockUnitId] = stockFor(targetStockUnitId) + rawActualQty;
+    _unpackEffects.add(<String, Object?>{
+      'source_stock_unit_id': sourceStockUnitId,
+      'target_stock_unit_id': targetStockUnitId,
+      'actual_qty': rawActualQty,
+    });
+  }
+
   Map<String, Object?> toJson() => <String, Object?>{
     'initial_stock': <String, Object?>{
       for (final entry in _initialStock.entries) entry.key: entry.value,
@@ -165,6 +199,7 @@ final class InventoryProjection {
       for (final list in _movements.values)
         for (final record in list) record.toJson(),
     ],
+    'stock_unpacks': <Object?>[for (final effect in _unpackEffects) effect],
   };
 
   factory InventoryProjection.fromJson(Map<String, Object?> json) {
@@ -193,6 +228,23 @@ final class InventoryProjection {
             .add(record);
         projection._stock[record.stockUnitId] =
             projection.stockFor(record.stockUnitId) + record.delta;
+      }
+    }
+    final stockUnpacksJson = json['stock_unpacks'];
+    if (stockUnpacksJson is List) {
+      for (final raw in stockUnpacksJson) {
+        if (raw is! Map) {
+          continue;
+        }
+        final effect = Map<String, Object?>.from(raw);
+        final source = effect['source_stock_unit_id'];
+        final target = effect['target_stock_unit_id'];
+        final actualQty = effect['actual_qty'];
+        if (source is String && target is String && actualQty is num) {
+          projection._unpackEffects.add(effect);
+          projection._stock[source] = projection.stockFor(source) - 1;
+          projection._stock[target] = projection.stockFor(target) + actualQty;
+        }
       }
     }
     return projection;

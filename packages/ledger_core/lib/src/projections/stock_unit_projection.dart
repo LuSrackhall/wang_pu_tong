@@ -216,6 +216,65 @@ final class StockUnitPairRecord {
   }
 }
 
+/// 拆箱单投影记录：一条 `stock.unpacked` 原子事件。
+final class StockUnpackRecord {
+  const StockUnpackRecord({
+    required this.unpackId,
+    required this.sourceStockUnitId,
+    required this.targetStockUnitId,
+    required this.actualQty,
+    required this.operatorId,
+    required this.authorizedBy,
+    required this.note,
+    required this.occurredAt,
+    required this.eventId,
+    required this.hlc,
+  });
+
+  final String unpackId;
+  final String sourceStockUnitId;
+  final String targetStockUnitId;
+  final int actualQty;
+  final String operatorId;
+  final String authorizedBy;
+  final String note;
+  final DateTime occurredAt;
+  final String eventId;
+  final Hlc hlc;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'unpack_id': unpackId,
+    'source_stock_unit_id': sourceStockUnitId,
+    'target_stock_unit_id': targetStockUnitId,
+    'actual_qty': actualQty,
+    'operator_id': operatorId,
+    'authorized_by': authorizedBy,
+    'note': note,
+    'occurred_at': occurredAt.toUtc().toIso8601String(),
+    'event_id': eventId,
+    'hlc': hlc.toJson(),
+  };
+
+  factory StockUnpackRecord.fromJson(Map<String, Object?> json) {
+    final hlcJson = json['hlc'];
+    if (hlcJson is! Map) {
+      throw const FormatException('stock unpack hlc must be a map');
+    }
+    return StockUnpackRecord(
+      unpackId: projectionString(json, 'unpack_id'),
+      sourceStockUnitId: projectionString(json, 'source_stock_unit_id'),
+      targetStockUnitId: projectionString(json, 'target_stock_unit_id'),
+      actualQty: (json['actual_qty'] as num?)?.toInt() ?? 0,
+      operatorId: projectionString(json, 'operator_id'),
+      authorizedBy: projectionString(json, 'authorized_by'),
+      note: projectionString(json, 'note'),
+      occurredAt: DateTime.parse(projectionString(json, 'occurred_at')).toUtc(),
+      eventId: projectionString(json, 'event_id'),
+      hlc: Hlc.fromJson(Map<String, Object?>.from(hlcJson)),
+    );
+  }
+}
+
 /// 库存单位（条码 + 单位）与可拆配对投影。
 ///
 /// `stock.unit.created` 建立库存单位并做 (barcode, unit) 全店唯一校验：
@@ -226,6 +285,7 @@ final class StockUnitProjection {
   final Map<String, StockUnitRecord> _stockUnits = <String, StockUnitRecord>{};
   final Map<String, StockUnitPairRecord> _pairs =
       <String, StockUnitPairRecord>{};
+  final Map<String, StockUnpackRecord> _unpacks = <String, StockUnpackRecord>{};
 
   Map<String, StockUnitRecord> get stockUnits =>
       Map<String, StockUnitRecord>.unmodifiable(_stockUnits);
@@ -233,9 +293,29 @@ final class StockUnitProjection {
   Map<String, StockUnitPairRecord> get pairs =>
       Map<String, StockUnitPairRecord>.unmodifiable(_pairs);
 
+  Map<String, StockUnpackRecord> get unpacks =>
+      Map<String, StockUnpackRecord>.unmodifiable(_unpacks);
+
+  List<StockUnpackRecord> get allUnpacks =>
+      List<StockUnpackRecord>.unmodifiable(_unpacks.values);
+
   StockUnitRecord? stockUnit(String stockUnitId) => _stockUnits[stockUnitId];
 
   StockUnitPairRecord? pair(String pairId) => _pairs[pairId];
+
+  StockUnpackRecord? unpack(String unpackId) => _unpacks[unpackId];
+
+  /// 该库存单位相关的全部拆箱单（作为源或目标）。
+  List<StockUnpackRecord> unpacksFor(String stockUnitId) {
+    final matches = _unpacks.values
+        .where(
+          (StockUnpackRecord record) =>
+              record.sourceStockUnitId == stockUnitId ||
+              record.targetStockUnitId == stockUnitId,
+        )
+        .toList(growable: false);
+    return List<StockUnpackRecord>.unmodifiable(matches);
+  }
 
   /// 指定商品下的全部可拆配对（同 product 约束下按源库存单位归属）。
   List<StockUnitPairRecord> pairsForProduct(String productId) {
@@ -316,6 +396,8 @@ final class StockUnitProjection {
         _applyPairCreated(event);
       case 'stock.unit.pair.removed':
         _applyPairRemoved(event);
+      case 'stock.unpacked':
+        _applyUnpacked(event);
     }
   }
 
@@ -473,12 +555,56 @@ final class StockUnitProjection {
     }
   }
 
+  void _applyUnpacked(DomainEvent event) {
+    final payload = event.payload;
+    final unpackId = projectionString(payload, 'unpack_id');
+    final sourceStockUnitId = projectionString(payload, 'source_stock_unit_id');
+    final targetStockUnitId = projectionString(payload, 'target_stock_unit_id');
+    final rawActualQty = payload['actual_qty'];
+    if (rawActualQty is! int) {
+      throw const FormatException(
+        'stock.unpacked actual_qty must be an integer',
+      );
+    }
+    if (rawActualQty < 0) {
+      throw const FormatException('stock.unpacked actual_qty must be >= 0');
+    }
+    final rawNote = payload['note'];
+    final note = rawNote is String ? rawNote.trim() : '';
+    if (rawActualQty == 0 && note.isEmpty) {
+      throw const FormatException('stock.unpacked actual_qty 0 requires note');
+    }
+    if (sourceStockUnitId == targetStockUnitId) {
+      throw const FormatException(
+        'stock.unpacked source and target stock unit must differ',
+      );
+    }
+    if (!hasActivePair(sourceStockUnitId, targetStockUnitId)) {
+      throw const StockUnitPairException('只有 active 的可拆配对存在才允许 stock.unpacked');
+    }
+    _unpacks[unpackId] = StockUnpackRecord(
+      unpackId: unpackId,
+      sourceStockUnitId: sourceStockUnitId,
+      targetStockUnitId: targetStockUnitId,
+      actualQty: rawActualQty,
+      operatorId: projectionString(payload, 'operator_id'),
+      authorizedBy: projectionString(payload, 'authorized_by'),
+      note: note,
+      occurredAt: event.occurredAt,
+      eventId: event.eventId,
+      hlc: event.hlc,
+    );
+  }
+
   Map<String, Object?> toJson() => <String, Object?>{
     'stock_units': <Object?>[
       for (final record in _stockUnits.values) record.toJson(),
     ],
     'stock_unit_pairs': <Object?>[
       for (final record in _pairs.values) record.toJson(),
+    ],
+    'stock_unpacks': <Object?>[
+      for (final record in _unpacks.values) record.toJson(),
     ],
   };
 
@@ -504,6 +630,18 @@ final class StockUnitProjection {
           Map<String, Object?>.from(raw),
         );
         projection._pairs[record.pairId] = record;
+      }
+    }
+    final unpacksJson = json['stock_unpacks'];
+    if (unpacksJson is List) {
+      for (final raw in unpacksJson) {
+        if (raw is! Map) {
+          continue;
+        }
+        final record = StockUnpackRecord.fromJson(
+          Map<String, Object?>.from(raw),
+        );
+        projection._unpacks[record.unpackId] = record;
       }
     }
     return projection;

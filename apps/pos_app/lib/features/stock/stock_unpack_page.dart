@@ -1,0 +1,290 @@
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'application/stock_controller.dart';
+import 'data/stock_repository.dart';
+import 'stock_formatters.dart';
+
+/// 拆箱单录入页：选源库存单位扫码 → 目标库存单位 → 实点 N → 操作人 /
+/// 授权人 / 备注 → 确认。
+class StockUnpackPage extends ConsumerStatefulWidget {
+  const StockUnpackPage({super.key, this.sourceStockUnitId});
+
+  final String? sourceStockUnitId;
+
+  @override
+  ConsumerState<StockUnpackPage> createState() => _StockUnpackPageState();
+}
+
+class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final TextEditingController _actualQtyController = TextEditingController();
+  final TextEditingController _noteController = TextEditingController();
+  final TextEditingController _operatorController = TextEditingController(
+    text: '店员',
+  );
+  final TextEditingController _authorizerController = TextEditingController();
+  final TextEditingController _pinController = TextEditingController();
+  String? _sourceStockUnitId;
+  String? _targetStockUnitId;
+  bool _submitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sourceStockUnitId = widget.sourceStockUnitId;
+  }
+
+  @override
+  void dispose() {
+    _actualQtyController.dispose();
+    _noteController.dispose();
+    _operatorController.dispose();
+    _authorizerController.dispose();
+    _pinController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AsyncValue<List<StockItem>> items = ref.watch(stockProvider);
+    final List<StockItem>? loaded = items.asData?.value;
+    return Scaffold(
+      appBar: AppBar(title: const Text('拆箱单')),
+      body: items.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (Object error, StackTrace stackTrace) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('库存单位数据加载失败：$error', textAlign: TextAlign.center),
+          ),
+        ),
+        data: (List<StockItem> list) => list.isEmpty
+            ? const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('暂无库存单位，请先在商品详情页的“库存单位”中建档。'),
+                ),
+              )
+            : _buildForm(context, list),
+      ),
+      bottomNavigationBar: loaded == null || loaded.isEmpty
+          ? null
+          : _buildSubmitBar(loaded),
+    );
+  }
+
+  Widget _buildSubmitBar(List<StockItem> items) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 8,
+          bottom: 12 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: FilledButton(
+          key: const ValueKey<String>('stock-unpack-submit-button'),
+          onPressed: _submitting ? null : () => _submit(items),
+          child: Text(_submitting ? '保存中…' : '确认拆箱'),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildForm(BuildContext context, List<StockItem> items) {
+    final String? sourceId = _sourceStockUnitId;
+    final StockItem? sourceItem = sourceId == null
+        ? null
+        : items
+              .where((StockItem item) => item.stockUnit.stockUnitId == sourceId)
+              .firstOrNull;
+    final List<StockItem> targetCandidates = sourceItem == null
+        ? items
+        : items
+              .where(
+                (StockItem item) =>
+                    item.stockUnit.productId ==
+                        sourceItem.stockUnit.productId &&
+                    item.stockUnit.stockUnitId !=
+                        sourceItem.stockUnit.stockUnitId,
+              )
+              .toList(growable: false);
+
+    return Form(
+      key: _formKey,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          DropdownButtonFormField<String>(
+            key: const ValueKey<String>('stock-unpack-source-field'),
+            initialValue: sourceId,
+            decoration: const InputDecoration(
+              labelText: '源库存单位（扫码）',
+              border: OutlineInputBorder(),
+            ),
+            hint: const Text('选择源库存单位'),
+            items: <DropdownMenuItem<String>>[
+              for (final StockItem item in items)
+                DropdownMenuItem<String>(
+                  value: item.stockUnit.stockUnitId,
+                  child: Text(
+                    '${item.product.name}（条码 ${item.stockUnit.barcode} · ${item.stockUnit.unit}）',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            validator: (String? value) => value == null ? '请选择源库存单位' : null,
+            onChanged: (String? value) => setState(() {
+              _sourceStockUnitId = value;
+              _targetStockUnitId = null;
+            }),
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            key: const ValueKey<String>('stock-unpack-target-field'),
+            initialValue: _targetStockUnitId,
+            decoration: const InputDecoration(
+              labelText: '目标库存单位',
+              border: OutlineInputBorder(),
+            ),
+            hint: const Text('选择目标库存单位'),
+            items: <DropdownMenuItem<String>>[
+              for (final StockItem item in targetCandidates)
+                DropdownMenuItem<String>(
+                  value: item.stockUnit.stockUnitId,
+                  child: Text(
+                    '${item.product.name}（条码 ${item.stockUnit.barcode} · ${item.stockUnit.unit}）',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            validator: (String? value) => value == null ? '请选择目标库存单位' : null,
+            onChanged: (String? value) =>
+                setState(() => _targetStockUnitId = value),
+          ),
+          if (sourceItem != null) ...<Widget>[
+            const SizedBox(height: 12),
+            Text(
+              '当前库存：${formatQuantity(sourceItem.quantity)}'
+              '${sourceItem.stockUnit.unit.isEmpty ? '' : ' ${sourceItem.stockUnit.unit}'}',
+              key: const ValueKey<String>('stock-unpack-current-quantity'),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ],
+          const SizedBox(height: 16),
+          TextFormField(
+            key: const ValueKey<String>('stock-unpack-actual-qty-field'),
+            controller: _actualQtyController,
+            decoration: const InputDecoration(
+              labelText: '实点 N',
+              border: OutlineInputBorder(),
+            ),
+            keyboardType: TextInputType.number,
+            validator: _validateActualQty,
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            key: const ValueKey<String>('stock-unpack-note-field'),
+            controller: _noteController,
+            decoration: const InputDecoration(
+              labelText: '备注（实点 0 必填）',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            key: const ValueKey<String>('stock-unpack-operator-field'),
+            controller: _operatorController,
+            decoration: const InputDecoration(
+              labelText: '操作人',
+              border: OutlineInputBorder(),
+            ),
+            validator: (String? value) =>
+                (value ?? '').trim().isEmpty ? '请填写操作人' : null,
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            key: const ValueKey<String>('stock-unpack-authorizer-field'),
+            controller: _authorizerController,
+            decoration: const InputDecoration(
+              labelText: '授权人',
+              border: OutlineInputBorder(),
+            ),
+            validator: (String? value) =>
+                (value ?? '').trim().isEmpty ? '请填写授权人' : null,
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            key: const ValueKey<String>('stock-unpack-pin-field'),
+            controller: _pinController,
+            decoration: const InputDecoration(
+              labelText: '管理授权码',
+              border: OutlineInputBorder(),
+            ),
+            obscureText: true,
+            validator: (String? value) =>
+                (value ?? '').trim().isEmpty ? '请填写管理授权码' : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  String? _validateActualQty(String? value) {
+    final String text = value?.trim() ?? '';
+    if (text.isEmpty) {
+      return '请输入实点 N';
+    }
+    final int? qty = int.tryParse(text);
+    if (qty == null) {
+      return '请输入整数';
+    }
+    if (qty < 0) {
+      return '实点数量不能为负数';
+    }
+    if (qty == 0 && _noteController.text.trim().isEmpty) {
+      return '实点数量为 0 时必须填写备注';
+    }
+    return null;
+  }
+
+  Future<void> _submit(List<StockItem> items) async {
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+    final String? sourceStockUnitId = _sourceStockUnitId;
+    final String? targetStockUnitId = _targetStockUnitId;
+    if (sourceStockUnitId == null || targetStockUnitId == null) {
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      await ref
+          .read(stockProvider.notifier)
+          .recordStockUnpack(
+            sourceStockUnitId: sourceStockUnitId,
+            targetStockUnitId: targetStockUnitId,
+            actualQty: int.parse(_actualQtyController.text.trim()),
+            operatorId: _operatorController.text,
+            authorizedBy: _authorizerController.text,
+            authorizationCode: _pinController.text,
+            note: _noteController.text,
+          );
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop();
+    } on Object catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _submitting = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('保存失败：$error')));
+    }
+  }
+}
