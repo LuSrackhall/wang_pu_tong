@@ -53,6 +53,7 @@ class _Harness {
     String sku = '690000000001',
     String name = '可口可乐',
     Money price = const Money.cents(1000),
+    num initialStock = 100,
   }) {
     return products.createProduct(
       sku: sku,
@@ -60,6 +61,7 @@ class _Harness {
       category: '饮料',
       unit: '瓶',
       initialPrice: price,
+      initialStock: initialStock,
     );
   }
 
@@ -74,6 +76,7 @@ class _Harness {
       lines: <CheckoutLine>[
         CheckoutLine(
           productId: product.productId,
+          stockUnitId: product.productId,
           sku: product.sku,
           name: product.name,
           qty: qty,
@@ -147,6 +150,7 @@ void main() {
       final lines = payload['lines']! as List<Object?>;
       final line = lines.single! as Map<String, Object?>;
       expect(line['product_id'], product.productId);
+      expect(line['stock_unit_id'], product.productId);
       expect(line['qty'], 2);
       expect(line['unit_price'], 10);
       expect(line['discount'], 0);
@@ -159,6 +163,37 @@ void main() {
       expect(view.returns.single.authorizedBy, '店长');
       expect(view.lines.single.returnedQty, 2);
       expect(view.lines.single.remainingQty, 1);
+    });
+
+    test('commitReturn 同事务写退货回库存 stock.moved 并回补库存', () {
+      final harness = _Harness();
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct(initialStock: 5);
+      final sale = harness.sell(product, qty: 2);
+
+      expect(harness.products.stockForStockUnit(product.productId), 3);
+
+      final audit = _commit(harness, sale.saleId, product.productId, qty: 2);
+
+      final events = harness.store.eventsForDevice('device-test');
+      final returnIndex = events.indexWhere(
+        (event) =>
+            event.type == 'return.committed' &&
+            event.payload['return_id'] == audit.returnId,
+      );
+      expect(returnIndex, greaterThanOrEqualTo(0));
+      final returned = events[returnIndex + 1];
+      expect(returned.type, 'stock.moved');
+      final payload = returned.payload;
+      expect(payload['stock_unit_id'], product.productId);
+      expect(payload['direction'], 'in');
+      expect(payload['qty'], 2);
+      expect(payload['delta'], 2);
+      expect(payload['reason'], '退货回库存');
+      expect(payload['reference'], audit.returnId);
+      expect(payload['operator_id'], '店员小王');
+      expect(payload['authorized_by'], '店长');
+      expect(harness.products.stockForStockUnit(product.productId), 5);
     });
 
     test('原单事件不被修改，退货数量累计不得超过原单', () {
@@ -368,6 +403,7 @@ void main() {
         lines: <CheckoutLine>[
           CheckoutLine(
             productId: product.productId,
+            stockUnitId: product.productId,
             sku: product.sku,
             name: product.name,
             qty: 1,
@@ -375,6 +411,7 @@ void main() {
           ),
           CheckoutLine(
             productId: product.productId,
+            stockUnitId: product.productId,
             sku: product.sku,
             name: product.name,
             qty: 1,

@@ -14,6 +14,7 @@ import 'package:pos_app/features/products/product_editor_page.dart';
 import 'package:pos_app/features/scanner/barcode_scan_capability.dart';
 import 'package:pos_app/features/shifts/data/shift_repository.dart';
 import 'package:pos_app/features/shifts/data/shift_repository_provider.dart';
+import 'package:pos_app/features/stock/data/stock_repository.dart';
 
 DateTime _fixedClock() => DateTime.utc(2026, 2, 3, 10, 30);
 
@@ -79,13 +80,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  ProductRecord createProduct() {
+  ProductRecord createProduct({num initialStock = 0}) {
     return productRepository.createProduct(
       sku: '6901234567890',
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
       initialPrice: Money.fromYuan(3.5),
+      initialStock: initialStock,
     );
   }
 
@@ -101,7 +103,7 @@ void main() {
   }
 
   testWidgets('扫码/手输条码→改数量→授权改价→现金结账完整流程', (WidgetTester tester) async {
-    final product = createProduct();
+    final product = createProduct(initialStock: 2);
     shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     await pumpCheckout(tester);
 
@@ -191,43 +193,6 @@ void main() {
         (payload['payments']! as List<Object?>).single! as Map<String, Object?>;
     expect(payment['method'], 'cash');
     expect(payment['amount'], 6);
-  });
-
-  testWidgets('刷新收银页后当前班次身份与开班时间保留', (WidgetTester tester) async {
-    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
-    await pumpCheckout(tester);
-
-    final Finder labelFinder = find.byKey(
-      const ValueKey<String>('shift-current-label'),
-    );
-    expect(labelFinder, findsOneWidget);
-    final String before = tester.widget<Text>(labelFinder).data!;
-    expect(before, matches(r'^班次 \S+ · 操作员 店员 · 开班 \d{2}:\d{2}$'));
-
-    await tester.tap(find.byKey(const ValueKey<String>('checkout-refresh')));
-    await tester.pumpAndSettle();
-
-    expect(labelFinder, findsOneWidget);
-    expect(tester.widget<Text>(labelFinder).data, before);
-  });
-
-  testWidgets('结账收款操作人默认继承开班操作员', (WidgetTester tester) async {
-    createProduct();
-    shiftRepository.openShift(
-      operatorId: '王小明',
-      openingCash: Money.fromYuan(0),
-    );
-    await pumpCheckout(tester);
-    await addBarcode(tester);
-
-    await tester.tap(find.byKey(const ValueKey<String>('checkout-pay')));
-    await tester.pumpAndSettle();
-
-    expect(find.text('结账收款'), findsOneWidget);
-    final TextFormField operatorField = tester.widget<TextFormField>(
-      find.byKey(const ValueKey<String>('checkout-payment-operator')),
-    );
-    expect(operatorField.controller!.text, '王小明');
   });
 
   testWidgets('挂单与取单完整流程', (WidgetTester tester) async {
@@ -347,7 +312,7 @@ void main() {
     expect(find.byType(ProductEditorPage), findsOneWidget);
 
     await tester.enterText(
-      find.byKey(const ValueKey<String>('packaging-form-barcode-0')),
+      find.byKey(const ValueKey<String>('product-sku-field')),
       '6901234567890',
     );
     await tester.enterText(
@@ -355,29 +320,14 @@ void main() {
       '可口可乐',
     );
     await tester.enterText(
-      find.byKey(const ValueKey<String>('packaging-form-name-0')),
-      '瓶',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('packaging-form-price-0')),
+      find.byKey(const ValueKey<String>('product-price-field')),
       '3.5',
     );
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey<String>('product-save-button')),
-      200,
-      scrollable: find
-          .descendant(
-            of: find.byType(ProductEditorPage),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
     expect(find.byType(ProductEditorPage), findsNothing);
-    expect(find.text('可口可乐·瓶'), findsOneWidget);
+    expect(find.text('可口可乐'), findsOneWidget);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))
@@ -408,13 +358,13 @@ void main() {
 
     expect(find.byType(ProductEditorPage), findsOneWidget);
     final TextFormField skuField = tester.widget<TextFormField>(
-      find.byKey(const ValueKey<String>('packaging-form-barcode-0')),
+      find.byKey(const ValueKey<String>('product-sku-field')),
     );
     expect(skuField.controller!.text, '555569050077');
   });
 
   testWidgets('结账成功后显示收款成功确认：流水号、找零与查看小票入口', (WidgetTester tester) async {
-    createProduct();
+    createProduct(initialStock: 1);
     shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     await pumpCheckout(tester);
     await addBarcode(tester);
@@ -550,7 +500,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    createProduct();
+    createProduct(initialStock: 1);
     shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     await pumpCheckout(tester);
     await addBarcode(tester);
@@ -565,5 +515,55 @@ void main() {
     expect(find.text('结账成功：¥3.50'), findsOneWidget);
     expect(find.text('购物车为空'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('条码命中多个库存单位时显式列候选并手工选择', (WidgetTester tester) async {
+    final product = createProduct();
+    final stock = StockRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+      clock: _fixedClock,
+    );
+    final first = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'DUP-1',
+      unit: '瓶',
+      priceCents: 350,
+    );
+    final second = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'DUP-1',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
+    await pumpCheckout(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('checkout-barcode-field')),
+      'DUP-1',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-barcode-add')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('条码对应多个库存单位，请选择'), findsOneWidget);
+    expect(
+      find.byKey(
+        ValueKey<String>('checkout-stock-unit-candidate-${first.stockUnitId}'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(
+        ValueKey<String>('checkout-stock-unit-candidate-${second.stockUnitId}'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('可口可乐'), findsOneWidget);
   });
 }

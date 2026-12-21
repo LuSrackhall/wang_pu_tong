@@ -216,7 +216,7 @@ class _LineCard extends StatelessWidget {
           children: <Widget>[
             Row(
               children: <Widget>[
-                Expanded(child: Text(saleLineDisplayName(line.line))),
+                Expanded(child: Text(line.line.name)),
                 Text(formatMoney(line.line.total)),
               ],
             ),
@@ -306,7 +306,7 @@ class _ReturnHistoryCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             for (final SaleLine line in record.lines)
-              Text('${saleLineDisplayName(line)} × ${_formatQty(line.qty)}'),
+              Text('${line.name} × ${_formatQty(line.qty)}'),
             const SizedBox(height: 4),
             Text(
               '${PaymentMethods.label(record.refundMethod)}退款 · '

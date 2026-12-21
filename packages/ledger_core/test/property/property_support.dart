@@ -129,7 +129,7 @@ GeneratedEventSet generateEventSet(int seed) {
         final direction = random.pick(<String>['in', 'out', 'adjust']);
         add('stock.moved', <String, Object?>{
           'movement_id': 'move-$deviceIndex-$opIndex',
-          'product_id': random.pick(productIds),
+          'stock_unit_id': random.pick(productIds),
           'direction': direction,
           'qty': 1 + random.nextInt(20),
           'reason': 'property',

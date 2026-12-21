@@ -85,7 +85,7 @@ List<LedgerEvent> _events(String deviceId, int fromSeq, int toSeq) {
         type: 'stock.moved',
         payload: <String, Object?>{
           'movement_id': 'm-$deviceId-$seq',
-          'product_id': 'p1',
+          'stock_unit_id': 'p1',
           'direction': 'in',
           'qty': 1,
           'reason': 'test',

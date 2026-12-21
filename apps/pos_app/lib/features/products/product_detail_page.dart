@@ -3,14 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
+import '../stock/application/stock_controller.dart';
+import '../stock/stock_unit_page.dart';
 import 'application/product_catalog_controller.dart';
 import 'data/product_repository.dart';
-import 'packaging_tree_page.dart';
 import 'product_editor_page.dart';
 import 'product_formatters.dart';
 import 'widgets/price_change_dialog.dart';
 
-/// 商品详情页：资料、包装形态树、启停、改价与价格历史。
+/// 商品详情页：资料、启停、改价与价格历史。
 class ProductDetailPage extends ConsumerWidget {
   const ProductDetailPage({super.key, required this.productId});
 
@@ -48,10 +49,6 @@ class _ProductDetailBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ProductRecord product = detail.product;
-    final summary = formatPackagingChain(detail.forms, detail.edges);
-    final formNames = <String, String>{
-      for (final form in detail.forms) form.formId: form.name,
-    };
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
@@ -78,55 +75,18 @@ class _ProductDetailBody extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 12),
-                if (product.sku.isNotEmpty)
-                  _InfoRow(label: 'SKU', value: product.sku),
+                _InfoRow(label: 'SKU', value: product.sku),
                 _InfoRow(
                   label: '分类',
                   value: product.category.isEmpty ? '未分类' : product.category,
                 ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Card(
-          key: const ValueKey<String>('product-packaging-card'),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text('包装形态', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: 8),
-                Text(
-                  summary ?? '包装结构不完整',
-                  key: const ValueKey<String>('packaging-tree-summary'),
-                  style: Theme.of(context).textTheme.titleLarge,
+                _InfoRow(
+                  label: '单位',
+                  value: product.unit.isEmpty ? '—' : product.unit,
                 ),
-                if (detail.integrityIssues.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: 8),
-                  Text(
-                    '包装结构异常',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                  for (final issue in detail.integrityIssues)
-                    Text('· ${issue.message}'),
-                ],
-                const SizedBox(height: 8),
-                for (final form in detail.forms)
-                  _PackagingFormRow(
-                    form: form,
-                    detail: detail,
-                    onChangePrice: () => _changeFormPrice(context, ref, form),
-                  ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  key: const ValueKey<String>('packaging-tree-manage'),
-                  onPressed: () => _managePackaging(context),
-                  icon: const Icon(Icons.account_tree_outlined),
-                  label: const Text('管理包装形态'),
+                _InfoRow(
+                  label: '当前售价',
+                  value: formatMoney(product.currentPrice),
                 ),
               ],
             ),
@@ -162,10 +122,31 @@ class _ProductDetailBody extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 24),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                '库存单位',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            TextButton(
+              key: const ValueKey<String>('product-stock-units-manage'),
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => StockUnitPage(productId: product.productId),
+                ),
+              ),
+              child: const Text('管理库存单位'),
+            ),
+          ],
+        ),
+        _StockUnitSummary(productId: product.productId),
+        const SizedBox(height: 24),
         Text('价格历史', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 4),
         Text(
-          '每个包装形态有自己独立的价目与价格历史；改价保留旧价、新价、操作人与时间。',
+          '商品档案改价会保留旧价、新价、操作人与时间；收银台上的「本单优惠价」只作用于本单，不进入价格历史。',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 8),
@@ -183,8 +164,7 @@ class _ProductDetailBody extends ConsumerWidget {
               child: ListTile(
                 leading: const Icon(Icons.history),
                 title: Text(
-                  '${formatMoney(change.oldPrice)} → ${formatMoney(change.newPrice)}'
-                  '${change.formId == null ? '' : '（${formNames[change.formId] ?? '包装形态'}）'}',
+                  '${formatMoney(change.oldPrice)} → ${formatMoney(change.newPrice)}',
                 ),
                 subtitle: Text(
                   '${formatDateTime(change.occurredAt)} · '
@@ -196,23 +176,10 @@ class _ProductDetailBody extends ConsumerWidget {
     );
   }
 
-  Future<void> _managePackaging(BuildContext context) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => PackagingTreePage(productId: detail.product.productId),
-      ),
-    );
-  }
-
-  Future<void> _changeFormPrice(
-    BuildContext context,
-    WidgetRef ref,
-    PackagingFormRecord form,
-  ) async {
+  Future<void> _changePrice(BuildContext context, WidgetRef ref) async {
     final request = await showPriceChangeDialog(
       context,
       product: detail.product,
-      form: form,
     );
     if (request == null) {
       return;
@@ -220,8 +187,8 @@ class _ProductDetailBody extends ConsumerWidget {
     try {
       await ref
           .read(productCatalogProvider.notifier)
-          .changeFormPrice(
-            formId: form.formId,
+          .changePrice(
+            productId: detail.product.productId,
             newPrice: request.newPrice,
             operatorId: request.operatorId,
           );
@@ -237,34 +204,6 @@ class _ProductDetailBody extends ConsumerWidget {
         ).showSnackBar(SnackBar(content: Text('改价失败：$error')));
       }
     }
-  }
-
-  Future<void> _changePrice(BuildContext context, WidgetRef ref) async {
-    final forms = detail.forms.where((form) => form.active).toList();
-    if (forms.isEmpty) {
-      return;
-    }
-    final form = forms.length == 1
-        ? forms.single
-        : await showDialog<PackagingFormRecord>(
-            context: context,
-            builder: (BuildContext dialogContext) => SimpleDialog(
-              title: const Text('选择要改价的包装形态'),
-              children: <Widget>[
-                for (final candidate in forms)
-                  SimpleDialogOption(
-                    onPressed: () => Navigator.of(dialogContext).pop(candidate),
-                    child: Text(
-                      '${candidate.name}（${formatMoney(candidate.price)}）',
-                    ),
-                  ),
-              ],
-            ),
-          );
-    if (form == null || !context.mounted) {
-      return;
-    }
-    await _changeFormPrice(context, ref, form);
   }
 
   Future<void> _editProduct(BuildContext context) async {
@@ -316,42 +255,6 @@ class _ProductDetailBody extends ConsumerWidget {
   }
 }
 
-class _PackagingFormRow extends StatelessWidget {
-  const _PackagingFormRow({
-    required this.form,
-    required this.detail,
-    required this.onChangePrice,
-  });
-
-  final PackagingFormRecord form;
-  final ProductDetail detail;
-  final VoidCallback onChangePrice;
-
-  @override
-  Widget build(BuildContext context) {
-    final bindings = detail.bindings
-        .where((binding) => !binding.removed && binding.formId == form.formId)
-        .toList();
-    return ListTile(
-      key: ValueKey<String>('packaging-form-row-${form.formId}'),
-      contentPadding: EdgeInsets.zero,
-      title: Text(
-        '${form.name}${form.active ? '' : '（已停用）'} · ${formatMoney(form.price)}',
-      ),
-      subtitle: Text(
-        bindings.isEmpty
-            ? '无条码'
-            : '条码：${bindings.map((binding) => binding.barcode).join('、')}',
-      ),
-      trailing: TextButton(
-        key: ValueKey<String>('packaging-form-change-price-${form.formId}'),
-        onPressed: onChangePrice,
-        child: const Text('改价'),
-      ),
-    );
-  }
-}
-
 class _InfoRow extends StatelessWidget {
   const _InfoRow({required this.label, required this.value});
 
@@ -374,6 +277,43 @@ class _InfoRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _StockUnitSummary extends ConsumerWidget {
+  const _StockUnitSummary({required this.productId});
+
+  final String productId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<List<StockUnitRecord>> units = ref.watch(
+      stockUnitsProvider(productId),
+    );
+    return units.when(
+      loading: () => const Padding(
+        padding: EdgeInsets.all(8),
+        child: LinearProgressIndicator(),
+      ),
+      error: (Object error, StackTrace stackTrace) => Text('库存单位加载失败：$error'),
+      data: (List<StockUnitRecord> list) => list.isEmpty
+          ? const Padding(padding: EdgeInsets.all(8), child: Text('暂无库存单位'))
+          : Column(
+              children: <Widget>[
+                for (final StockUnitRecord unit in list)
+                  Card(
+                    key: ValueKey<String>(
+                      'product-stock-unit-${unit.stockUnitId}',
+                    ),
+                    child: ListTile(
+                      title: Text('条码 ${unit.barcode} · ${unit.unit}'),
+                      subtitle: Text('售价 ${formatMoney(unit.price)}'),
+                      trailing: Chip(label: Text(unit.active ? '启用' : '已停用')),
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 }
