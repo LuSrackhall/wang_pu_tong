@@ -271,6 +271,7 @@ void main() {
       final item = stock.stockItem(product.productId)!;
       expect(item.quantity, -3);
       expect(item.isNegative, isTrue);
+      expect(item.breakdown, isEmpty);
     });
 
     test('多形态商品未指定 formId 时拒绝，不能猜', () {

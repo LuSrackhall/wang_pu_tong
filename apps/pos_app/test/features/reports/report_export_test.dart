@@ -27,8 +27,12 @@ void main() {
           'payments.csv',
           'discrepancies.csv',
           'sync_discrepancies.csv',
+          'packaging_sales.csv',
+          'packaging_sales_totals.csv',
+          'inventory_summary.csv',
         ]),
       );
+      expect(files, hasLength(10));
       expect(files['totals.csv']!.startsWith('﻿'), isTrue);
       expect(
         files['totals.csv'],
@@ -118,6 +122,13 @@ void main() {
       expect((json['discrepancies']! as List<Object?>), hasLength(1));
       expect(json['sync_discrepancies'], isA<List<Object?>>());
       expect((json['sync_discrepancies']! as List<Object?>), isEmpty);
+      expect(json['packaging_sales'], isA<List<Object?>>());
+      expect((json['packaging_sales']! as List<Object?>), hasLength(1));
+      final Map<String, Object?> packagingTotals =
+          json['packaging_sales_totals']! as Map<String, Object?>;
+      expect(packagingTotals['sale_leaf_qty'], 3);
+      expect(packagingTotals['net_leaf_qty'], 1);
+      expect(json['inventory_summary'], isA<List<Object?>>());
       final Map<String, Object?> totals =
           json['totals']! as Map<String, Object?>;
       expect(totals['gross_sales'], 115);
@@ -170,7 +181,7 @@ void main() {
 
       final ReportExportResult csvResult = await service.exportCsv(bundle);
       expect(csvResult.format, 'csv');
-      expect(csvResult.files, hasLength(7));
+      expect(csvResult.files, hasLength(10));
       for (final String path in csvResult.files) {
         final File file = File(path);
         expect(await file.exists(), isTrue);

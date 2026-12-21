@@ -179,6 +179,148 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
+  testWidgets('报表页包装形态标签展示按形态明细、叶件汇总与库存汇总', (WidgetTester tester) async {
+    final ReportBundle base = buildFixtureBundle();
+    final ReportBundle bundle = ReportBundle(
+      generatedAt: base.generatedAt,
+      utcOffsetMinutes: base.utcOffsetMinutes,
+      eventCount: base.eventCount,
+      totals: base.totals,
+      dailyReports: base.dailyReports,
+      shiftReports: base.shiftReports,
+      deviceReports: base.deviceReports,
+      discrepancies: base.discrepancies,
+      syncDiscrepancies: base.syncDiscrepancies,
+      packagingSales: const <PackagingSalesRow>[
+        PackagingSalesRow(
+          productId: 'product-carton',
+          productName: '中华（烟）',
+          formId: 'form-box',
+          formName: '盒',
+          formPath: <String>['条', '盒'],
+          saleQty: 1,
+          saleLeafQty: 20,
+          saleAmount: Money.cents(7000),
+          returnQty: 0,
+          returnLeafQty: 0,
+          returnAmount: Money.zero,
+          voidQty: 0,
+          voidLeafQty: 0,
+          voidAmount: Money.zero,
+        ),
+        PackagingSalesRow(
+          productId: 'product-carton',
+          productName: '中华（烟）',
+          formId: 'form-stick',
+          formName: '支',
+          formPath: <String>['条', '盒', '支'],
+          saleQty: 1,
+          saleLeafQty: 1,
+          saleAmount: Money.cents(350),
+          returnQty: 0,
+          returnLeafQty: 0,
+          returnAmount: Money.zero,
+          voidQty: 0,
+          voidLeafQty: 0,
+          voidAmount: Money.zero,
+        ),
+      ],
+      packagingSalesTotals: const PackagingSalesTotals(
+        saleLeafQty: 21,
+        saleAmount: Money.cents(7350),
+        returnLeafQty: 0,
+        returnAmount: Money.zero,
+        voidLeafQty: 0,
+        voidAmount: Money.zero,
+      ),
+      inventorySummary: const <PackagingInventoryRow>[
+        PackagingInventoryRow(
+          productId: 'product-carton',
+          productName: '中华（烟）',
+          sku: '6901',
+          leafQty: 1979,
+          leafFormName: '支',
+          breakdown: <PackagingQtyBreakdown>[
+            PackagingQtyBreakdown(formId: 'form-carton', name: '条', qty: 9),
+            PackagingQtyBreakdown(formId: 'form-box', name: '盒', qty: 8),
+            PackagingQtyBreakdown(formId: 'form-stick', name: '支', qty: 19),
+          ],
+        ),
+        PackagingInventoryRow(
+          productId: 'product-water',
+          productName: '娃哈哈（水）',
+          sku: '8801',
+          leafQty: -1,
+          leafFormName: '瓶',
+          breakdown: <PackagingQtyBreakdown>[],
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: ReportsPage(
+            dataSource: _FakeReportDataSource(bundle),
+            exportService: _FakeReportExportService(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('reports-packaging-tab')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('按包装形态销售汇总（数量按叶件汇总）'), findsOneWidget);
+    expect(
+      find.byKey(
+        const ValueKey<String>('report-packaging-total-sale-leaf-qty'),
+      ),
+      findsOneWidget,
+    );
+    final Text saleLeafQtyText = tester.widget<Text>(
+      find.descendant(
+        of: find.byKey(
+          const ValueKey<String>('report-packaging-total-sale-leaf-qty'),
+        ),
+        matching: find.text('21'),
+      ),
+    );
+    expect(saleLeafQtyText.data, '21');
+    expect(find.text('73.50'), findsWidgets);
+    expect(find.text('7.35'), findsNothing);
+
+    expect(find.text('中华（烟） · 盒 · 条/盒'), findsOneWidget);
+    expect(find.text('中华（烟） · 支 · 条/盒/支'), findsOneWidget);
+    expect(
+      find.byKey(
+        const ValueKey<String>(
+          'report-packaging-row-product-carton-form-stick',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('销售 1 件 / 20 叶件 · 70.00'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('report-inventory-row-product-water')),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('库存汇总'), findsOneWidget);
+    final Text cartonRow = tester.widget<Text>(
+      find.byKey(const ValueKey<String>('report-inventory-row-product-carton')),
+    );
+    expect(cartonRow.data, '中华（烟）：1979 支（9 条 8 盒 19 支）');
+    final Text waterRow = tester.widget<Text>(
+      find.byKey(const ValueKey<String>('report-inventory-row-product-water')),
+    );
+    expect(waterRow.data, '娃哈哈（水）：-1 瓶 · 负库存');
+    expect(waterRow.style?.color, isNotNull);
+  });
+
   testWidgets('店员角色不可查看老板专属报表', (WidgetTester tester) async {
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
     addTearDown(store.database.dispose);

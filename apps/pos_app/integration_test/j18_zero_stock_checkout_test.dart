@@ -72,7 +72,7 @@ void main() {
       expect(find.text('购物车为空'), findsOneWidget);
     });
 
-    await driver.step('库存 Tab 显示 -1 件负库存', () async {
+    await driver.step('库存 Tab 显示 -1 瓶负库存', () async {
       await tapByKey(tester, 'nav-inventory');
       await pumpUntilVisible(tester, find.text(_productName));
       final String productId = _productIdOf(tester);
@@ -86,6 +86,10 @@ void main() {
       );
       expect(
         find.byKey(ValueKey<String>('stock-negative-label-$productId')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey<String>('stock-negative-icon-$productId')),
         findsOneWidget,
       );
     });
