@@ -149,23 +149,17 @@ Future<void> _ensureBuilt(WidgetTester tester, Finder finder) async {
   fail('pumpUntilVisible 超时（30 秒）：$finder');
 }
 
-/// 校验控件中心点确实能被指针命中，排除被 AppBar 遮挡或落在滚动视口外的情况。
+/// 校验控件中心点确实能被指针命中，排除被 AppBar 遮挡或裁出视口的情况。
 ///
 /// 与 WidgetController.tap 的 warnIfMissed 判定一致：命中路径里要包含控件自身的
-/// RenderBox（或其祖先）。视图缩小时控件可能仍在树里、中心点却已被裁到视口外。
+/// RenderBox（或其祖先）。不能用内容区滚动视口矩形做裁剪判定，否则底部导航等
+/// 滚动容器之外的控件会被误判为不可命中。
 bool _isHitTestable(WidgetTester tester, Finder finder) {
   final RenderBox? box = tester.renderObjectList<RenderBox>(finder).firstOrNull;
   if (box == null || !box.hasSize) {
     return false;
   }
   final Offset center = tester.getCenter(finder, warnIfMissed: false);
-  final Finder scrollable = firstVerticalScrollable();
-  if (scrollable.evaluate().isNotEmpty) {
-    final Rect viewport = tester.getRect(scrollable);
-    if (!viewport.contains(center)) {
-      return false;
-    }
-  }
   final HitTestResult result = tester.hitTestOnBinding(center);
   return result.path.any(
     (HitTestEntry entry) => _isRenderObjectAncestor(box, entry.target),
