@@ -24,7 +24,7 @@ final class CheckoutState {
   /// 商品 ID → 当前投影库存；用于收银时提示库存不足。
   final Map<String, num> stockByStockUnit;
 
-  /// 该行数量超过当前库存：结账后会形成负库存，界面必须提示。
+  /// 该行数量超过当前库存：结账会被拒绝（库存不足，请先拆箱），界面提示。
   bool isStockShort(CheckoutLine line) {
     final num? stock = stockByStockUnit[line.stockUnitId];
     return stock != null && stock < line.qty;

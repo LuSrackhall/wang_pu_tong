@@ -8,6 +8,7 @@ final class SaleLine {
   const SaleLine({
     this.lineId,
     required this.productId,
+    this.stockUnitId = '',
     required this.sku,
     required this.name,
     required this.qty,
@@ -22,6 +23,10 @@ final class SaleLine {
   final String? lineId;
 
   final String productId;
+
+  /// 原销售行的库存单位快照，供退货回库存回溯。
+  final String stockUnitId;
+
   final String sku;
   final String name;
   final num qty;
@@ -34,6 +39,7 @@ final class SaleLine {
   Map<String, Object?> toJson() => <String, Object?>{
     if (lineId != null) 'line_id': lineId,
     'product_id': productId,
+    if (stockUnitId.isNotEmpty) 'stock_unit_id': stockUnitId,
     'sku': sku,
     'name': name,
     'qty': qty,
@@ -48,11 +54,13 @@ final class SaleLine {
     String? fallbackLineId,
   }) {
     final rawLineId = json['line_id'];
+    final rawStockUnitId = json['stock_unit_id'];
     return SaleLine(
       lineId: rawLineId is String && rawLineId.isNotEmpty
           ? rawLineId
           : fallbackLineId,
       productId: projectionString(json, 'product_id'),
+      stockUnitId: rawStockUnitId is String ? rawStockUnitId : '',
       sku: projectionString(json, 'sku'),
       name: projectionString(json, 'name'),
       qty: projectionNumber(json, 'qty'),

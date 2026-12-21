@@ -71,6 +71,48 @@ final class StockMovementRecord {
   }
 }
 
+/// 库存回放冲突记录。
+///
+/// 同步回放按 HLC 全序进行：若一条 `stock.unpacked` 到达时源库存单位
+/// 已不足（< 1），该事件记为 conflict 且不生效（不改库存）。
+final class InventoryConflictRecord {
+  const InventoryConflictRecord({
+    required this.eventId,
+    required this.type,
+    required this.stockUnitId,
+    required this.available,
+    required this.requiredQty,
+    required this.reason,
+  });
+
+  final String eventId;
+  final String type;
+  final String stockUnitId;
+  final num available;
+  final num requiredQty;
+  final String reason;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'event_id': eventId,
+    'type': type,
+    'stock_unit_id': stockUnitId,
+    'available': available,
+    'required_qty': requiredQty,
+    'reason': reason,
+  };
+
+  factory InventoryConflictRecord.fromJson(Map<String, Object?> json) {
+    return InventoryConflictRecord(
+      eventId: projectionString(json, 'event_id'),
+      type: projectionString(json, 'type'),
+      stockUnitId: projectionString(json, 'stock_unit_id'),
+      available: projectionNumber(json, 'available'),
+      requiredQty: projectionNumber(json, 'required_qty'),
+      reason: projectionString(json, 'reason'),
+    );
+  }
+}
+
 /// 库存流水与当前库存投影。
 ///
 /// 库存按库存单位（条码 + 单位）计数：`_stock` 的键是 `stock_unit_id`，
@@ -95,11 +137,18 @@ final class InventoryProjection {
       <String, List<StockMovementRecord>>{};
   final Map<String, num> _stock = <String, num>{};
   final List<Map<String, Object?>> _unpackEffects = <Map<String, Object?>>[];
+  final List<InventoryConflictRecord> _conflicts = <InventoryConflictRecord>[];
 
   Map<String, num> get initialStock =>
       Map<String, num>.unmodifiable(_initialStock);
 
   Map<String, num> get stockLevels => Map<String, num>.unmodifiable(_stock);
+
+  /// 回放时因库存不足而不生效的冲突记录（按发生顺序）。
+  List<InventoryConflictRecord> get conflicts =>
+      List<InventoryConflictRecord>.unmodifiable(_conflicts);
+
+  int get conflictCount => _conflicts.length;
 
   num initialStockFor(String stockUnitId) => _initialStock[stockUnitId] ?? 0;
 
@@ -182,7 +231,21 @@ final class InventoryProjection {
         'stock.unpacked source and target stock unit must differ',
       );
     }
-    _stock[sourceStockUnitId] = stockFor(sourceStockUnitId) - 1;
+    final num sourceAvailable = stockFor(sourceStockUnitId);
+    if (sourceAvailable < 1) {
+      _conflicts.add(
+        InventoryConflictRecord(
+          eventId: event.eventId,
+          type: event.type,
+          stockUnitId: sourceStockUnitId,
+          available: sourceAvailable,
+          requiredQty: 1,
+          reason: '库存不足',
+        ),
+      );
+      return;
+    }
+    _stock[sourceStockUnitId] = sourceAvailable - 1;
     _stock[targetStockUnitId] = stockFor(targetStockUnitId) + rawActualQty;
     _unpackEffects.add(<String, Object?>{
       'source_stock_unit_id': sourceStockUnitId,
@@ -200,6 +263,9 @@ final class InventoryProjection {
         for (final record in list) record.toJson(),
     ],
     'stock_unpacks': <Object?>[for (final effect in _unpackEffects) effect],
+    'conflicts': <Object?>[
+      for (final conflict in _conflicts) conflict.toJson(),
+    ],
   };
 
   factory InventoryProjection.fromJson(Map<String, Object?> json) {
@@ -244,6 +310,16 @@ final class InventoryProjection {
           projection._unpackEffects.add(effect);
           projection._stock[source] = projection.stockFor(source) - 1;
           projection._stock[target] = projection.stockFor(target) + actualQty;
+        }
+      }
+    }
+    final conflictsJson = json['conflicts'];
+    if (conflictsJson is List) {
+      for (final raw in conflictsJson) {
+        if (raw is Map) {
+          projection._conflicts.add(
+            InventoryConflictRecord.fromJson(Map<String, Object?>.from(raw)),
+          );
         }
       }
     }

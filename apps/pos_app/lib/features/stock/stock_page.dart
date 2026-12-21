@@ -82,10 +82,8 @@ class _StockTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme colors = Theme.of(context).colorScheme;
     final ProductRecord product = item.product;
     final StockUnitRecord stockUnit = item.stockUnit;
-    final bool negative = item.isNegative;
 
     return Card(
       child: ListTile(
@@ -108,16 +106,6 @@ class _StockTile extends StatelessWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            if (negative) ...<Widget>[
-              Icon(
-                Icons.warning_amber_rounded,
-                key: ValueKey<String>(
-                  'stock-negative-icon-${stockUnit.stockUnitId}',
-                ),
-                color: colors.error,
-              ),
-              const SizedBox(width: 4),
-            ],
             Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -128,22 +116,10 @@ class _StockTile extends StatelessWidget {
                   key: ValueKey<String>(
                     'stock-quantity-${stockUnit.stockUnitId}',
                   ),
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: negative ? colors.error : null,
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                 ),
-                if (negative)
-                  Text(
-                    '负库存',
-                    key: ValueKey<String>(
-                      'stock-negative-label-${stockUnit.stockUnitId}',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colors.error,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
               ],
             ),
           ],

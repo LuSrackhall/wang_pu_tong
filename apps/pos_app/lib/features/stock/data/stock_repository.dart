@@ -1,7 +1,25 @@
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../checkout/domain/checkout_permissions.dart';
 import '../../store_identity/data/store_identity_service.dart';
+
+bool _isSqliteBusy(SqliteException error) =>
+    error.resultCode == 5 || error.resultCode == 6;
+
+T _withSqliteBusyRetry<T>(T Function() action) {
+  var attempts = 0;
+  while (true) {
+    try {
+      return action();
+    } on SqliteException catch (error) {
+      attempts++;
+      if (attempts >= 3 || !_isSqliteBusy(error)) {
+        rethrow;
+      }
+    }
+  }
+}
 
 /// 库存操作权限错误。
 final class StockPermissionException implements Exception {
@@ -48,9 +66,6 @@ class StockItem {
   final StockUnitRecord stockUnit;
   final ProductRecord product;
   final num quantity;
-
-  /// 负库存允许存在（以货架物理现实兜底），但界面必须标红提示。
-  bool get isNegative => quantity < 0;
 }
 
 /// 库存出入库与盘点仓储。
@@ -490,33 +505,43 @@ class StockRepository {
       throw StockPermissionException('管理授权码不正确，操作未生效');
     }
     final database = _eventStore.database;
-    database.execute('BEGIN IMMEDIATE');
-    late final String unpackId;
-    try {
-      if (ledger.inventory.stockFor(sourceStockUnitId) < 1) {
-        throw ArgumentError('库存不足：源库存单位库存必须 ≥1，请先拆箱');
+    late String unpackId;
+    _withSqliteBusyRetry(() {
+      database.execute('BEGIN IMMEDIATE');
+      try {
+        if (!_ledger().stockUnits.hasActivePair(
+          sourceStockUnitId,
+          targetStockUnitId,
+        )) {
+          throw const StockUnitPairException(
+            '只有 active 的可拆配对存在才允许 stock.unpacked',
+          );
+        }
+        if (_ledger().inventory.stockFor(sourceStockUnitId) < 1) {
+          throw ArgumentError('库存不足：源库存单位库存必须 ≥1，请先拆箱');
+        }
+        unpackId = newEventId();
+        _eventStore.appendNew(
+          storeId: _storeId,
+          deviceId: _deviceId,
+          type: LedgerEventType.stockUnpacked.wireName,
+          payload: <String, Object?>{
+            'unpack_id': unpackId,
+            'source_stock_unit_id': sourceStockUnitId,
+            'target_stock_unit_id': targetStockUnitId,
+            'actual_qty': actualQty,
+            'operator_id': normalizedOperator,
+            'authorized_by': normalizedAuthorizer,
+            'note': normalizedNote,
+          },
+          now: _clock(),
+        );
+        database.execute('COMMIT');
+      } catch (_) {
+        database.execute('ROLLBACK');
+        rethrow;
       }
-      unpackId = newEventId();
-      _eventStore.appendNew(
-        storeId: _storeId,
-        deviceId: _deviceId,
-        type: LedgerEventType.stockUnpacked.wireName,
-        payload: <String, Object?>{
-          'unpack_id': unpackId,
-          'source_stock_unit_id': sourceStockUnitId,
-          'target_stock_unit_id': targetStockUnitId,
-          'actual_qty': actualQty,
-          'operator_id': normalizedOperator,
-          'authorized_by': normalizedAuthorizer,
-          'note': normalizedNote,
-        },
-        now: _clock(),
-      );
-      database.execute('COMMIT');
-    } catch (_) {
-      database.execute('ROLLBACK');
-      rethrow;
-    }
+    });
     return _ledger().stockUnits.unpack(unpackId)!;
   }
 
@@ -555,29 +580,44 @@ class StockRepository {
     }
     final String movementId = newEventId();
     final String trimmedReason = reason?.trim() ?? '';
-    final num currentStock = _ledger().inventory.stockFor(stockUnitId);
-    final num delta = switch (direction) {
-      StockDirection.inbound => qty,
-      StockDirection.outbound => -qty,
-      StockDirection.stocktake => qty - currentStock,
-    };
-    _eventStore.appendNew(
-      storeId: _storeId,
-      deviceId: _deviceId,
-      type: LedgerEventType.stockMoved.wireName,
-      payload: <String, Object?>{
-        'movement_id': movementId,
-        'stock_unit_id': stockUnitId,
-        'direction': direction.wireName,
-        'qty': qty,
-        'delta': delta,
-        'reason': trimmedReason.isEmpty ? direction.label : trimmedReason,
-        'reference': reference.trim(),
-        'operator_id': normalizedOperator,
-        'authorized_by': normalizedAuthorizer,
-      },
-      now: _clock(),
-    );
+    final database = _eventStore.database;
+    _withSqliteBusyRetry(() {
+      database.execute('BEGIN IMMEDIATE');
+      try {
+        final num currentStock = _ledger().inventory.stockFor(stockUnitId);
+        final num delta = switch (direction) {
+          StockDirection.inbound => qty,
+          StockDirection.outbound => -qty,
+          StockDirection.stocktake => qty - currentStock,
+        };
+        if (currentStock + delta < 0) {
+          throw ArgumentError(
+            '库存不足：当前库存 $currentStock，本次${direction.label} $qty，请先拆箱',
+          );
+        }
+        _eventStore.appendNew(
+          storeId: _storeId,
+          deviceId: _deviceId,
+          type: LedgerEventType.stockMoved.wireName,
+          payload: <String, Object?>{
+            'movement_id': movementId,
+            'stock_unit_id': stockUnitId,
+            'direction': direction.wireName,
+            'qty': qty,
+            'delta': delta,
+            'reason': trimmedReason.isEmpty ? direction.label : trimmedReason,
+            'reference': reference.trim(),
+            'operator_id': normalizedOperator,
+            'authorized_by': normalizedAuthorizer,
+          },
+          now: _clock(),
+        );
+        database.execute('COMMIT');
+      } catch (_) {
+        database.execute('ROLLBACK');
+        rethrow;
+      }
+    });
     return _ledger().inventory
         .movementsFor(stockUnitId)
         .lastWhere(

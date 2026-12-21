@@ -87,11 +87,10 @@ void main() {
 
       final item = stock.stockItem(stockUnitOf(product).stockUnitId)!;
       expect(item.quantity, 10);
-      expect(item.isNegative, isFalse);
       expect(record.delta, 10);
     });
 
-    test('出库写入 stock.moved 事件并允许负库存', () {
+    test('出库写入 stock.moved 事件并在库存内扣减', () {
       final product = createProduct();
       stock.recordMovement(
         stockUnitId: stockUnitOf(product).stockUnitId,
@@ -106,7 +105,7 @@ void main() {
       final record = stock.recordMovement(
         stockUnitId: stockUnitOf(product).stockUnitId,
         direction: StockDirection.outbound,
-        qty: 5,
+        qty: 2,
         reason: '销售出库',
 
         operatorId: '店员',
@@ -120,18 +119,50 @@ void main() {
         hasLength(2),
       );
       expect(events.last.payload['direction'], 'out');
-      expect(events.last.payload['qty'], 5);
+      expect(events.last.payload['qty'], 2);
 
       final item = stock.stockItem(stockUnitOf(product).stockUnitId)!;
-      expect(item.quantity, -2);
-      expect(item.isNegative, isTrue);
-      expect(record.delta, -5);
+      expect(item.quantity, 1);
+      expect(record.delta, -2);
+    });
 
-      final movements = stock.movementsFor(stockUnitOf(product).stockUnitId);
-      expect(movements, hasLength(2));
-      expect(movements.first.direction, 'in');
-      expect(movements.last.direction, 'out');
-      expect(movements.last.reason, '销售出库');
+    test('出库会令库存 <0 时拒绝并提示先拆箱', () {
+      final product = createProduct();
+      stock.recordMovement(
+        stockUnitId: stockUnitOf(product).stockUnitId,
+        direction: StockDirection.inbound,
+        qty: 3,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+
+      expect(
+        () => stock.recordMovement(
+          stockUnitId: stockUnitOf(product).stockUnitId,
+          direction: StockDirection.outbound,
+          qty: 5,
+
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: '8888',
+        ),
+        throwsA(
+          predicate<ArgumentError>(
+            (error) =>
+                error.message.toString().contains('库存不足') &&
+                error.message.toString().contains('先拆箱'),
+          ),
+        ),
+      );
+      expect(stock.stockItem(stockUnitOf(product).stockUnitId)!.quantity, 3);
+      expect(
+        store
+            .eventsForDevice('device-test')
+            .where((event) => event.type == 'stock.moved'),
+        hasLength(1),
+      );
     });
 
     test('盘点按「实盘数量 − 当时库存」计算差额并可多次盘点', () {
@@ -222,6 +253,15 @@ void main() {
       );
       stock.recordMovement(
         stockUnitId: stockUnitOf(sprite).stockUnitId,
+        direction: StockDirection.inbound,
+        qty: 4,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+      stock.recordMovement(
+        stockUnitId: stockUnitOf(sprite).stockUnitId,
         direction: StockDirection.outbound,
         qty: 4,
 
@@ -239,7 +279,7 @@ void main() {
         (item) => item.product.productId == sprite.productId,
       );
       expect(colaItem.quantity, 5);
-      expect(spriteItem.quantity, -4);
+      expect(spriteItem.quantity, 0);
 
       for (final item in items) {
         final num movementSum = stock
@@ -675,6 +715,102 @@ void main() {
         ),
         throwsArgumentError,
       );
+    });
+
+    test('并发：两连接同拆同箱只一笔成功、无超扣负库存', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'wpt-stock-concurrency-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final path = '${directory.path}/ledger.db';
+      final databaseA = openLedgerDatabase(path);
+      addTearDown(databaseA.dispose);
+      final storeA = SqliteEventStore(databaseA);
+      storeA.setMeta(CheckoutPermissions.managerPinMetaKey, '8888');
+      final productsA = ProductRepository(
+        eventStore: storeA,
+        projectionStore: SqliteProjectionStore(storeA),
+        storeId: 'store-test',
+        deviceId: 'device-a',
+      );
+      final stockA = StockRepository(
+        eventStore: storeA,
+        projectionStore: SqliteProjectionStore(storeA),
+        storeId: 'store-test',
+        deviceId: 'device-a',
+      );
+      final product = productsA.createProduct(
+        sku: 'SKU-BOX',
+        name: '可口可乐',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: Money.fromYuan(3.5),
+      );
+      final source = stockA.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOX',
+        unit: '箱',
+        priceCents: 3500,
+      );
+      final target = stockA.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOTTLE',
+        unit: '瓶',
+        priceCents: 350,
+      );
+      stockA.createStockUnitPair(
+        sourceStockUnitId: source.stockUnitId,
+        targetStockUnitId: target.stockUnitId,
+        operatorId: '店员',
+      );
+      stockA.recordMovement(
+        stockUnitId: source.stockUnitId,
+        direction: StockDirection.inbound,
+        qty: 1,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+
+      final databaseB = openLedgerDatabase(path);
+      addTearDown(databaseB.dispose);
+      final storeB = SqliteEventStore(databaseB);
+      final stockB = StockRepository(
+        eventStore: storeB,
+        projectionStore: SqliteProjectionStore(storeB),
+        storeId: 'store-test',
+        deviceId: 'device-b',
+      );
+
+      stockA.recordStockUnpack(
+        sourceStockUnitId: source.stockUnitId,
+        targetStockUnitId: target.stockUnitId,
+        actualQty: 3,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+      expect(stockA.stockItem(source.stockUnitId)!.quantity, 0);
+      expect(stockA.stockItem(target.stockUnitId)!.quantity, 3);
+
+      expect(
+        () => stockB.recordStockUnpack(
+          sourceStockUnitId: source.stockUnitId,
+          targetStockUnitId: target.stockUnitId,
+          actualQty: 3,
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: '8888',
+        ),
+        throwsA(
+          predicate<ArgumentError>(
+            (error) => error.message.toString().contains('库存不足'),
+          ),
+        ),
+      );
+      expect(stockA.stockItem(source.stockUnitId)!.quantity, 0);
+      expect(stockA.stockItem(target.stockUnitId)!.quantity, 3);
+      expect(stockA.listStockUnpacks(), hasLength(1));
     });
   });
 }

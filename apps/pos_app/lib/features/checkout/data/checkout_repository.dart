@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../products/data/product_repository.dart';
 import '../../store_identity/data/store_identity_service.dart';
@@ -8,6 +9,23 @@ import '../domain/checkout_permissions.dart';
 import '../domain/checkout_models.dart';
 import '../domain/receipt.dart';
 import 'checkout_local_store.dart';
+
+bool _isSqliteBusy(SqliteException error) =>
+    error.resultCode == 5 || error.resultCode == 6;
+
+T _withSqliteBusyRetry<T>(T Function() action) {
+  var attempts = 0;
+  while (true) {
+    try {
+      return action();
+    } on SqliteException catch (error) {
+      attempts++;
+      if (attempts >= 3 || !_isSqliteBusy(error)) {
+        rethrow;
+      }
+    }
+  }
+}
 
 /// 结账结果。
 final class CommitSaleResult {
@@ -322,47 +340,62 @@ class CheckoutRepository {
       'shift_id': shift,
     };
 
-    late final LedgerEvent event;
+    late LedgerEvent event;
     final database = _eventStore.database;
-    database.execute('BEGIN IMMEDIATE');
-    try {
-      event = _eventStore.appendNew(
-        storeId: _storeId,
-        deviceId: _deviceId,
-        type: LedgerEventType.saleCommitted.wireName,
-        payload: payload,
-        now: now,
-      );
-      for (final line in draft.lines) {
-        _eventStore.appendNew(
+    _withSqliteBusyRetry(() {
+      database.execute('BEGIN IMMEDIATE');
+      try {
+        final Map<String, num> requiredByStockUnit = <String, num>{};
+        for (final line in draft.lines) {
+          requiredByStockUnit[line.stockUnitId] =
+              (requiredByStockUnit[line.stockUnitId] ?? 0) + line.qty;
+        }
+        for (final entry in requiredByStockUnit.entries) {
+          final num available = _productRepository.stockForStockUnit(entry.key);
+          if (available < entry.value) {
+            throw CheckoutException(
+              '库存不足：当前库存 $available，本单 ${entry.value}，请先拆箱',
+            );
+          }
+        }
+        event = _eventStore.appendNew(
           storeId: _storeId,
           deviceId: _deviceId,
-          type: LedgerEventType.stockMoved.wireName,
-          payload: <String, Object?>{
-            'movement_id': newEventId(),
-            'stock_unit_id': line.stockUnitId,
-            'direction': 'out',
-            'qty': line.qty,
-            'delta': -line.qty,
-            'reason': '销售出库',
-            'reference': draft.saleId,
-            'operator_id': operator,
-          },
+          type: LedgerEventType.saleCommitted.wireName,
+          payload: payload,
           now: now,
         );
+        for (final line in draft.lines) {
+          _eventStore.appendNew(
+            storeId: _storeId,
+            deviceId: _deviceId,
+            type: LedgerEventType.stockMoved.wireName,
+            payload: <String, Object?>{
+              'movement_id': newEventId(),
+              'stock_unit_id': line.stockUnitId,
+              'direction': 'out',
+              'qty': line.qty,
+              'delta': -line.qty,
+              'reason': '销售出库',
+              'reference': draft.saleId,
+              'operator_id': operator,
+            },
+            now: now,
+          );
+        }
+        _localStore.markCommitted(
+          saleId: draft.saleId,
+          eventId: event.eventId,
+          committedAt: now,
+          fingerprint: fingerprint,
+        );
+        _localStore.delete(draft.draftId);
+        database.execute('COMMIT');
+      } catch (_) {
+        database.execute('ROLLBACK');
+        rethrow;
       }
-      _localStore.markCommitted(
-        saleId: draft.saleId,
-        eventId: event.eventId,
-        committedAt: now,
-        fingerprint: fingerprint,
-      );
-      _localStore.delete(draft.draftId);
-      database.execute('COMMIT');
-    } catch (_) {
-      database.execute('ROLLBACK');
-      rethrow;
-    }
+    });
 
     return CommitSaleResult(
       saleId: draft.saleId,

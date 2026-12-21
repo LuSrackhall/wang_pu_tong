@@ -68,7 +68,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('库存详情展示负库存提示与完整流水', (WidgetTester tester) async {
+  testWidgets('库存详情展示完整流水', (WidgetTester tester) async {
     final product = createProduct();
     stock.recordMovement(
       stockUnitId: stockUnitOf(product).stockUnitId,
@@ -83,7 +83,7 @@ void main() {
     stock.recordMovement(
       stockUnitId: stockUnitOf(product).stockUnitId,
       direction: StockDirection.outbound,
-      qty: 5,
+      qty: 2,
       reason: '销售出库',
       reference: 'SO-1',
 
@@ -100,15 +100,11 @@ void main() {
             find.byKey(const ValueKey<String>('stock-detail-quantity')),
           )
           .data,
-      '-3 瓶',
-    );
-    expect(
-      find.byKey(const ValueKey<String>('stock-detail-negative')),
-      findsOneWidget,
+      '0 瓶',
     );
     expect(find.text('库存流水'), findsOneWidget);
     expect(find.text('+2'), findsOneWidget);
-    expect(find.text('-5'), findsOneWidget);
+    expect(find.text('-2'), findsOneWidget);
     expect(find.text('原因：进货'), findsOneWidget);
     expect(find.text('原因：销售出库'), findsOneWidget);
     expect(find.text('单据：SO-1'), findsOneWidget);
@@ -118,7 +114,7 @@ void main() {
     final product = createProduct();
     stock.recordMovement(
       stockUnitId: stockUnitOf(product).stockUnitId,
-      direction: StockDirection.outbound,
+      direction: StockDirection.inbound,
       qty: 3,
 
       operatorId: '店员',
@@ -133,7 +129,7 @@ void main() {
             find.byKey(const ValueKey<String>('stock-detail-quantity')),
           )
           .data,
-      '-3 瓶',
+      '3 瓶',
     );
 
     await tester.tap(find.byKey(const ValueKey<String>('stock-in-button')));
@@ -154,7 +150,7 @@ void main() {
             find.byKey(const ValueKey<String>('stock-detail-quantity')),
           )
           .data,
-      '1 瓶',
+      '7 瓶',
     );
     expect(find.text('+4'), findsOneWidget);
   });

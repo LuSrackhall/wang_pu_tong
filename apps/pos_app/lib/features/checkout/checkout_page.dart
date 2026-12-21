@@ -333,7 +333,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                       child: Text(
                         '库存不足：当前库存 '
                         '${formatQuantity(state.stockByStockUnit[line.stockUnitId] ?? 0)} 件，'
-                        '本单 ${formatQuantity(line.qty)} 件',
+                        '本单 ${formatQuantity(line.qty)} 件，请先拆箱',
                         key: ValueKey<String>(
                           'checkout-stock-warning-${line.stockUnitId}',
                         ),

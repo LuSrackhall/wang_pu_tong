@@ -72,7 +72,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('库存总览展示当前库存并对负库存标红', (WidgetTester tester) async {
+  testWidgets('库存总览展示当前库存', (WidgetTester tester) async {
     final cola = createProduct(sku: 'SKU-001', name: '可口可乐');
     final sprite = createProduct(sku: 'SKU-002', name: '雪碧');
     stock.recordMovement(
@@ -86,7 +86,7 @@ void main() {
     );
     stock.recordMovement(
       stockUnitId: stockUnitOf(sprite).stockUnitId,
-      direction: StockDirection.outbound,
+      direction: StockDirection.inbound,
       qty: 3,
 
       operatorId: '店员',
@@ -117,28 +117,16 @@ void main() {
       '10 瓶',
     );
     expect(
-      find.byKey(
-        ValueKey<String>(
-          'stock-negative-label-${stockUnitOf(sprite).stockUnitId}',
-        ),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        ValueKey<String>(
-          'stock-negative-icon-${stockUnitOf(sprite).stockUnitId}',
-        ),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        ValueKey<String>(
-          'stock-negative-label-${stockUnitOf(cola).stockUnitId}',
-        ),
-      ),
-      findsNothing,
+      tester
+          .widget<Text>(
+            find.byKey(
+              ValueKey<String>(
+                'stock-quantity-${stockUnitOf(sprite).stockUnitId}',
+              ),
+            ),
+          )
+          .data,
+      '3 瓶',
     );
   });
 
@@ -194,7 +182,7 @@ void main() {
     expect(event.payload['reference'], 'PO-1');
   });
 
-  testWidgets('出库允许负库存并在总览标红', (WidgetTester tester) async {
+  testWidgets('出库超过库存时拒绝并提示先拆箱', (WidgetTester tester) async {
     final product = createProduct();
     await pumpStockPage(tester);
 
@@ -210,26 +198,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('stock-submit-button')));
     await tester.pumpAndSettle();
 
-    expect(
-      tester
-          .widget<Text>(
-            find.byKey(
-              ValueKey<String>(
-                'stock-quantity-${stockUnitOf(product).stockUnitId}',
-              ),
-            ),
-          )
-          .data,
-      '-2 瓶',
-    );
-    expect(
-      find.byKey(
-        ValueKey<String>(
-          'stock-negative-label-${stockUnitOf(product).stockUnitId}',
-        ),
-      ),
-      findsOneWidget,
-    );
+    expect(find.textContaining('库存不足'), findsOneWidget);
+    expect(stock.stockItem(stockUnitOf(product).stockUnitId)!.quantity, 0);
   });
 
   testWidgets('键盘弹起时保存按钮仍可见且可直接点按', (WidgetTester tester) async {

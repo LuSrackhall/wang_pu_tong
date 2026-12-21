@@ -294,7 +294,10 @@ class SqliteProjectionStore {
 
   void _materialize() {
     final projection = this.projection;
-    _db.execute('BEGIN IMMEDIATE');
+    final bool ownsTransaction = _db.autocommit;
+    if (ownsTransaction) {
+      _db.execute('BEGIN IMMEDIATE');
+    }
     try {
       for (final table in _projectionTables) {
         _db.execute('DELETE FROM $table');
@@ -334,9 +337,13 @@ class SqliteProjectionStore {
       if (watermark != null) {
         _writeMeta(_watermarkKey, jsonEncode(watermark.toJson()));
       }
-      _db.execute('COMMIT');
+      if (ownsTransaction) {
+        _db.execute('COMMIT');
+      }
     } catch (_) {
-      _db.execute('ROLLBACK');
+      if (ownsTransaction) {
+        _db.execute('ROLLBACK');
+      }
       rethrow;
     }
   }

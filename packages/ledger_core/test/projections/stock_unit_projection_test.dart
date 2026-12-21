@@ -319,6 +319,26 @@ void main() {
       expect(projection.stockUnits.allUnpacks, hasLength(1));
     });
 
+    test('stock.unpacked 回放按 HLC 全序：源库存不足的后到事件记 conflict 不生效', () {
+      final projection = LedgerProjection.rebuild(<LedgerEvent>[
+        ..._unpackEvents(),
+        _event('stock.moved', _moved('m0', 'su-2', 'out', 1)),
+        _event('stock.unpacked', _unpacked(unpackId: 'unpack-1', actualQty: 3)),
+        _event('stock.unpacked', _unpacked(unpackId: 'unpack-2', actualQty: 3)),
+      ]);
+
+      expect(projection.inventory.stockFor('su-2'), 0);
+      expect(projection.inventory.stockFor('su-1'), 3);
+      expect(projection.inventory.conflictCount, 1);
+      final conflict = projection.inventory.conflicts.single;
+      expect(conflict.type, 'stock.unpacked');
+      expect(conflict.stockUnitId, 'su-2');
+      expect(conflict.available, 0);
+      expect(conflict.requiredQty, 1);
+      expect(conflict.reason, '库存不足');
+      expect(conflict.eventId, isNotEmpty);
+    });
+
     test('stock.unpacked 拒绝负数 actual_qty，实点 0 必须带 note', () {
       expect(
         () => LedgerProjection.rebuild(<LedgerEvent>[

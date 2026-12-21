@@ -63,6 +63,7 @@ class _Harness {
       category: '饮料',
       unit: '瓶',
       initialPrice: Money.fromYuan(10),
+      initialStock: 100,
     );
   }
 
@@ -72,6 +73,7 @@ class _Harness {
       lines: <CheckoutLine>[
         CheckoutLine(
           productId: product.productId,
+          stockUnitId: product.productId,
           sku: product.sku,
           name: product.name,
           qty: qty,

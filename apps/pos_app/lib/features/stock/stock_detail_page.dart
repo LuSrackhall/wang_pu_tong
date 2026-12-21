@@ -176,12 +176,9 @@ class _StockSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme colors = Theme.of(context).colorScheme;
     final ProductRecord product = item.product;
     final StockUnitRecord stockUnit = item.stockUnit;
-    final bool negative = item.isNegative;
     return Card(
-      color: negative ? colors.errorContainer : null,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -208,29 +205,11 @@ class _StockSummaryCard extends StatelessWidget {
                   '${stockUnit.unit.isEmpty ? '' : ' ${stockUnit.unit}'}',
                   key: const ValueKey<String>('stock-detail-quantity'),
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    color: negative ? colors.error : null,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ],
             ),
-            if (negative) ...<Widget>[
-              const SizedBox(height: 8),
-              Row(
-                children: <Widget>[
-                  Icon(Icons.warning_amber_rounded, color: colors.error),
-                  const SizedBox(width: 6),
-                  Text(
-                    '负库存：库存已低于 0，请核对出入库流水',
-                    key: const ValueKey<String>('stock-detail-negative'),
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: colors.error,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ],
           ],
         ),
       ),

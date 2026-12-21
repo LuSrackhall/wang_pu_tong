@@ -111,6 +111,7 @@ void main() {
       category: '饮料',
       unit: '瓶',
       initialPrice: Money.fromYuan(3.5),
+      initialStock: 1,
     );
     shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     await pumpApp(tester);
