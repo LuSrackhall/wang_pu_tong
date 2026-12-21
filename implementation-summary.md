@@ -1,7 +1,7 @@
 ---
 schema: gc.build.implementation-summary.v1
 workflow:
-  id: wpt-mwy7v
+  id: wpt-g6roo
   formula: do-work
 methodology:
   pack: gascity
@@ -13,13 +13,13 @@ producer:
 status: approved
 trace:
   upstream:
-    - path: beads/wpt-7sqjm
-      hash: bead:wpt-7sqjm
+    - path: beads/wpt-bnet2
+      hash: bead:wpt-bnet2
       ids: [REQ-001, REQ-002, REQ-003]
-    - path: apps/pos_app/integration_test/j02_product_catalog_test.dart
-      hash: sha256:daf6535431dbee59e4e572a1594addd3d2ef9636011a4e6b065838620c81565b
-    - path: worktrees/wpt-7sqjm
-      hash: git:2d932b1d33f2a5ef09b5a401eef7186ab91e9f5e
+    - path: apps/pos_app/integration_test/helpers/e2e_harness.dart
+      hash: sha256:f46088ec82c5b6ffb8b220f0ac26279a2f96709842ac89c42ee65b5ee4f80d86
+    - path: worktrees/wpt-bnet2
+      hash: git:8f401e3c68e537251417026c0d34ba3d8e4fcc2d
   coverage:
     - id: REQ-001
       status: covered
@@ -29,7 +29,7 @@ trace:
       status: covered
 ---
 
-# 实现总结：Apple E2E J2 停用步骤滚动露出已停用 Chip（wpt-7sqjm）
+# 实现总结：E2E / Apple (ios) J8 反馈页启动后卡死 300s（wpt-bnet2）
 
 | ID | Status |
 | --- | --- |
@@ -39,30 +39,34 @@ trace:
 
 ## Summary
 
-Apple E2E（macos）J2「商品建档 → 改价 → 停用」在 main `30dce90` 失败（run 50707792872，job 156471208568）：`j02_product_catalog_test.dart:81` 的 `pumpUntilVisible(find.text('已停用'))` 超时 30s。根因是 #140 包装形态改版后商品详情页 ListView 变长（包装形态卡 + 形态行 + 改价按钮组 + 价格历史），停用步骤点击 `product-toggle-active` 时 `_ensureBuilt` 已把列表滚到下方按钮组，顶部 Card 里的「已停用」Chip 滚出视口/未被懒构建，而 `pumpUntilVisible` 不滚动（默认 skipOffstage=true）。
+E2E / Apple (ios) 在 main c3b4240 连续 3 次失败（run 50736818229，首次 job 156562823216、重跑 156575881468、再重跑 156590349234）：J1–J7 全过，j08_feedback_test.dart 打印「00:00 +0: J8 反馈页 → 反馈历史」与「[..] INFO 应用启动」后 300s 无输出，被 e2e-watchdog.sh 以 300s 静默阈值终止（exit 124）；同 run 的 macos 均 success，2bfc3f8 上 j08 31s 通过。
 
-修复：在 worktree `worktrees/wpt-7sqjm` 从 `origin/main` `f19711f` 新建分支 `fix/wpt-7sqjm-apple-e2e-j2`（未在旧本地 main `fc55836` 上提交），仅修改 `apps/pos_app/integration_test/j02_product_catalog_test.dart` 停用步骤：`pumpUntilVisible(tester, find.text('已停用'))` 改为 `revealFinder(tester, find.text('已停用'))` 后再 `expect`；对「启用商品」按钮同样先 `revealFinder` 再 `expect`。实现提交 `2d932b1d33f2a5ef09b5a401eef7186ab91e9f5e`（1 文件 +2/−1），已 push 并开 PR #143（base main）。
+根因：c3b4240 在 e2e_harness 的 `_ensureBuilt` 新增 `_isHitTestable` 中心点命中校验。j08 第 5 步 `revealByKey('feedback-package-preview-text')` 的 SelectableText 展开后 RenderBox 314x850（topLeft (44,118)，视口 402x874）；iOS 软键盘弹出后滚动视口被压缩，其中心点 (201,543) 不命中（hit=false），`_ensureBuilt` 的 300 次循环每轮还做 pump/ensureVisible/pumpAndSettle（约 1.3s/轮），300s 内无输出即被 watchdog 终止。该调用只是 reveal 断言前准备（`tester.widget<SelectableText>`），不点击。
+
+修复：`_ensureBuilt` 增加 `requireHitTest` 参数（默认 true），仅 `revealFinder`/`revealByKey` 传 `requireHitTest: false`（reveal 只做可见性准备，不要求中心可点）；`tapByKey`/`tapByText`/`enterText` 仍走中心命中校验，保留 Android J20 的防误点保护。实现提交 `8f401e3c68e537251417026c0d34ba3d8e4fcc2d`（基于 origin/main c3b4240）。
 
 ## Intended Behavior
 
-- J2 停用步骤：确认停用弹窗后，`revealFinder(tester, find.text('已停用'))` 通过 `_ensureBuilt` 将顶部 Card 的状态 Chip 滚进视口并等待可见，再断言 `已停用` 与 `启用商品` 各出现一次。
-- 仅改动 j02，不触碰 W4 分支（PR #141）正在修改的 j10/j15/j18/j20/j21 与 journey_driver。
-- 顺查其它 integration_test 中对商品详情页/长 ListView 非首屏文本的 `pumpUntilVisible` 断言，未发现同类隐患（j02 中 `改价成功` 为 SnackBar 文案，不属长列表）。
+- `revealFinder` / `revealByKey`：只要求 finder 已构建并滚入视口，不要求中心点可被指针命中（超长 SelectableText 等也能完成可见性准备）。
+- `tapByKey` / `tapByText` / `enterText` / `enterTextByKey`：行为不变，仍要求 `_isHitTestable` 中心点命中后才点击/输入。
+- iOS J8 恢复 2bfc3f8 时的通过路径；Android J20 的 AppBar 遮挡误点防护不回退。
+- 仅改 e2e_harness，不改业务代码与其他测试。
 
 ## Changed Files
 
-- `apps/pos_app/integration_test/j02_product_catalog_test.dart`（+2/−1）：停用步骤 `pumpUntilVisible(find.text('已停用'))` → `revealFinder(find.text('已停用'))`；新增 `revealFinder(tester, find.text('启用商品'))` 后断言。
-- 实现提交：`2d932b1d33f2a5ef09b5a401eef7186ab91e9f5e`（基于 `origin/main` `f19711f6cef1e3ebd1bd368beeb0001e9e0fd7b8`）
+- `apps/pos_app/integration_test/helpers/e2e_harness.dart`（+18/−4）：`_ensureBuilt` 增加 `requireHitTest`（默认 true）参数及条件；`revealFinder` / `revealByKey` 传 `requireHitTest: false`；补注释说明 iOS 软键盘缩小视口后长文本中心点被裁、中心命中校验空转 300s。
+- 实现提交：`8f401e3c68e537251417026c0d34ba3d8e4fcc2d`（基于 `origin/main` `c3b42400fdca1786af9fd9d602c6465ae0c518cd`）
 - `implementation-summary.md`：本实现总结（`gc.build.implementation-summary.v1`）
 
 ## Verification
 
-- 首次验证命令：`cd apps/pos_app && fvm flutter analyze integration_test/j02_product_catalog_test.dart` → PASS（`No issues found!`）。
-- `cd apps/pos_app && fvm flutter test` → PASS（`+653 ~1: All tests passed!`）。
-- 最终证明命令：`GC_WORK_DIR=/Volumes/SSD980/dsh-safe/wang_pu_tong GC_BEAD_ID=wpt-ttaqp .gc/scripts/checks/build-artifact-valid.sh`（在 launcher rig root `/Volumes/SSD980/dsh-safe/wang_pu_tong` 执行）→ 见下方最终校验结果。
+- 首次验证命令：`cd apps/pos_app && fvm flutter analyze integration_test/helpers/e2e_harness.dart` → PASS（`No issues found!`）。
+- `cd apps/pos_app && fvm dart format --output=none --set-exit-if-changed integration_test/helpers/e2e_harness.dart` → PASS（`Formatted 1 file (0 changed)`）。
+- 最终证明命令：`cd /Volumes/SSD980/dsh-safe/wang_pu_tong && GC_BEAD_ID=wpt-86esi .gc/scripts/checks/build-artifact-valid.sh` → PASS（`build artifact valid: schema=gc.build.implementation-summary.v1`）。
+- E2E / Apple（ios）固定 E2E 由 PR 的 GitHub Actions 公共 runner 验证（本地验证已按要求停止）。
 
 ## Remaining Risks
 
-- 本地 macOS 环境未运行 Apple E2E 集成测试（需要 macOS runner 与真实 App 启动）；修复逻辑依赖 `revealFinder`/`_ensureBuilt` 的滚动可见性，需由 PR #143 的 E2E / Apple（macos）CI 跑通验证。
-- W4 分支（PR #141）同时修改 j10/j15/j18/j20/j21 与 journey_driver，合入时需注意与 PR #143 的合并顺序；两 PR 改动文件不重叠，预期无冲突。
-- 未发现其它 integration_test 同类隐患；如后续 W4 继续加长详情页，其它对详情页非首屏文本的断言需同样先 `revealFinder`。
+- 尚未在 GitHub Actions 的 E2E / Apple（ios）job 上实跑确认；待 PR 的 E2E / Apple 工作流验证。
+- reveal 放宽中心命中校验后，若目标被遮挡 reveal 也会通过——它只用于断言前定位、不执行点击；所有点击/输入路径仍走中心命中校验。
+- `_ensureBuilt` 的 300 次循环实际耗时取决于每轮 pumpAndSettle 时长，若再遇 hit=false 空转仍可能先触发 watchdog 300s；本次未加墙钟总时限，避免扩大改动。
