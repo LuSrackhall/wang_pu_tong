@@ -145,7 +145,24 @@ Future<String> createStoreFromSettings(WidgetTester tester) async {
   return after;
 }
 
-/// 建品：在商品页走 UI 新建商品（SKU/条码、名称、分类、单位、初始售价）。
+/// 建品时的一个包装形态输入：名称/售价/条码/上级形态索引/相对含量。
+class PackagingFormInput {
+  const PackagingFormInput({
+    required this.name,
+    required this.price,
+    this.barcode = '',
+    this.parentIndex,
+    this.qty,
+  });
+
+  final String name;
+  final String price;
+  final String barcode;
+  final int? parentIndex;
+  final int? qty;
+}
+
+/// 建品：在商品页走 UI 新建单形态商品（旧单形态兼容入口：形态名=原单位）。
 Future<void> createProductViaUi(
   WidgetTester tester, {
   required String sku,
@@ -153,6 +170,30 @@ Future<void> createProductViaUi(
   String category = '',
   String unit = '件',
   required String price,
+  String initialStock = '',
+}) async {
+  await createProductWithPackagingViaUi(
+    tester,
+    name: name,
+    category: category,
+    forms: <PackagingFormInput>[
+      PackagingFormInput(name: unit, price: price, barcode: sku),
+    ],
+    initialStock: initialStock,
+  );
+}
+
+/// 建品：在商品页走 UI 新建带完整包装形态树的商品。
+///
+/// 根形态 parentIndex 为 null；下级形态选择上级并填写相对含量（1 上级 = qty 本形态）。
+/// [expectedSummary] 非空时断言编辑器里的包装链摘要（如「1 条 = 10 盒 = 200 支」）。
+Future<void> createProductWithPackagingViaUi(
+  WidgetTester tester, {
+  required String name,
+  String category = '',
+  required List<PackagingFormInput> forms,
+  String initialStock = '',
+  String? expectedSummary,
 }) async {
   await tapByKey(tester, 'nav-products');
   await pumpUntilVisible(
@@ -162,13 +203,49 @@ Future<void> createProductViaUi(
   await tapByKey(tester, 'product-create-fab');
   await pumpUntilVisible(
     tester,
-    find.byKey(const ValueKey<String>('product-sku-field')),
+    find.byKey(const ValueKey<String>('product-name-field')),
   );
-  await enterTextByKey(tester, 'product-sku-field', sku);
   await enterTextByKey(tester, 'product-name-field', name);
   await enterTextByKey(tester, 'product-category-field', category);
-  await enterTextByKey(tester, 'product-unit-field', unit);
-  await enterTextByKey(tester, 'product-price-field', price);
+
+  for (var index = 0; index < forms.length; index++) {
+    final form = forms[index];
+    if (index > 0) {
+      await tapByKey(tester, 'packaging-form-add-button');
+      await pumpUntilVisible(
+        tester,
+        find.byKey(ValueKey<String>('packaging-form-name-$index')),
+      );
+    }
+    await enterTextByKey(tester, 'packaging-form-name-$index', form.name);
+    await enterTextByKey(tester, 'packaging-form-price-$index', form.price);
+    if (form.barcode.isNotEmpty) {
+      await enterTextByKey(
+        tester,
+        'packaging-form-barcode-$index',
+        form.barcode,
+      );
+    }
+    final int? parentIndex = form.parentIndex;
+    if (parentIndex != null) {
+      final String parentName = forms[parentIndex].name;
+      await tapByKey(tester, 'packaging-form-parent-$index');
+      await tester.tap(find.text(parentName).last);
+      await tester.pumpAndSettle();
+      await enterTextByKey(tester, 'packaging-form-qty-$index', '${form.qty}');
+    }
+  }
+
+  if (expectedSummary != null) {
+    await pumpUntilVisible(
+      tester,
+      find.byKey(const ValueKey<String>('packaging-tree-summary')),
+    );
+    expect(find.text(expectedSummary), findsOneWidget);
+  }
+  if (initialStock.isNotEmpty) {
+    await enterTextByKey(tester, 'product-initial-stock-field', initialStock);
+  }
   await tapByKey(tester, 'product-save-button');
   await pumpUntilVisible(tester, find.text(name));
 }

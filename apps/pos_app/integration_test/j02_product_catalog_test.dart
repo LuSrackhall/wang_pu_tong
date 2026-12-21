@@ -1,4 +1,4 @@
-// J2 商品建档（手输 SKU/条码、分类、单位、初始价）→ 改价 → 停用。
+// J2 商品建档（手输条码、分类、包装形态、初始价）→ 改价 → 停用。
 //
 // 走真实 App（app.main()）与真实 SQLite 账本（getApplicationSupportDirectory 下
 // wang_pu_tong_ledger.db），不 override 任何 provider。
@@ -28,7 +28,7 @@ void main() {
       await pumpUntilVisible(tester, find.text('购物车为空'));
     });
 
-    await driver.step('新建商品（手输 SKU/条码、名称、分类、单位、初始价）', () async {
+    await driver.step('新建商品（手输条码、名称、分类、包装形态、初始价）', () async {
       await createProductViaUi(
         tester,
         sku: _sku,
@@ -38,7 +38,7 @@ void main() {
         price: '5.50',
       );
       expect(find.text(_productName), findsOneWidget);
-      expect(find.textContaining('SKU $_sku'), findsOneWidget);
+      expect(find.text('1 盒 · 乳制品'), findsOneWidget);
       expect(find.text('¥5.50'), findsOneWidget);
       expect(find.text('在售'), findsOneWidget);
     });
@@ -50,9 +50,10 @@ void main() {
         find.byKey(const ValueKey<String>('product-change-price')),
       );
       expect(find.text('SKU'), findsWidgets);
+      expect(find.text(_sku), findsOneWidget);
       expect(find.text('乳制品'), findsOneWidget);
-      expect(find.text('盒'), findsOneWidget);
-      expect(find.text('¥5.50'), findsWidgets);
+      expect(find.text('盒 · ¥5.50'), findsOneWidget);
+      expect(find.textContaining('条码：$_sku'), findsOneWidget);
       await revealFinder(tester, find.text('暂无改价记录'));
       expect(find.text('暂无改价记录'), findsOneWidget);
     });
@@ -67,10 +68,10 @@ void main() {
       await enterTextByKey(tester, 'price-change-operator-field', '店长');
       await tapByKey(tester, 'price-change-confirm');
       await pumpUntilVisible(tester, find.text('改价成功'));
-      final Finder changed = find.text('¥5.50 → ¥6.00');
+      final Finder changed = find.text('¥5.50 → ¥6.00（盒）');
       await revealFinder(tester, changed);
       expect(changed, findsOneWidget);
-      expect(find.text('¥6.00'), findsWidgets);
+      expect(find.text('盒 · ¥6.00'), findsOneWidget);
     });
 
     await driver.step('停用商品', () async {

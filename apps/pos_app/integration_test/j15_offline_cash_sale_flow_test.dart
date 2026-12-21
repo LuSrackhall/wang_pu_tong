@@ -44,7 +44,7 @@ void main() {
     await driver.step('收银页条码加购，合计 ¥3.50', () async {
       await tapByKey(tester, 'nav-checkout');
       await addProductToCartByBarcode(tester, _barcode);
-      expect(find.text(_productName), findsOneWidget);
+      expect(find.text('$_productName·件'), findsOneWidget);
       expectCheckoutTotal(tester, '¥3.50');
     });
 
