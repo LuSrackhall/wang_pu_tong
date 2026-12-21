@@ -132,6 +132,7 @@ void main() {
 
   testWidgets('通过出入库入口完成入库并刷新库存', (WidgetTester tester) async {
     final product = createProduct();
+    stockUnitOf(product);
     await pumpStockPage(tester);
 
     await tester.tap(find.byKey(const ValueKey<String>('stock-movement-fab')));
@@ -184,6 +185,7 @@ void main() {
 
   testWidgets('出库超过库存时拒绝并提示先拆箱', (WidgetTester tester) async {
     final product = createProduct();
+    stockUnitOf(product);
     await pumpStockPage(tester);
 
     await tester.tap(find.byKey(const ValueKey<String>('stock-movement-fab')));
@@ -209,6 +211,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final product = createProduct();
+    stockUnitOf(product);
     await pumpStockPage(tester);
     await tester.tap(find.byKey(const ValueKey<String>('stock-movement-fab')));
     await tester.pumpAndSettle();
@@ -247,7 +250,7 @@ void main() {
 
   testWidgets('无商品时显示空态引导', (WidgetTester tester) async {
     await pumpStockPage(tester);
-    expect(find.text('暂无商品'), findsOneWidget);
-    expect(find.textContaining('请先在“商品”页建档'), findsOneWidget);
+    expect(find.text('暂无库存单位'), findsOneWidget);
+    expect(find.textContaining('请先在商品详情页的“库存单位”中建档'), findsOneWidget);
   });
 }

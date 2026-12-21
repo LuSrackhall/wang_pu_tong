@@ -140,7 +140,10 @@ void main() {
       final projection = SqliteProjectionStore(harness.store).restore();
       expect(projection.inventory.stockFor(product.productId), 98);
 
-      final movements = projection.inventory.movementsFor(product.productId);
+      final movements = projection.inventory
+          .movementsFor(product.productId)
+          .where((movement) => movement.reason == '销售出库')
+          .toList();
       expect(movements, hasLength(1));
       expect(movements.single.direction, 'out');
       expect(movements.single.qty, 2);
@@ -150,7 +153,11 @@ void main() {
 
       final stockEvents = harness.store
           .eventsForDevice('device-test')
-          .where((LedgerEvent event) => event.type == 'stock.moved')
+          .where(
+            (LedgerEvent event) =>
+                event.type == 'stock.moved' &&
+                event.payload['reason'] == '销售出库',
+          )
           .toList();
       expect(stockEvents, hasLength(1));
       expect(stockEvents.single.payload['operator_id'], '店员小王');
@@ -226,11 +233,19 @@ void main() {
       expect(projection.inventory.stockFor(first.productId), 98);
       expect(projection.inventory.stockFor(second.productId), 97);
       expect(
-        projection.inventory.movementsFor(first.productId).single.delta,
+        projection.inventory
+            .movementsFor(first.productId)
+            .where((movement) => movement.reason == '销售出库')
+            .single
+            .delta,
         -2,
       );
       expect(
-        projection.inventory.movementsFor(second.productId).single.delta,
+        projection.inventory
+            .movementsFor(second.productId)
+            .where((movement) => movement.reason == '销售出库')
+            .single
+            .delta,
         -3,
       );
     });
@@ -270,7 +285,11 @@ void main() {
       expect(
         harness.store
             .eventsForDevice('device-test')
-            .where((LedgerEvent event) => event.type == 'stock.moved'),
+            .where(
+              (LedgerEvent event) =>
+                  event.type == 'stock.moved' &&
+                  event.payload['reason'] == '销售出库',
+            ),
         hasLength(1),
       );
     });

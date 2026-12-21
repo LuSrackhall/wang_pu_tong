@@ -116,7 +116,12 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     CheckoutPermissions(store).setStaffRole(StaffRole.clerk);
-    final stockUnit = stock.listStockUnits(productId: product.productId).single;
+    final stockUnit = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'SKU-001',
+      unit: '瓶',
+      priceCents: 350,
+    );
 
     expect(
       () => stock.recordMovement(

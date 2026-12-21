@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/products/data/product_repository_provider.dart';
 import 'package:pos_app/features/products/products_page.dart';
@@ -27,6 +28,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
           productRepositoryProvider.overrideWith((Ref ref) async => repository),
         ],
         child: const MaterialApp(home: ProductsPage()),
@@ -148,6 +150,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
           productRepositoryProvider.overrideWith((Ref ref) async => repository),
           barcodeScanPlatformProvider.overrideWithValue(
             const BarcodeScanPlatform(isAndroid: true),

@@ -608,7 +608,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     if (selected == null || !mounted) {
       return;
     }
-    await _run(() => controller.addStockUnit(selected));
+    await controller.addStockUnit(selected);
   }
 
   void _handleNotFound(String code) {

@@ -158,8 +158,7 @@ class StockController extends AsyncNotifier<List<StockItem>> {
   Future<void> setCostAccountingEnabled(bool enabled) async {
     final repository = await ref.read(stockRepositoryProvider.future);
     repository.setCostAccountingEnabled(enabled);
-    ref.invalidate(costAccountingEnabledProvider);
-    ref.invalidate(costAccountingSummaryProvider);
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
   }
 }
 
