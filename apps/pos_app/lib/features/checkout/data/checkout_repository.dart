@@ -27,21 +27,6 @@ final class CommitSaleResult {
   final ReceiptDocument receipt;
 }
 
-/// 条码命中的一个包装形态候选（多候选时全列，不静默选）。
-final class CheckoutBarcodeCandidate {
-  const CheckoutBarcodeCandidate({
-    required this.product,
-    required this.form,
-    required this.bindingId,
-  });
-
-  final ProductRecord product;
-  final PackagingFormRecord form;
-  final String bindingId;
-
-  String get displayName => '${product.name}·${form.name}';
-}
-
 /// 收银仓储：草稿持久化、商品条码查询与 `sale.committed` 事件提交。
 class CheckoutRepository {
   CheckoutRepository({
@@ -110,77 +95,12 @@ class CheckoutRepository {
     return matches.isEmpty ? null : matches.first;
   }
 
-  /// 按条码找包装形态候选（条码绑定 → 包装形态 → 货品）。
-  ///
-  /// 全店 active 条码应唯一；出现多候选时全部列出，由收银员手工选，
-  /// 绝不静默取第一个。
-  List<CheckoutBarcodeCandidate> findFormsByBarcode(String barcode) {
-    final normalized = barcode.trim();
-    if (normalized.isEmpty) {
-      return const <CheckoutBarcodeCandidate>[];
-    }
-    final candidates = <CheckoutBarcodeCandidate>[];
-    for (final binding in _productRepository.barcodeCandidates(normalized)) {
-      final form = _productRepository.packagingForm(binding.formId);
-      if (form == null) {
-        continue;
-      }
-      final detail = _productRepository.productDetail(form.productId);
-      if (detail == null) {
-        continue;
-      }
-      candidates.add(
-        CheckoutBarcodeCandidate(
-          product: detail.product,
-          form: form,
-          bindingId: binding.bindingId,
-        ),
-      );
-    }
-    return List<CheckoutBarcodeCandidate>.unmodifiable(candidates);
-  }
-
-  /// 条码是否命中了已停用（或已停用货品）的包装形态。
-  bool hasInactiveBarcodeMatch(String barcode) {
-    final normalized = barcode.trim();
-    if (normalized.isEmpty) {
-      return false;
-    }
-    for (final product in _productRepository.listProducts()) {
-      for (final binding in _productRepository.barcodeBindings(
-        product.productId,
-      )) {
-        if (binding.removed || binding.barcode != normalized) {
-          continue;
-        }
-        final form = _productRepository.packagingForm(binding.formId);
-        if (form == null) {
-          continue;
-        }
-        if (!product.active || !form.active) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
   /// 全部商品，供手动选择商品等场景使用。
   List<ProductRecord> listProducts() => _productRepository.listProducts();
 
   /// 指定商品当前投影库存。
   num stockForProduct(String productId) =>
       _productRepository.stockForProduct(productId);
-
-  /// 某货品的全部包装形态（旧数据为合成的旧单形态）。
-  List<PackagingFormRecord> packagingForms(String productId) =>
-      _productRepository.packagingForms(productId);
-
-  /// 1 个该形态等于多少个叶件；结构有阻断级 issue 时返回 null。
-  int? leafQtyOf(String formId) => _productRepository.leafQtyOf(formId);
-
-  /// 根 → 该形态的形态名数组（如 [条, 盒, 支]）。
-  List<String> formPath(String formId) => _productRepository.formPath(formId);
 
   /// 当前购物车草稿；不存在时新建一个空草稿。
   CartDraft loadOrCreateActiveDraft() {
@@ -321,12 +241,8 @@ class CheckoutRepository {
       throw CheckoutException('支付金额合计与应收金额不一致');
     }
 
-    final List<CheckoutLine> resolvedLines = <CheckoutLine>[
-      for (final line in draft.lines) _resolveLineSnapshot(line),
-    ];
-
     final receipt = ReceiptDocument.fromDraft(
-      draft: draft.copyWith(lines: resolvedLines),
+      draft: draft,
       storeId: _storeId,
       operatorId: operator,
       payments: payments,
@@ -360,7 +276,7 @@ class CheckoutRepository {
     final payload = <String, Object?>{
       'sale_id': draft.saleId,
       'lines': <Object?>[
-        for (final line in resolvedLines)
+        for (final line in draft.lines)
           <String, Object?>{
             'line_id': line.lineId ?? newEventId(),
             'product_id': line.productId,
@@ -371,7 +287,6 @@ class CheckoutRepository {
             'unit_price_cents': line.unitPrice.cents,
             'discount': line.discount.toYuan(),
             'discount_cents': line.discount.cents,
-            ..._lineSnapshotFields(line),
             if (line.priceOverridden)
               'price_override': <String, Object?>{
                 'original_price': line.originalPrice!.toYuan(),
@@ -405,7 +320,7 @@ class CheckoutRepository {
         payload: payload,
         now: now,
       );
-      for (final line in resolvedLines) {
+      for (final line in draft.lines) {
         _eventStore.appendNew(
           storeId: _storeId,
           deviceId: _deviceId,
@@ -415,11 +330,10 @@ class CheckoutRepository {
             'product_id': line.productId,
             'direction': 'out',
             'qty': line.qty,
-            'delta': -line.effectiveLeafQty,
+            'delta': -line.qty,
             'reason': '销售出库',
             'reference': draft.saleId,
             'operator_id': operator,
-            ..._lineSnapshotFields(line),
           },
           now: now,
         );
@@ -445,41 +359,6 @@ class CheckoutRepository {
     );
   }
 
-  /// 补齐旧草稿行的包装形态快照：优先用行上的快照，缺失时按该货品
-  /// 唯一形态（含旧单形态）回退。
-  CheckoutLine _resolveLineSnapshot(CheckoutLine line) {
-    final bool complete =
-        line.formId != null &&
-        line.formNameSnapshot != null &&
-        line.formPathSnapshot != null &&
-        line.leafQtySnapshot != null &&
-        line.leafQty != null;
-    if (complete) {
-      return line;
-    }
-    final forms = _productRepository.packagingForms(line.productId);
-    if (forms.length == 1) {
-      final form = forms.single;
-      final leaf = _productRepository.leafQtyOf(form.formId) ?? 1;
-      return line.withFormSnapshot(
-        formId: form.formId,
-        formNameSnapshot: form.name,
-        formPathSnapshot: _productRepository.formPath(form.formId),
-        leafQtySnapshot: leaf,
-      );
-    }
-    throw CheckoutException('商品「${line.name}」缺少包装形态快照，请重新加入购物车');
-  }
-
-  static Map<String, Object?> _lineSnapshotFields(CheckoutLine line) =>
-      <String, Object?>{
-        'form_id': line.formId,
-        'form_name_snapshot': line.formNameSnapshot,
-        'form_path_snapshot': line.formPathSnapshot,
-        'leaf_qty_snapshot': line.leafQtySnapshot,
-        'leaf_qty': line.leafQty,
-      };
-
   /// 草稿内容稳定指纹：行标识（缺失时用草稿内位置）、商品、数量、单价、
   /// 折扣排序后 JSON，再加总额、支付方式/金额、操作人与班次。
   /// 用于识别「已提交后又编辑」的草稿。
@@ -494,14 +373,13 @@ class CheckoutRepository {
         jsonEncode(<String, Object?>{
           'line_id': draft.lines[index].lineId ?? '${draft.draftId}:$index',
           'product_id': draft.lines[index].productId,
-          'form_id': draft.lines[index].formId,
           'qty': draft.lines[index].qty,
           'unit_price': draft.lines[index].unitPrice.toYuan(),
           'discount': draft.lines[index].discount.toYuan(),
         }),
     ]..sort();
     return jsonEncode(<String, Object?>{
-      'version': 3,
+      'version': 2,
       'lines': lines,
       'total': draft.total.toYuan(),
       'operator_id': operatorId.trim(),

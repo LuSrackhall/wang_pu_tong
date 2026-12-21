@@ -1,7 +1,7 @@
 import 'package:sqlite3/sqlite3.dart';
 
 /// 账本数据库当前 schema 版本，存储在 SQLite 的 `user_version` pragma 中。
-const int ledgerSchemaVersion = 4;
+const int ledgerSchemaVersion = 5;
 
 const List<String> _migrationV1 = <String>[
   '''
@@ -76,96 +76,6 @@ CREATE TABLE IF NOT EXISTS sync_gaps (
 ''',
 ];
 
-const List<String> _migrationV4 = <String>[
-  '''
-CREATE TABLE IF NOT EXISTS projection_packaging_forms (
-  form_id TEXT NOT NULL PRIMARY KEY,
-  product_id TEXT NOT NULL,
-  name TEXT NOT NULL,
-  active INTEGER NOT NULL,
-  price_cents INTEGER NOT NULL,
-  price_version_physical INTEGER,
-  price_version_logical INTEGER,
-  price_version_device_id TEXT,
-  created_event_id TEXT NOT NULL,
-  created_at_ms INTEGER NOT NULL,
-  last_hlc_physical INTEGER,
-  last_hlc_logical INTEGER,
-  last_hlc_device_id TEXT
-) WITHOUT ROWID
-''',
-  'CREATE INDEX IF NOT EXISTS idx_projection_packaging_forms_product ON projection_packaging_forms (product_id)',
-  '''
-CREATE TABLE IF NOT EXISTS projection_packaging_edges (
-  edge_id TEXT NOT NULL PRIMARY KEY,
-  parent_form_id TEXT NOT NULL,
-  child_form_id TEXT NOT NULL,
-  qty INTEGER NOT NULL,
-  removed INTEGER NOT NULL,
-  created_event_id TEXT NOT NULL,
-  created_at_ms INTEGER NOT NULL,
-  last_hlc_physical INTEGER,
-  last_hlc_logical INTEGER,
-  last_hlc_device_id TEXT
-) WITHOUT ROWID
-''',
-  'CREATE INDEX IF NOT EXISTS idx_projection_packaging_edges_parent ON projection_packaging_edges (parent_form_id)',
-  'CREATE INDEX IF NOT EXISTS idx_projection_packaging_edges_child ON projection_packaging_edges (child_form_id)',
-  '''
-CREATE TABLE IF NOT EXISTS projection_barcode_bindings (
-  binding_id TEXT NOT NULL PRIMARY KEY,
-  barcode TEXT NOT NULL,
-  form_id TEXT NOT NULL,
-  removed INTEGER NOT NULL,
-  created_event_id TEXT NOT NULL,
-  created_at_ms INTEGER NOT NULL,
-  last_hlc_physical INTEGER,
-  last_hlc_logical INTEGER,
-  last_hlc_device_id TEXT
-) WITHOUT ROWID
-''',
-  'CREATE INDEX IF NOT EXISTS idx_projection_barcode_bindings_barcode ON projection_barcode_bindings (barcode)',
-];
-
-/// v4 的列级迁移：投影表可能尚未建立（全新库只建了事件表），需按表存在
-/// 与否分别处理；只加列，不改写任何 events 行。
-void _migrationV4Columns(Database db) {
-  final tableNames = db
-      .select("SELECT name FROM sqlite_master WHERE type = 'table'")
-      .map((row) => row['name'] as String)
-      .toSet();
-
-  void addColumnIfMissing(String table, String column, String definition) {
-    if (!tableNames.contains(table)) return;
-    final columns = db
-        .select('PRAGMA table_info($table)')
-        .map((row) => row['name'] as String)
-        .toSet();
-    if (!columns.contains(column)) {
-      db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
-    }
-  }
-
-  addColumnIfMissing('projection_price_history', 'form_id', 'TEXT');
-  addColumnIfMissing('projection_stock_movements', 'form_id', 'TEXT');
-  addColumnIfMissing(
-    'projection_stock_movements',
-    'form_name_snapshot',
-    'TEXT',
-  );
-  addColumnIfMissing(
-    'projection_stock_movements',
-    'form_path_snapshot_json',
-    'TEXT',
-  );
-  addColumnIfMissing(
-    'projection_stock_movements',
-    'leaf_qty_snapshot',
-    'INTEGER',
-  );
-  addColumnIfMissing('projection_stock_movements', 'leaf_qty', 'REAL');
-}
-
 /// 应用待执行的 schema 迁移，可安全重复调用。
 ///
 /// [targetVersion] 默认迁移到最新版本；测试和排查时可只迁移到指定版本。
@@ -209,13 +119,9 @@ void migrateLedgerDatabase(
       version = 3;
       db.userVersion = 3;
     }
-    if (version < 4 && targetVersion >= 4) {
-      for (final statement in _migrationV4) {
-        db.execute(statement);
-      }
-      _migrationV4Columns(db);
-      version = 4;
-      db.userVersion = 4;
+    if (version < ledgerSchemaVersion && targetVersion >= ledgerSchemaVersion) {
+      version = ledgerSchemaVersion;
+      db.userVersion = ledgerSchemaVersion;
     }
     db.execute('COMMIT');
   } catch (_) {
