@@ -1,8 +1,11 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'barcode_scan_formats.dart';
+import 'barcode_scan_session.dart';
 
 /// 一次成功扫码的原始值与码制。
 class BarcodeScanResult {
@@ -52,20 +55,52 @@ class BarcodeScanView extends StatefulWidget {
 
 class _BarcodeScanViewState extends State<BarcodeScanView> {
   late final MobileScannerController _controller;
+  int _activationId = 0;
 
   @override
   void initState() {
     super.initState();
     _controller = MobileScannerController(
+      autoStart: false,
       formats: widget.formats,
       detectionSpeed: widget.detectionSpeed,
     );
+    unawaited(_activate());
+  }
+
+  Future<void> _activate() async {
+    final int activationId = ++_activationId;
+    final Completer<void> attached = Completer<void>();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!attached.isCompleted) {
+        attached.complete();
+      }
+    });
+    await attached.future;
+    if (!mounted || activationId != _activationId) {
+      await BarcodeScanSession.instance.release(this);
+      return;
+    }
+    await BarcodeScanSession.instance.acquire(
+      this,
+      stop: () => _controller.stop(),
+      start: () => _controller.start(),
+    );
+    if (!mounted || activationId != _activationId) {
+      await BarcodeScanSession.instance.release(this);
+    }
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _activationId++;
+    unawaited(_releaseAndDispose());
     super.dispose();
+  }
+
+  Future<void> _releaseAndDispose() async {
+    await BarcodeScanSession.instance.release(this);
+    await _controller.dispose();
   }
 
   void _handleDetection(BarcodeCapture capture) {
@@ -99,7 +134,11 @@ Future<BarcodeScanResult?> showBarcodeScanDialog(
   DetectionSpeed detectionSpeed = DetectionSpeed.noDuplicates,
   BarcodeScanWidgetBuilder? scannerBuilder,
   String title = '扫描条码',
-}) {
+}) async {
+  await BarcodeScanSession.instance.suspendActive();
+  if (!context.mounted) {
+    return null;
+  }
   return showDialog<BarcodeScanResult>(
     context: context,
     builder: (BuildContext dialogContext) => _BarcodeScanDialog(
