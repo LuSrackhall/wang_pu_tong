@@ -127,7 +127,16 @@ Finder firstVerticalScrollable() {
 /// 轮番做，且 ensureVisible/pumpAndSettle 之后还要复检 finder 仍在——期间
 /// viewInsets 仍可变把刚对齐的字段再次裁掉，不在就回到循环继续找，不能
 /// 当成功直接返回（return-authorized-by-field 30 秒超时复发）。
-Future<void> _ensureBuilt(WidgetTester tester, Finder finder) async {
+///
+/// [requireHitTest] 为 false 时只要求 [finder] 已构建并滚入视口（reveal 断言前
+/// 的可见性准备）；点击、输入路径保持默认 true——iOS 软键盘弹出后视口缩小，
+/// 长文本（如 feedback-package-preview-text，850 高）的中心点被裁到视口外，
+/// 中心命中校验永远不成立，会在本循环里空转到 watchdog 300s 终止。
+Future<void> _ensureBuilt(
+  WidgetTester tester,
+  Finder finder, {
+  bool requireHitTest = true,
+}) async {
   for (int i = 0; i < 300; i++) {
     await tester.pump(const Duration(milliseconds: 100));
     if (finder.evaluate().isEmpty) {
@@ -142,7 +151,8 @@ Future<void> _ensureBuilt(WidgetTester tester, Finder finder) async {
     } on Object {
       // 不在可滚动容器里，无需滚动。
     }
-    if (finder.evaluate().isNotEmpty && _isHitTestable(tester, finder.first)) {
+    if (finder.evaluate().isNotEmpty &&
+        (!requireHitTest || _isHitTestable(tester, finder.first))) {
       return;
     }
   }
@@ -211,12 +221,16 @@ Future<void> _scrollToFinder(WidgetTester tester, Finder finder) async {
 
 /// 把 [finder] 命中的控件滚进视口（不点击），用于断言前的可见性准备。
 Future<void> revealFinder(WidgetTester tester, Finder finder) {
-  return _ensureBuilt(tester, finder);
+  return _ensureBuilt(tester, finder, requireHitTest: false);
 }
 
 /// 按 `ValueKey<String>` 把控件滚进视口（不点击）。
 Future<void> revealByKey(WidgetTester tester, String key) {
-  return _ensureBuilt(tester, find.byKey(ValueKey<String>(key)));
+  return _ensureBuilt(
+    tester,
+    find.byKey(ValueKey<String>(key)),
+    requireHitTest: false,
+  );
 }
 
 /// 按 `ValueKey<String>` 点击并等待界面稳定。
