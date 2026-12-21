@@ -48,7 +48,10 @@ void main() {
     await driver.step('条码加购，收银行显示库存不足提示', () async {
       await tapByKey(tester, 'nav-checkout');
       await addProductToCartByBarcode(tester, _barcode);
-      final String stockUnitId = checkoutLineProductId(tester);
+      final String stockUnitId = stockUnitIdByBarcode(
+        await readLedgerEvents(),
+        _barcode,
+      );
       await pumpUntilVisible(
         tester,
         find.byKey(ValueKey<String>('checkout-stock-warning-$stockUnitId')),
