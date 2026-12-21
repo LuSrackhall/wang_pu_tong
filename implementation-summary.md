@@ -1,7 +1,7 @@
 ---
 schema: gc.build.implementation-summary.v1
 workflow:
-  id: wpt-p4vd0
+  id: wpt-mwy7v
   formula: do-work
 methodology:
   pack: gascity
@@ -13,13 +13,13 @@ producer:
 status: approved
 trace:
   upstream:
-    - path: beads/wpt-19wtj
-      hash: bead:wpt-19wtj
+    - path: beads/wpt-7sqjm
+      hash: bead:wpt-7sqjm
       ids: [REQ-001, REQ-002, REQ-003]
-    - path: .github/workflows/build-windows.yml
-      hash: sha256:dbe725640fa972a0f9dd3affea58e91404030e9cd05d4d440754fca87cc399fb
-    - path: worktrees/wpt-19wtj
-      hash: git:da4314f71bec52254f76d564b32d129430c21aed
+    - path: apps/pos_app/integration_test/j02_product_catalog_test.dart
+      hash: sha256:daf6535431dbee59e4e572a1594addd3d2ef9636011a4e6b065838620c81565b
+    - path: worktrees/wpt-7sqjm
+      hash: git:2d932b1d33f2a5ef09b5a401eef7186ab91e9f5e
   coverage:
     - id: REQ-001
       status: covered
@@ -29,7 +29,7 @@ trace:
       status: covered
 ---
 
-# 实现总结：build-windows.yml 补 VC++ 运行库复制
+# 实现总结：Apple E2E J2 停用步骤滚动露出已停用 Chip（wpt-7sqjm）
 
 | ID | Status |
 | --- | --- |
@@ -39,27 +39,30 @@ trace:
 
 ## Summary
 
-修复 Edge / Windows / Windows installer 复用 `.github/workflows/build-windows.yml` 时「Check release PE dependency closure」报 `VC++ runtime files missing from release: MSVCP140.dll, VCRUNTIME140.dll, VCRUNTIME140_1.dll` 的问题。在「Stage VC++ 2015-2022 x64 runtime」步骤的 `download-vc-redist.ps1` 之后，与 ci.yml 相同，把 `$env:RUNNER_TEMP/windows-redist/runtime/*` 复制到 `apps/pos_app/build/windows/x64/runner/Release/runtime`。实现提交 `da4314f`（基于 origin/main `0d293de`，1 文件 +2）。
+Apple E2E（macos）J2「商品建档 → 改价 → 停用」在 main `30dce90` 失败（run 50707792872，job 156471208568）：`j02_product_catalog_test.dart:81` 的 `pumpUntilVisible(find.text('已停用'))` 超时 30s。根因是 #140 包装形态改版后商品详情页 ListView 变长（包装形态卡 + 形态行 + 改价按钮组 + 价格历史），停用步骤点击 `product-toggle-active` 时 `_ensureBuilt` 已把列表滚到下方按钮组，顶部 Card 里的「已停用」Chip 滚出视口/未被懒构建，而 `pumpUntilVisible` 不滚动（默认 skipOffstage=true）。
+
+修复：在 worktree `worktrees/wpt-7sqjm` 从 `origin/main` `f19711f` 新建分支 `fix/wpt-7sqjm-apple-e2e-j2`（未在旧本地 main `fc55836` 上提交），仅修改 `apps/pos_app/integration_test/j02_product_catalog_test.dart` 停用步骤：`pumpUntilVisible(tester, find.text('已停用'))` 改为 `revealFinder(tester, find.text('已停用'))` 后再 `expect`；对「启用商品」按钮同样先 `revealFinder` 再 `expect`。实现提交 `2d932b1d33f2a5ef09b5a401eef7186ab91e9f5e`（1 文件 +2/−1），已 push 并开 PR #143（base main）。
 
 ## Intended Behavior
 
-`build-windows.yml` 的「Stage VC++ 2015-2022 x64 runtime」步骤在下载 VC++ redistributable 后创建 `apps/pos_app/build/windows/x64/runner/Release/runtime` 并复制其中运行库文件；后续「Check release PE dependency closure」能找到 `MSVCP140.dll`、`VCRUNTIME140.dll`、`VCRUNTIME140_1.dll` 等 requiredRuntime 文件并通过，Smoke test 与 build-installer 可用，Edge / Windows / Windows installer 通过，Edge / Publish pre-release 不再 skipped。
+- J2 停用步骤：确认停用弹窗后，`revealFinder(tester, find.text('已停用'))` 通过 `_ensureBuilt` 将顶部 Card 的状态 Chip 滚进视口并等待可见，再断言 `已停用` 与 `启用商品` 各出现一次。
+- 仅改动 j02，不触碰 W4 分支（PR #141）正在修改的 j10/j15/j18/j20/j21 与 journey_driver。
+- 顺查其它 integration_test 中对商品详情页/长 ListView 非首屏文本的 `pumpUntilVisible` 断言，未发现同类隐患（j02 中 `改价成功` 为 SnackBar 文案，不属长列表）。
 
 ## Changed Files
 
-- `.github/workflows/build-windows.yml`：在「Stage VC++ 2015-2022 x64 runtime」步骤的 `run` 块中新增两行（+2）：
-  - `New-Item -ItemType Directory -Force "apps/pos_app/build/windows/x64/runner/Release/runtime" | Out-Null`
-  - `Copy-Item "$env:RUNNER_TEMP/windows-redist/runtime/*" "apps/pos_app/build/windows/x64/runner/Release/runtime" -Force`
-- 实现提交：`da4314f71bec52254f76d564b32d129430c21aed`（基于 `origin/main` `0d293de99f0d4754f42c72e474da84bc30a4a354`）。
+- `apps/pos_app/integration_test/j02_product_catalog_test.dart`（+2/−1）：停用步骤 `pumpUntilVisible(find.text('已停用'))` → `revealFinder(find.text('已停用'))`；新增 `revealFinder(tester, find.text('启用商品'))` 后断言。
+- 实现提交：`2d932b1d33f2a5ef09b5a401eef7186ab91e9f5e`（基于 `origin/main` `f19711f6cef1e3ebd1bd368beeb0001e9e0fd7b8`）
+- `implementation-summary.md`：本实现总结（`gc.build.implementation-summary.v1`）
 
 ## Verification
 
-- 首个验证命令：`PYTHONPATH=/Users/srackhalllu/Library/Python/3.9/lib/python/site-packages python3 -c "import yaml; yaml.safe_load(open('.github/workflows/build-windows.yml')); print('YAML OK')"` → PASS（YAML 解析成功，Stage 步骤包含两条 runtime 复制语句）。
-- 首个验证命令：`bash tools/ci/check-version-parse.sh` → PASS（app version parse checks passed）；`bash tools/ci/check-workflow-sha.sh` → PASS（workflow source_sha checks passed）。
-- 首个验证命令：`git diff --check` → PASS（无空白错误）。
-- 最终证明命令：`GC_BEAD_ID=wpt-lk5m2 .gc/scripts/checks/build-artifact-valid.sh` → PASS（build artifact valid: schema=gc.build.implementation-summary.v1）。
+- 首次验证命令：`cd apps/pos_app && fvm flutter analyze integration_test/j02_product_catalog_test.dart` → PASS（`No issues found!`）。
+- `cd apps/pos_app && fvm flutter test` → PASS（`+653 ~1: All tests passed!`）。
+- 最终证明命令：`GC_WORK_DIR=/Volumes/SSD980/dsh-safe/wang_pu_tong GC_BEAD_ID=wpt-ttaqp .gc/scripts/checks/build-artifact-valid.sh`（在 launcher rig root `/Volumes/SSD980/dsh-safe/wang_pu_tong` 执行）→ 见下方最终校验结果。
 
 ## Remaining Risks
 
-- 本地 macOS 环境无法实际执行 Windows GitHub Actions 工作流；需合入后由 Edge / Windows / Windows installer 跑通验证（验收要求 CI 四检全绿）。
-- 若 `download-vc-redist.ps1` 未来更改 runtime 目录布局，本复制行需同步调整。
+- 本地 macOS 环境未运行 Apple E2E 集成测试（需要 macOS runner 与真实 App 启动）；修复逻辑依赖 `revealFinder`/`_ensureBuilt` 的滚动可见性，需由 PR #143 的 E2E / Apple（macos）CI 跑通验证。
+- W4 分支（PR #141）同时修改 j10/j15/j18/j20/j21 与 journey_driver，合入时需注意与 PR #143 的合并顺序；两 PR 改动文件不重叠，预期无冲突。
+- 未发现其它 integration_test 同类隐患；如后续 W4 继续加长详情页，其它对详情页非首屏文本的断言需同样先 `revealFinder`。
