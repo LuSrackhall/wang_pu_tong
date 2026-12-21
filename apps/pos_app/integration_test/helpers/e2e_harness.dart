@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show HitTestEntry, HitTestResult;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
@@ -141,11 +142,53 @@ Future<void> _ensureBuilt(WidgetTester tester, Finder finder) async {
     } on Object {
       // 不在可滚动容器里，无需滚动。
     }
-    if (finder.evaluate().isNotEmpty) {
+    if (finder.evaluate().isNotEmpty && _isHitTestable(tester, finder.first)) {
       return;
     }
   }
   fail('pumpUntilVisible 超时（30 秒）：$finder');
+}
+
+/// 校验控件中心点确实能被指针命中，排除被 AppBar 遮挡或落在滚动视口外的情况。
+///
+/// 与 WidgetController.tap 的 warnIfMissed 判定一致：命中路径里要包含控件自身的
+/// RenderBox（或其祖先）。视图缩小时控件可能仍在树里、中心点却已被裁到视口外。
+bool _isHitTestable(WidgetTester tester, Finder finder) {
+  final RenderBox? box = tester.renderObjectList<RenderBox>(finder).firstOrNull;
+  if (box == null || !box.hasSize) {
+    return false;
+  }
+  final Offset center = tester.getCenter(finder, warnIfMissed: false);
+  final Finder scrollable = firstVerticalScrollable();
+  if (scrollable.evaluate().isNotEmpty) {
+    final Rect viewport = tester.getRect(scrollable);
+    if (!viewport.contains(center)) {
+      return false;
+    }
+  }
+  final HitTestResult result = tester.hitTestOnBinding(center);
+  return result.path.any(
+    (HitTestEntry entry) => _isRenderObjectAncestor(box, entry.target),
+  );
+}
+
+bool _isRenderObjectAncestor(RenderObject box, Object target) {
+  if (target == box) {
+    return true;
+  }
+  if (target is! RenderObject) {
+    return false;
+  }
+  for (
+    RenderObject? current = target.parent;
+    current != null;
+    current = current.parent
+  ) {
+    if (current == box) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// 把列表滚回顶部并按视口高度向下扫描，直到 [finder] 命中或扫到底。
