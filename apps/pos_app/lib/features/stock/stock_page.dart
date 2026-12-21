@@ -122,6 +122,14 @@ class _StockTile extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                if (item.breakdown.length > 1)
+                  Text(
+                    formatPackagingBreakdown(item.breakdown),
+                    key: ValueKey<String>(
+                      'stock-breakdown-${product.productId}',
+                    ),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 if (negative)
                   Text(
                     '负库存',

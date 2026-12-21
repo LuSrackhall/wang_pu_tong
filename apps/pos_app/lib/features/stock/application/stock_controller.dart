@@ -16,6 +16,7 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     required String productId,
     required StockDirection direction,
     required num qty,
+    String? formId,
     required String operatorId,
     required String authorizedBy,
     required String authorizationCode,
@@ -27,6 +28,30 @@ class StockController extends AsyncNotifier<List<StockItem>> {
       productId: productId,
       direction: direction,
       qty: qty,
+      formId: formId,
+      operatorId: operatorId,
+      authorizedBy: authorizedBy,
+      authorizationCode: authorizationCode,
+      reason: reason,
+      reference: reference,
+    );
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
+    return record;
+  }
+
+  Future<StockMovementRecord> recordStocktake({
+    required String productId,
+    required List<StockMovementLine> entries,
+    required String operatorId,
+    required String authorizedBy,
+    required String authorizationCode,
+    String? reason,
+    String reference = '',
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.recordStocktake(
+      productId: productId,
+      entries: entries,
       operatorId: operatorId,
       authorizedBy: authorizedBy,
       authorizationCode: authorizationCode,

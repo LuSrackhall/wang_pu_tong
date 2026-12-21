@@ -461,4 +461,41 @@ const Map<String, Map<String, Object?>> _validPayloads =
         'value': '旺铺通测试店',
         'operator_id': 'operator-1',
       },
+      'packaging.form.created': <String, Object?>{
+        'form_id': 'form-1',
+        'product_id': 'product-1',
+        'name': '盒',
+        'initial_price': 5.5,
+      },
+      'packaging.form.updated': <String, Object?>{
+        'form_id': 'form-1',
+        'changed_fields': <Object?>[
+          <String, Object?>{'name': '箱'},
+        ],
+        'old_values': <String, Object?>{'name': '盒'},
+      },
+      'packaging.form.deactivated': <String, Object?>{
+        'form_id': 'form-1',
+        'reason': 'stop selling',
+      },
+      'packaging.edge.created': <String, Object?>{
+        'edge_id': 'edge-1',
+        'parent_form_id': 'form-1',
+        'child_form_id': 'form-2',
+        'qty': 10,
+      },
+      'packaging.edge.updated': <String, Object?>{
+        'edge_id': 'edge-1',
+        'changed_fields': <Object?>[
+          <String, Object?>{'qty': 20},
+        ],
+        'old_values': <String, Object?>{'qty': 10},
+      },
+      'packaging.edge.removed': <String, Object?>{'edge_id': 'edge-1'},
+      'barcode.binding.created': <String, Object?>{
+        'binding_id': 'binding-1',
+        'barcode': '6901234567890',
+        'form_id': 'form-1',
+      },
+      'barcode.binding.removed': <String, Object?>{'binding_id': 'binding-1'},
     };

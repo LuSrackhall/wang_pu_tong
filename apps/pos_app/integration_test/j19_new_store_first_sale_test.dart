@@ -41,21 +41,21 @@ void main() {
       await tapByKey(tester, 'checkout-new-product');
       await pumpUntilVisible(
         tester,
-        find.byKey(const ValueKey<String>('product-sku-field')),
+        find.byKey(const ValueKey<String>('product-name-field')),
       );
-      await enterTextByKey(tester, 'product-sku-field', _barcode);
       await enterTextByKey(tester, 'product-name-field', _productName);
       await enterTextByKey(tester, 'product-category-field', '饮料');
-      await enterTextByKey(tester, 'product-unit-field', '瓶');
-      await enterTextByKey(tester, 'product-price-field', '3.5');
+      await enterTextByKey(tester, 'packaging-form-name-0', '瓶');
+      await enterTextByKey(tester, 'packaging-form-price-0', '3.5');
+      await enterTextByKey(tester, 'packaging-form-barcode-0', _barcode);
       await enterTextByKey(tester, 'product-initial-stock-field', '100');
       await tapByKey(tester, 'product-save-button');
-      await pumpUntilVisible(tester, find.text(_productName));
+      await pumpUntilVisible(tester, find.text('$_productName·瓶'));
       expectCheckoutTotal(tester, '¥3.50');
     });
 
     await driver.step('建品后把数量加到 2，合计 ¥7.00', () async {
-      expect(find.text(_productName), findsOneWidget);
+      expect(find.text('$_productName·瓶'), findsOneWidget);
       final String productId = checkoutLineProductId(tester);
       await tapByKey(tester, 'checkout-qty-plus-$productId');
       expectCheckoutTotal(tester, '¥7.00');
@@ -81,7 +81,7 @@ void main() {
         find.byKey(const ValueKey<String>('checkout-receipt-dialog')),
       );
       expect(find.text('销售小票'), findsWidgets);
-      expect(find.text(_productName), findsWidgets);
+      expect(find.text('$_productName·瓶'), findsWidgets);
       expect(find.textContaining('6901234567892'), findsWidgets);
       expect(find.text('合计 ¥7.00'), findsWidgets);
       expect(find.textContaining('小票单号：'), findsWidgets);

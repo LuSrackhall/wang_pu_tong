@@ -45,7 +45,7 @@ void main() {
     await driver.step('收银页条码加购并现金结账 ¥2.50', () async {
       await tapByKey(tester, 'nav-checkout');
       await addProductToCartByBarcode(tester, _barcode);
-      expect(find.text(_productName), findsOneWidget);
+      expect(find.text('$_productName·件'), findsOneWidget);
       expectCheckoutTotal(tester, '¥2.50');
       await tapByKey(tester, 'checkout-pay');
       await pumpUntilVisible(tester, find.text('结账收款'));
