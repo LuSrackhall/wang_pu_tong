@@ -83,6 +83,34 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     state = AsyncData<List<StockItem>>(repository.listStockItems());
     return record;
   }
+
+  Future<StockUnitPairRecord> createStockUnitPair({
+    required String sourceStockUnitId,
+    required String targetStockUnitId,
+    String? operatorId,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.createStockUnitPair(
+      sourceStockUnitId: sourceStockUnitId,
+      targetStockUnitId: targetStockUnitId,
+      operatorId: operatorId,
+    );
+    ref.invalidate(stockUnitPairsProvider);
+    return record;
+  }
+
+  Future<StockUnitPairRecord> removeStockUnitPair({
+    required String pairId,
+    String? reason,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.removeStockUnitPair(
+      pairId: pairId,
+      reason: reason,
+    );
+    ref.invalidate(stockUnitPairsProvider);
+    return record;
+  }
 }
 
 final stockProvider = AsyncNotifierProvider<StockController, List<StockItem>>(
@@ -118,3 +146,14 @@ final stockUnitsProvider = FutureProvider.family<List<StockUnitRecord>, String>(
     return repository.listStockUnits(productId: productId);
   },
 );
+
+/// 指定商品下的可拆配对列表。
+final stockUnitPairsProvider =
+    FutureProvider.family<List<StockUnitPairRecord>, String>((
+      Ref ref,
+      String productId,
+    ) async {
+      ref.watch(stockProvider);
+      final repository = await ref.watch(stockRepositoryProvider.future);
+      return repository.listStockUnitPairs(productId: productId);
+    });

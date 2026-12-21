@@ -17,6 +17,9 @@ class StockUnitPage extends ConsumerWidget {
     final AsyncValue<List<StockUnitRecord>> units = ref.watch(
       stockUnitsProvider(productId),
     );
+    final AsyncValue<List<StockUnitPairRecord>> pairs = ref.watch(
+      stockUnitPairsProvider(productId),
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('库存单位')),
@@ -28,15 +31,14 @@ class StockUnitPage extends ConsumerWidget {
             child: Text('库存单位加载失败：$error', textAlign: TextAlign.center),
           ),
         ),
-        data: (List<StockUnitRecord> list) => list.isEmpty
-            ? const Center(child: Text('暂无库存单位'))
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-                children: <Widget>[
-                  for (final StockUnitRecord unit in list)
-                    _StockUnitCard(unit: unit),
-                ],
-              ),
+        data: (List<StockUnitRecord> list) => ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+          children: <Widget>[
+            for (final StockUnitRecord unit in list) _StockUnitCard(unit: unit),
+            const Divider(height: 32),
+            _buildPairSection(context, ref, list, pairs),
+          ],
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         key: const ValueKey<String>('stock-unit-add-button'),
@@ -45,6 +47,76 @@ class StockUnitPage extends ConsumerWidget {
         label: const Text('新增库存单位'),
       ),
     );
+  }
+
+  Widget _buildPairSection(
+    BuildContext context,
+    WidgetRef ref,
+    List<StockUnitRecord> units,
+    AsyncValue<List<StockUnitPairRecord>> pairs,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Text('可拆配对', style: Theme.of(context).textTheme.titleMedium),
+            const Spacer(),
+            TextButton(
+              key: const ValueKey<String>('stock-unit-pair-add-button'),
+              onPressed: units.length < 2
+                  ? null
+                  : () => _openPairEditor(context, ref, units),
+              child: const Text('新增可拆配对'),
+            ),
+          ],
+        ),
+        pairs.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (Object error, StackTrace stackTrace) =>
+              Text('可拆配对加载失败：$error'),
+          data: (List<StockUnitPairRecord> list) => list.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('暂无可拆配对'),
+                )
+              : Column(
+                  children: <Widget>[
+                    for (final StockUnitPairRecord pair in list)
+                      _StockUnitPairCard(pair: pair, units: units),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openPairEditor(
+    BuildContext context,
+    WidgetRef ref,
+    List<StockUnitRecord> units,
+  ) async {
+    final result = await showDialog<_StockUnitPairFormResult>(
+      context: context,
+      builder: (_) => _StockUnitPairDialog(units: units),
+    );
+    if (result == null) {
+      return;
+    }
+    try {
+      await ref
+          .read(stockProvider.notifier)
+          .createStockUnitPair(
+            sourceStockUnitId: result.sourceStockUnitId,
+            targetStockUnitId: result.targetStockUnitId,
+          );
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('保存失败：$error')));
+      }
+    }
   }
 
   Future<void> _openEditor(
@@ -169,6 +241,144 @@ class _StockUnitCard extends ConsumerWidget {
         ).showSnackBar(SnackBar(content: Text('停用失败：$error')));
       }
     }
+  }
+}
+
+class _StockUnitPairCard extends ConsumerWidget {
+  const _StockUnitPairCard({required this.pair, required this.units});
+
+  final StockUnitPairRecord pair;
+  final List<StockUnitRecord> units;
+
+  String _label(String stockUnitId) {
+    for (final StockUnitRecord unit in units) {
+      if (unit.stockUnitId == stockUnitId) {
+        return '${unit.barcode} · ${unit.unit}';
+      }
+    }
+    return stockUnitId;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Card(
+      key: ValueKey<String>('stock-unit-pair-card-${pair.pairId}'),
+      child: ListTile(
+        title: Text(
+          '${_label(pair.sourceStockUnitId)} → ${_label(pair.targetStockUnitId)}',
+        ),
+        subtitle: Text(pair.active ? '可拆' : '已移除'),
+        trailing: pair.active
+            ? TextButton(
+                key: ValueKey<String>('stock-unit-pair-remove-${pair.pairId}'),
+                onPressed: () => _remove(context, ref),
+                child: const Text('移除'),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Future<void> _remove(BuildContext context, WidgetRef ref) async {
+    try {
+      await ref
+          .read(stockProvider.notifier)
+          .removeStockUnitPair(pairId: pair.pairId, reason: '手动移除');
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('移除失败：$error')));
+      }
+    }
+  }
+}
+
+class _StockUnitPairFormResult {
+  const _StockUnitPairFormResult({
+    required this.sourceStockUnitId,
+    required this.targetStockUnitId,
+  });
+
+  final String sourceStockUnitId;
+  final String targetStockUnitId;
+}
+
+class _StockUnitPairDialog extends StatefulWidget {
+  const _StockUnitPairDialog({required this.units});
+
+  final List<StockUnitRecord> units;
+
+  @override
+  State<_StockUnitPairDialog> createState() => _StockUnitPairDialogState();
+}
+
+class _StockUnitPairDialogState extends State<_StockUnitPairDialog> {
+  String? _sourceStockUnitId;
+  String? _targetStockUnitId;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('新增可拆配对'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          DropdownButtonFormField<String>(
+            key: const ValueKey<String>('stock-unit-pair-source-field'),
+            initialValue: _sourceStockUnitId,
+            decoration: const InputDecoration(labelText: '源库存单位'),
+            items: <DropdownMenuItem<String>>[
+              for (final StockUnitRecord unit in widget.units)
+                DropdownMenuItem<String>(
+                  value: unit.stockUnitId,
+                  child: Text('${unit.barcode} · ${unit.unit}'),
+                ),
+            ],
+            onChanged: (String? value) =>
+                setState(() => _sourceStockUnitId = value),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: const ValueKey<String>('stock-unit-pair-target-field'),
+            initialValue: _targetStockUnitId,
+            decoration: const InputDecoration(labelText: '目标库存单位'),
+            items: <DropdownMenuItem<String>>[
+              for (final StockUnitRecord unit in widget.units)
+                DropdownMenuItem<String>(
+                  value: unit.stockUnitId,
+                  child: Text('${unit.barcode} · ${unit.unit}'),
+                ),
+            ],
+            onChanged: (String? value) =>
+                setState(() => _targetStockUnitId = value),
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('stock-unit-pair-save-button'),
+          onPressed: () {
+            final String? source = _sourceStockUnitId;
+            final String? target = _targetStockUnitId;
+            if (source == null || target == null) {
+              return;
+            }
+            Navigator.of(context).pop(
+              _StockUnitPairFormResult(
+                sourceStockUnitId: source,
+                targetStockUnitId: target,
+              ),
+            );
+          },
+          child: const Text('保存'),
+        ),
+      ],
+    );
   }
 }
 

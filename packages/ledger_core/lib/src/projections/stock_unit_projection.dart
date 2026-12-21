@@ -13,6 +13,16 @@ final class StockUnitConflictException implements Exception {
   String toString() => message;
 }
 
+/// 可拆配对不合法：跨商品、不存在的库存单位或重复配对等。
+final class StockUnitPairException implements Exception {
+  const StockUnitPairException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// 库存单位投影记录：库存单位 = 条码 + 单位。
 final class StockUnitRecord {
   StockUnitRecord._({
@@ -227,6 +237,47 @@ final class StockUnitProjection {
 
   StockUnitPairRecord? pair(String pairId) => _pairs[pairId];
 
+  /// 指定商品下的全部可拆配对（同 product 约束下按源库存单位归属）。
+  List<StockUnitPairRecord> pairsForProduct(String productId) {
+    final matches = _pairs.values
+        .where(
+          (StockUnitPairRecord record) =>
+              _stockUnits[record.sourceStockUnitId]?.productId == productId,
+        )
+        .toList(growable: false);
+    return List<StockUnitPairRecord>.unmodifiable(matches);
+  }
+
+  /// 源库存单位的全部 active 可拆配对（source → target）。
+  List<StockUnitPairRecord> activePairsForSource(String sourceStockUnitId) {
+    final matches = _pairs.values
+        .where(
+          (StockUnitPairRecord record) =>
+              record.active && record.sourceStockUnitId == sourceStockUnitId,
+        )
+        .toList(growable: false);
+    return List<StockUnitPairRecord>.unmodifiable(matches);
+  }
+
+  /// source → target 的 active 可拆配对；不存在返回 null。
+  StockUnitPairRecord? activePairFor(
+    String sourceStockUnitId,
+    String targetStockUnitId,
+  ) {
+    for (final record in _pairs.values) {
+      if (record.active &&
+          record.sourceStockUnitId == sourceStockUnitId &&
+          record.targetStockUnitId == targetStockUnitId) {
+        return record;
+      }
+    }
+    return null;
+  }
+
+  /// 只有 active 的可拆配对存在，才允许 stock.unpacked。
+  bool hasActivePair(String sourceStockUnitId, String targetStockUnitId) =>
+      activePairFor(sourceStockUnitId, targetStockUnitId) != null;
+
   /// 指定商品下的全部库存单位（一货多码：同一商品可有多条库存单位）。
   List<StockUnitRecord> unitsForProduct(String productId) {
     final matches = _stockUnits.values
@@ -380,10 +431,33 @@ final class StockUnitProjection {
   void _applyPairCreated(DomainEvent event) {
     final payload = event.payload;
     final pairId = projectionString(payload, 'pair_id');
+    final sourceStockUnitId = projectionString(payload, 'source_stock_unit_id');
+    final targetStockUnitId = projectionString(payload, 'target_stock_unit_id');
+    if (pairId.isEmpty) {
+      throw const FormatException('stock unit pair_id must not be empty');
+    }
+    if (sourceStockUnitId == targetStockUnitId) {
+      throw const StockUnitPairException('可拆配对的源库存单位与目标库存单位不能相同');
+    }
+    final source = _stockUnits[sourceStockUnitId];
+    final target = _stockUnits[targetStockUnitId];
+    if (source == null || target == null) {
+      throw const StockUnitPairException('可拆配对的库存单位不存在');
+    }
+    if (source.productId != target.productId) {
+      throw const StockUnitPairException('可拆配对仅限同一商品，跨商品不允许');
+    }
+    for (final existing in _pairs.values) {
+      if (existing.active &&
+          existing.sourceStockUnitId == sourceStockUnitId &&
+          existing.targetStockUnitId == targetStockUnitId) {
+        throw const StockUnitPairException('可拆配对已存在');
+      }
+    }
     _pairs[pairId] = StockUnitPairRecord._(
       pairId: pairId,
-      sourceStockUnitId: projectionString(payload, 'source_stock_unit_id'),
-      targetStockUnitId: projectionString(payload, 'target_stock_unit_id'),
+      sourceStockUnitId: sourceStockUnitId,
+      targetStockUnitId: targetStockUnitId,
       active: true,
       createdEventId: event.eventId,
       createdAt: event.occurredAt,

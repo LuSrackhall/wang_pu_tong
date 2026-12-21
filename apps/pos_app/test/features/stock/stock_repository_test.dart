@@ -386,6 +386,96 @@ void main() {
     });
   });
 
+  group('StockRepository 一货多码与可拆配对', () {
+    test('同 product 多条 StockUnitRecord + StockUnitPairRecord 可用', () {
+      final product = createProduct();
+      final box = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOX',
+        unit: '箱',
+        priceCents: 3500,
+      );
+      final bottle = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOTTLE',
+        unit: '瓶',
+        priceCents: 350,
+      );
+
+      expect(stock.listStockUnits(productId: product.productId), hasLength(2));
+      expect(
+        stock.findStockUnitsByBarcode('BC-BOX').single.stockUnitId,
+        box.stockUnitId,
+      );
+      expect(
+        stock.findStockUnitsByBarcode('BC-BOTTLE').single.stockUnitId,
+        bottle.stockUnitId,
+      );
+
+      final pair = stock.createStockUnitPair(
+        sourceStockUnitId: box.stockUnitId,
+        targetStockUnitId: bottle.stockUnitId,
+        operatorId: '店员',
+      );
+      expect(pair.active, isTrue);
+      expect(pair.sourceStockUnitId, box.stockUnitId);
+      expect(pair.targetStockUnitId, bottle.stockUnitId);
+      expect(
+        stock.listStockUnitPairs(productId: product.productId),
+        hasLength(1),
+      );
+      expect(
+        stock.hasActiveStockUnitPair(box.stockUnitId, bottle.stockUnitId),
+        isTrue,
+      );
+      expect(
+        store.eventsForDevice('device-test').last.type,
+        'stock.unit.pair.created',
+      );
+
+      final removed = stock.removeStockUnitPair(
+        pairId: pair.pairId,
+        reason: '取消配对',
+      );
+      expect(removed.active, isFalse);
+      expect(
+        stock.hasActiveStockUnitPair(box.stockUnitId, bottle.stockUnitId),
+        isFalse,
+      );
+    });
+
+    test('跨商品配对不允许', () {
+      final first = createProduct(sku: 'SKU-001', name: '可口可乐');
+      final second = createProduct(sku: 'SKU-002', name: '雪碧');
+      final firstUnit = stock.createStockUnit(
+        productId: first.productId,
+        barcode: 'BC-1',
+        unit: '瓶',
+        priceCents: 350,
+      );
+      final secondUnit = stock.createStockUnit(
+        productId: second.productId,
+        barcode: 'BC-2',
+        unit: '瓶',
+        priceCents: 350,
+      );
+
+      expect(
+        () => stock.createStockUnitPair(
+          sourceStockUnitId: firstUnit.stockUnitId,
+          targetStockUnitId: secondUnit.stockUnitId,
+        ),
+        throwsA(isA<StockUnitPairException>()),
+      );
+      expect(
+        store
+            .eventsForDevice('device-test')
+            .where((event) => event.type == 'stock.unit.pair.created'),
+        isEmpty,
+      );
+    });
+  });
+
   test('库存数据在重新打开同一 SQLite 账本后恢复', () async {
     final directory = await Directory.systemTemp.createTemp('wpt-stock-test');
     final path = '${directory.path}/ledger.db';

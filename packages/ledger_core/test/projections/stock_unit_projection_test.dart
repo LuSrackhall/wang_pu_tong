@@ -187,5 +187,84 @@ void main() {
       ]);
       expect(afterRemove.stockUnits.pair('pair-1')!.active, isFalse);
     });
+
+    test(
+      '一货多码：同 product 多条 StockUnitRecord 各自 barcode + unit + price_cents',
+      () {
+        final projection = LedgerProjection.rebuild(<LedgerEvent>[
+          _event(
+            'stock.unit.created',
+            _created(stockUnitId: 'su-1', barcode: '111'),
+          ),
+          _event(
+            'stock.unit.created',
+            _created(
+              stockUnitId: 'su-2',
+              barcode: '222',
+              unit: '箱',
+              priceCents: 3500,
+            ),
+          ),
+        ]);
+        expect(projection.stockUnits.unitsForProduct('p-1'), hasLength(2));
+        expect(
+          projection.stockUnits.unitsForBarcode('111').single.stockUnitId,
+          'su-1',
+        );
+        expect(
+          projection.stockUnits.unitsForBarcode('222').single.stockUnitId,
+          'su-2',
+        );
+        expect(projection.stockUnits.stockUnit('su-2')!.unit, '箱');
+        expect(projection.stockUnits.stockUnit('su-2')!.priceCents, 3500);
+      },
+    );
+
+    test('可拆配对只能同 product：跨商品配对显式报错', () {
+      expect(
+        () => LedgerProjection.rebuild(<LedgerEvent>[
+          _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+          _event(
+            'stock.unit.created',
+            _created(stockUnitId: 'su-2', productId: 'p-2', barcode: '690999'),
+          ),
+          _event('stock.unit.pair.created', <String, Object?>{
+            'pair_id': 'pair-1',
+            'source_stock_unit_id': 'su-1',
+            'target_stock_unit_id': 'su-2',
+            'operator_id': 'op-1',
+          }),
+        ]),
+        throwsA(isA<StockUnitPairException>()),
+      );
+    });
+
+    test('只有 active 的可拆配对存在才允许 stock.unpacked', () {
+      List<LedgerEvent> events({required bool removed}) => <LedgerEvent>[
+        _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+        _event('stock.unit.created', _created(stockUnitId: 'su-2', unit: '箱')),
+        _event('stock.unit.pair.created', <String, Object?>{
+          'pair_id': 'pair-1',
+          'source_stock_unit_id': 'su-2',
+          'target_stock_unit_id': 'su-1',
+          'operator_id': 'op-1',
+        }),
+        if (removed)
+          _event('stock.unit.pair.removed', <String, Object?>{
+            'pair_id': 'pair-1',
+            'reason': '取消配对',
+          }),
+      ];
+
+      final active = LedgerProjection.rebuild(events(removed: false));
+      expect(active.stockUnits.hasActivePair('su-2', 'su-1'), isTrue);
+      expect(active.stockUnits.activePairFor('su-2', 'su-1'), isNotNull);
+      expect(active.stockUnits.activePairsForSource('su-2'), hasLength(1));
+      expect(active.stockUnits.pairsForProduct('p-1'), hasLength(1));
+
+      final removed = LedgerProjection.rebuild(events(removed: true));
+      expect(removed.stockUnits.hasActivePair('su-2', 'su-1'), isFalse);
+      expect(removed.stockUnits.activePairsForSource('su-2'), isEmpty);
+    });
   });
 }

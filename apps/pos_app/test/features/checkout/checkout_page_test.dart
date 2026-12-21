@@ -14,6 +14,7 @@ import 'package:pos_app/features/products/product_editor_page.dart';
 import 'package:pos_app/features/scanner/barcode_scan_capability.dart';
 import 'package:pos_app/features/shifts/data/shift_repository.dart';
 import 'package:pos_app/features/shifts/data/shift_repository_provider.dart';
+import 'package:pos_app/features/stock/data/stock_repository.dart';
 
 DateTime _fixedClock() => DateTime.utc(2026, 2, 3, 10, 30);
 
@@ -513,5 +514,55 @@ void main() {
     expect(find.text('结账成功：¥3.50'), findsOneWidget);
     expect(find.text('购物车为空'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('条码命中多个库存单位时显式列候选并手工选择', (WidgetTester tester) async {
+    final product = createProduct();
+    final stock = StockRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+      clock: _fixedClock,
+    );
+    final first = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'DUP-1',
+      unit: '瓶',
+      priceCents: 350,
+    );
+    final second = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'DUP-1',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
+    await pumpCheckout(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('checkout-barcode-field')),
+      'DUP-1',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-barcode-add')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('条码对应多个库存单位，请选择'), findsOneWidget);
+    expect(
+      find.byKey(
+        ValueKey<String>('checkout-stock-unit-candidate-${first.stockUnitId}'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(
+        ValueKey<String>('checkout-stock-unit-candidate-${second.stockUnitId}'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('可口可乐'), findsOneWidget);
   });
 }

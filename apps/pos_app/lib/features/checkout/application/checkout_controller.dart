@@ -8,7 +8,7 @@ import '../data/checkout_repository_provider.dart';
 import '../domain/checkout_models.dart';
 
 /// 条码加入购物车的结果。
-enum AddProductOutcome { added, notFound, inactive }
+enum AddProductOutcome { added, notFound, inactive, multipleCandidates }
 
 /// 收银界面状态：当前购物车与挂单列表。
 final class CheckoutState {
@@ -73,6 +73,9 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
   CheckoutState? get _current => state.value;
 
   /// 按条码加入库存单位；支持重复扫码累加数量。
+  ///
+  /// 条码命中多个 active 库存单位时返回 [AddProductOutcome.multipleCandidates]，
+  /// 由收银员手工选择候选，不静默取第一个。
   Future<AddProductOutcome> addByBarcode(String barcode) async {
     final repository = await _repository();
     final units = repository.findStockUnitsByBarcode(barcode);
@@ -87,15 +90,26 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
       await addProduct(product);
       return AddProductOutcome.added;
     }
-    if (units.length > 1) {
-      throw CheckoutException('条码对应多个库存单位，请手工选择');
-    }
-    final unit = units.first;
-    if (!unit.active) {
+    final activeUnits = units
+        .where((StockUnitRecord unit) => unit.active)
+        .toList(growable: false);
+    if (activeUnits.isEmpty) {
       return AddProductOutcome.inactive;
     }
-    await addStockUnit(unit);
+    if (activeUnits.length > 1) {
+      return AddProductOutcome.multipleCandidates;
+    }
+    await addStockUnit(activeUnits.first);
     return AddProductOutcome.added;
+  }
+
+  /// 条码候选列表（供多候选时手工选择）。
+  Future<List<StockUnitRecord>> barcodeCandidates(String barcode) async {
+    final repository = await _repository();
+    return repository
+        .findStockUnitsByBarcode(barcode)
+        .where((StockUnitRecord unit) => unit.active)
+        .toList(growable: false);
   }
 
   /// 把库存单位加入当前购物车。

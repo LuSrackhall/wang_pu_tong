@@ -558,8 +558,57 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           return;
         case AddProductOutcome.inactive:
           throw CheckoutException('商品 $code 已停用');
+        case AddProductOutcome.multipleCandidates:
+          await _handleMultipleCandidates(code);
+          return;
       }
     });
+  }
+
+  /// 条码命中多个库存单位候选：全部列出让收银员手工选，绝不静默取第一个。
+  Future<void> _handleMultipleCandidates(String code) async {
+    final CheckoutController controller = ref.read(
+      checkoutControllerProvider.notifier,
+    );
+    final List<StockUnitRecord> candidates = await controller.barcodeCandidates(
+      code,
+    );
+    if (!mounted || candidates.isEmpty) {
+      return;
+    }
+    final StockUnitRecord? selected = await showDialog<StockUnitRecord>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('条码对应多个库存单位，请选择'),
+        content: SizedBox(
+          width: 420,
+          child: ListView(
+            shrinkWrap: true,
+            children: <Widget>[
+              for (final StockUnitRecord candidate in candidates)
+                ListTile(
+                  key: ValueKey<String>(
+                    'checkout-stock-unit-candidate-${candidate.stockUnitId}',
+                  ),
+                  title: Text('${candidate.barcode} · ${candidate.unit}'),
+                  subtitle: Text('售价 ${formatMoney(candidate.price)}'),
+                  onTap: () => Navigator.of(dialogContext).pop(candidate),
+                ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+    if (selected == null || !mounted) {
+      return;
+    }
+    await _run(() => controller.addStockUnit(selected));
   }
 
   void _handleNotFound(String code) {
@@ -657,6 +706,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       }
       if (outcome == AddProductOutcome.notFound) {
         _handleNotFound(code);
+        return;
+      }
+      if (outcome == AddProductOutcome.multipleCandidates) {
+        await _handleMultipleCandidates(code);
         return;
       }
       throw CheckoutException('商品 $code 已停用');

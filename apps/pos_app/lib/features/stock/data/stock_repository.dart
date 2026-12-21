@@ -308,6 +308,108 @@ class StockRepository {
     return _requireStockUnit(stockUnitId);
   }
 
+  /// 指定商品下的全部可拆配对；不传 productId 返回全店配对。
+  List<StockUnitPairRecord> listStockUnitPairs({String? productId}) {
+    final LedgerProjection ledger = _ledger();
+    final List<StockUnitPairRecord> pairs = ledger.stockUnits.pairs.values
+        .where((StockUnitPairRecord pair) {
+          if (productId == null) {
+            return true;
+          }
+          return ledger.stockUnits
+                  .stockUnit(pair.sourceStockUnitId)
+                  ?.productId ==
+              productId;
+        })
+        .toList();
+    pairs.sort((StockUnitPairRecord a, StockUnitPairRecord b) {
+      return a.pairId.compareTo(b.pairId);
+    });
+    return List<StockUnitPairRecord>.unmodifiable(pairs);
+  }
+
+  /// source → target 的 active 可拆配对是否存在：只有配对存在才允许 stock.unpacked。
+  bool hasActiveStockUnitPair(
+    String sourceStockUnitId,
+    String targetStockUnitId,
+  ) {
+    return _ledger().stockUnits.hasActivePair(
+      sourceStockUnitId,
+      targetStockUnitId,
+    );
+  }
+
+  /// 建立可拆配对：追加 `stock.unit.pair.created` 事件。
+  ///
+  /// 可拆配对只能同 product（OQ-018）：跨商品显式抛 [StockUnitPairException]。
+  StockUnitPairRecord createStockUnitPair({
+    required String sourceStockUnitId,
+    required String targetStockUnitId,
+    String? operatorId,
+  }) {
+    final LedgerProjection ledger = _ledger();
+    final StockUnitRecord? source = ledger.stockUnits.stockUnit(
+      sourceStockUnitId,
+    );
+    final StockUnitRecord? target = ledger.stockUnits.stockUnit(
+      targetStockUnitId,
+    );
+    if (source == null) {
+      throw ArgumentError('源库存单位不存在: $sourceStockUnitId');
+    }
+    if (target == null) {
+      throw ArgumentError('目标库存单位不存在: $targetStockUnitId');
+    }
+    if (source.stockUnitId == target.stockUnitId) {
+      throw const StockUnitPairException('可拆配对的源库存单位与目标库存单位不能相同');
+    }
+    if (source.productId != target.productId) {
+      throw const StockUnitPairException('可拆配对仅限同一商品，跨商品不允许');
+    }
+    if (ledger.stockUnits.hasActivePair(sourceStockUnitId, targetStockUnitId)) {
+      throw const StockUnitPairException('可拆配对已存在');
+    }
+    final String pairId = newEventId();
+    _eventStore.appendNew(
+      storeId: _storeId,
+      deviceId: _deviceId,
+      type: LedgerEventType.stockUnitPairCreated.wireName,
+      payload: <String, Object?>{
+        'pair_id': pairId,
+        'source_stock_unit_id': sourceStockUnitId,
+        'target_stock_unit_id': targetStockUnitId,
+        'operator_id': operatorId?.trim() ?? '',
+      },
+      now: _clock(),
+    );
+    return _ledger().stockUnits.pair(pairId)!;
+  }
+
+  /// 移除可拆配对：追加 `stock.unit.pair.removed` 事件（active 置 false）。
+  StockUnitPairRecord removeStockUnitPair({
+    required String pairId,
+    String? reason,
+  }) {
+    final StockUnitPairRecord? current = _ledger().stockUnits.pair(pairId);
+    if (current == null) {
+      throw ArgumentError('可拆配对不存在: $pairId');
+    }
+    if (!current.active) {
+      return current;
+    }
+    _eventStore.appendNew(
+      storeId: _storeId,
+      deviceId: _deviceId,
+      type: LedgerEventType.stockUnitPairRemoved.wireName,
+      payload: <String, Object?>{
+        'pair_id': pairId,
+        'reason': (reason ?? '').trim(),
+      },
+      now: _clock(),
+    );
+    return _ledger().stockUnits.pair(pairId)!;
+  }
+
   /// 录入一条库存变动，追加 `stock.moved` 事件。
   ///
   /// 入库/出库数量必须大于 0；盘点数量是实盘数量，可为 0。
