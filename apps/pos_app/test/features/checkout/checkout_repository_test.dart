@@ -34,13 +34,17 @@ class _Harness {
   late final ProductRepository productRepository;
   late final CheckoutRepository checkoutRepository;
 
-  ProductRecord createProduct({String sku = '690000000001'}) {
+  ProductRecord createProduct({
+    String sku = '690000000001',
+    num initialStock = 100,
+  }) {
     return productRepository.createProduct(
       sku: sku,
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
       initialPrice: Money.fromYuan(3.5),
+      initialStock: initialStock,
     );
   }
 
@@ -115,7 +119,7 @@ void main() {
       );
     });
 
-    test('结账按行数量扣减库存并记销售出库流水（0 库存成交后为负库存）', () {
+    test('结账按行数量扣减库存并记销售出库流水', () {
       final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
       addTearDown(harness.store.database.dispose);
       final product = harness.createProduct();
@@ -134,9 +138,12 @@ void main() {
       );
 
       final projection = SqliteProjectionStore(harness.store).restore();
-      expect(projection.inventory.stockFor(product.productId), -2);
+      expect(projection.inventory.stockFor(product.productId), 98);
 
-      final movements = projection.inventory.movementsFor(product.productId);
+      final movements = projection.inventory
+          .movementsFor(product.productId)
+          .where((movement) => movement.reason == '销售出库')
+          .toList();
       expect(movements, hasLength(1));
       expect(movements.single.direction, 'out');
       expect(movements.single.qty, 2);
@@ -146,7 +153,11 @@ void main() {
 
       final stockEvents = harness.store
           .eventsForDevice('device-test')
-          .where((LedgerEvent event) => event.type == 'stock.moved')
+          .where(
+            (LedgerEvent event) =>
+                event.type == 'stock.moved' &&
+                event.payload['reason'] == '销售出库',
+          )
           .toList();
       expect(stockEvents, hasLength(1));
       expect(stockEvents.single.payload['operator_id'], '店员小王');
@@ -154,6 +165,45 @@ void main() {
         stockEvents.single.payload['movement_id'],
         movements.single.movementId,
       );
+    });
+
+    test('库存不足时拒绝结账并提示先拆箱', () {
+      final harness = _Harness(SqliteEventStore(openInMemoryLedgerDatabase()));
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct(initialStock: 1);
+      final draft = harness.draftWith(product, qty: 2);
+
+      expect(
+        () => harness.checkoutRepository.commitSale(
+          draft: draft,
+          operatorId: '店员小王',
+          payments: <CheckoutPayment>[
+            CheckoutPayment(
+              method: PaymentMethods.cash,
+              amount: Money.fromYuan(7),
+            ),
+          ],
+          shiftId: 'shift-test',
+        ),
+        throwsA(
+          predicate<CheckoutException>(
+            (error) =>
+                error.message.contains('库存不足') && error.message.contains('先拆箱'),
+          ),
+        ),
+      );
+
+      final events = harness.store.eventsForDevice('device-test');
+      expect(
+        events.where((LedgerEvent event) => event.type == 'sale.committed'),
+        isEmpty,
+      );
+      expect(
+        events.where((LedgerEvent event) => event.type == 'stock.moved'),
+        hasLength(1),
+      );
+      final projection = SqliteProjectionStore(harness.store).restore();
+      expect(projection.inventory.stockFor(product.productId), 1);
     });
 
     test('多行商品分别按各自数量扣减库存', () {
@@ -180,14 +230,22 @@ void main() {
       );
 
       final projection = SqliteProjectionStore(harness.store).restore();
-      expect(projection.inventory.stockFor(first.productId), -2);
-      expect(projection.inventory.stockFor(second.productId), -3);
+      expect(projection.inventory.stockFor(first.productId), 98);
+      expect(projection.inventory.stockFor(second.productId), 97);
       expect(
-        projection.inventory.movementsFor(first.productId).single.delta,
+        projection.inventory
+            .movementsFor(first.productId)
+            .where((movement) => movement.reason == '销售出库')
+            .single
+            .delta,
         -2,
       );
       expect(
-        projection.inventory.movementsFor(second.productId).single.delta,
+        projection.inventory
+            .movementsFor(second.productId)
+            .where((movement) => movement.reason == '销售出库')
+            .single
+            .delta,
         -3,
       );
     });
@@ -223,11 +281,15 @@ void main() {
 
       expect(second.duplicate, isTrue);
       final projection = SqliteProjectionStore(harness.store).restore();
-      expect(projection.inventory.stockFor(product.productId), -2);
+      expect(projection.inventory.stockFor(product.productId), 98);
       expect(
         harness.store
             .eventsForDevice('device-test')
-            .where((LedgerEvent event) => event.type == 'stock.moved'),
+            .where(
+              (LedgerEvent event) =>
+                  event.type == 'stock.moved' &&
+                  event.payload['reason'] == '销售出库',
+            ),
         hasLength(1),
       );
     });

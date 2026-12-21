@@ -47,6 +47,7 @@ void main() {
         category: '饮品',
         unit: '杯',
         price: '12.00',
+        initialStock: '10',
       );
     });
 

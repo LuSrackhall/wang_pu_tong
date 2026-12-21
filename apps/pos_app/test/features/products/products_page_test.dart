@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/products/data/product_repository_provider.dart';
 import 'package:pos_app/features/products/products_page.dart';
+import 'package:pos_app/features/scanner/barcode_scan_capability.dart';
 
 void main() {
   late SqliteEventStore store;
@@ -23,13 +25,10 @@ void main() {
   });
 
   Future<void> pumpProductsPage(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1200, 2400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
           productRepositoryProvider.overrideWith((Ref ref) async => repository),
         ],
         child: const MaterialApp(home: ProductsPage()),
@@ -38,13 +37,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('商品建档 → 包装形态树 → 改价 → 改资料 → 停用完整流程', (WidgetTester tester) async {
+  testWidgets('商品建档、改价、价格历史与停用完整流程', (WidgetTester tester) async {
     await pumpProductsPage(tester);
     expect(find.text('暂无商品'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey<String>('product-create-fab')));
     await tester.pumpAndSettle();
 
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+      'SKU-001',
+    );
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-name-field')),
       '可口可乐',
@@ -54,36 +57,29 @@ void main() {
       '饮料',
     );
     await tester.enterText(
-      find.byKey(const ValueKey<String>('packaging-form-name-0')),
+      find.byKey(const ValueKey<String>('product-unit-field')),
       '瓶',
     );
     await tester.enterText(
-      find.byKey(const ValueKey<String>('packaging-form-price-0')),
+      find.byKey(const ValueKey<String>('product-price-field')),
       '3.5',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('packaging-form-barcode-0')),
-      'SKU-001',
     );
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
     expect(find.text('可口可乐'), findsOneWidget);
     expect(find.text('在售'), findsOneWidget);
-    expect(find.textContaining('单位'), findsNothing);
+    expect(find.text('¥3.50'), findsOneWidget);
 
     final productId = repository.listProducts().single.productId;
     await tester.tap(find.byKey(ValueKey<String>('product-tile-$productId')));
     await tester.pumpAndSettle();
 
-    expect(find.text('包装形态'), findsWidgets);
-    expect(find.text('1 瓶'), findsOneWidget);
+    expect(find.text('价格历史'), findsOneWidget);
+    expect(find.text('暂无改价记录'), findsOneWidget);
 
-    final form = repository.productDetail(productId)!.forms.single;
     await tester.tap(
-      find.byKey(
-        ValueKey<String>('packaging-form-change-price-${form.formId}'),
-      ),
+      find.byKey(const ValueKey<String>('product-change-price')),
     );
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -99,8 +95,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('¥3.50 → ¥4.00'), findsOneWidget);
+    expect(find.text('¥3.50 → ¥4.00'), findsOneWidget);
     expect(find.textContaining('操作人：王五'), findsOneWidget);
+    expect(find.text('暂无改价记录'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey<String>('product-edit')));
     await tester.pumpAndSettle();
@@ -110,6 +107,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
+
     expect(find.text('可口可乐 500ml'), findsWidgets);
 
     await tester.tap(
@@ -120,50 +118,89 @@ void main() {
       find.byKey(const ValueKey<String>('product-toggle-confirm')),
     );
     await tester.pumpAndSettle();
+
     expect(find.text('已停用'), findsOneWidget);
+    expect(find.text('启用商品'), findsOneWidget);
+
+    final eventTypes = store
+        .eventsForDevice('device-test')
+        .map((event) => event.type)
+        .toList();
+    expect(eventTypes, contains('product.created'));
+    expect(eventTypes, contains('product.updated'));
+    expect(eventTypes, contains('price.changed'));
+    expect(repository.priceHistory(productId).single.operatorId, '王五');
   });
 
-  testWidgets('商品列表可按形态名 / 条码搜索', (WidgetTester tester) async {
-    repository.createProductWithPackaging(
-      name: '中华（烟）',
-      forms: <PackagingFormDraft>[
-        PackagingFormDraft(
-          name: '条',
-          initialPrice: Money.fromYuan(700),
-          barcodes: <String>['690001'],
-        ),
-        PackagingFormDraft(
-          name: '盒',
-          initialPrice: Money.fromYuan(70),
-          parentIndex: 0,
-          qty: 10,
-        ),
-      ],
-    );
-    repository.createProductWithPackaging(
-      name: '娃哈哈',
-      forms: <PackagingFormDraft>[
-        PackagingFormDraft(name: '瓶', initialPrice: Money.fromYuan(2)),
-      ],
-    );
+  testWidgets('新建商品表单校验必填项', (WidgetTester tester) async {
     await pumpProductsPage(tester);
-    expect(find.text('中华（烟）'), findsOneWidget);
-    expect(find.text('娃哈哈'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey<String>('product-create-fab')));
+    await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('product-search-field')),
-      '盒',
+    await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('请输入 SKU / 条码'), findsOneWidget);
+    expect(find.text('请输入商品名称'), findsOneWidget);
+    expect(find.text('请输入初始售价'), findsOneWidget);
+    expect(store.count(), 0);
+  });
+
+  testWidgets('Android 平台新建与编辑商品页显示扫码入口，手动输入保存回归', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          productRepositoryProvider.overrideWith((Ref ref) async => repository),
+          barcodeScanPlatformProvider.overrideWithValue(
+            const BarcodeScanPlatform(isAndroid: true),
+          ),
+        ],
+        child: const MaterialApp(home: ProductsPage()),
+      ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('中华（烟）'), findsOneWidget);
-    expect(find.text('娃哈哈'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey<String>('product-create-fab')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('product-sku-scan-button')),
+      findsOneWidget,
+    );
 
     await tester.enterText(
-      find.byKey(const ValueKey<String>('product-search-field')),
-      '690001',
+      find.byKey(const ValueKey<String>('product-sku-field')),
+      'SKU-MANUAL',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-name-field')),
+      '手动商品',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-category-field')),
+      '饮料',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-unit-field')),
+      '瓶',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-price-field')),
+      '2.5',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
-    expect(find.text('中华（烟）'), findsOneWidget);
-    expect(find.text('娃哈哈'), findsNothing);
+
+    expect(find.text('手动商品'), findsOneWidget);
+
+    final String productId = repository.listProducts().single.productId;
+    await tester.tap(find.byKey(ValueKey<String>('product-tile-$productId')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('product-edit')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('product-sku-scan-button')),
+      findsOneWidget,
+    );
   });
 }

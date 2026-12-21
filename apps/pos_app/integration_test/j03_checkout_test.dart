@@ -42,13 +42,14 @@ void main() {
         category: '饮料',
         unit: '瓶',
         price: '3.50',
+        initialStock: '100',
       );
     });
 
     await driver.step('回到收银页加购', () async {
       await tapByKey(tester, 'nav-checkout');
       await addProductToCartByBarcode(tester, _barcode);
-      expect(find.text('$_productName·瓶'), findsOneWidget);
+      expect(find.text(_productName), findsOneWidget);
     });
 
     final String productId = checkoutLineProductId(tester);
@@ -103,7 +104,7 @@ void main() {
       await tapByKey(tester, 'checkout-retrieve');
       await pumpUntilVisible(tester, find.text('E2E 挂单'));
       await tapByText(tester, 'E2E 挂单');
-      await pumpUntilVisible(tester, find.text('$_productName·瓶'));
+      await pumpUntilVisible(tester, find.text(_productName));
       expect(find.text('取单 (0)'), findsOneWidget);
       expectCheckoutTotal(tester, '¥6.00');
     });

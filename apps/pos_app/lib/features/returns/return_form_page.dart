@@ -331,7 +331,7 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(saleLineDisplayName(line.line)),
+                  Text(line.line.name),
                   const SizedBox(height: 4),
                   Text(
                     'SKU ${line.line.sku} · 单价 ${formatMoney(line.line.unitPrice)}'

@@ -219,186 +219,6 @@ class SyncDiscrepancyEntry {
   };
 }
 
-/// 按包装形态销售明细的一行：按销售/退货行快照分组，不用当前形态表回查。
-///
-/// 同一行里的 `qty` 是该形态的件数；跨形态数量汇总只能累加 `leaf_qty`。
-class PackagingSalesRow {
-  const PackagingSalesRow({
-    required this.productId,
-    required this.productName,
-    required this.formId,
-    required this.formName,
-    required this.formPath,
-    required this.saleQty,
-    required this.saleLeafQty,
-    required this.saleAmount,
-    required this.returnQty,
-    required this.returnLeafQty,
-    required this.returnAmount,
-    required this.voidQty,
-    required this.voidLeafQty,
-    required this.voidAmount,
-  });
-
-  final String productId;
-  final String productName;
-
-  /// 快照中的形态 ID；旧事件无快照时为 `legacy:form:<productId>`。
-  final String formId;
-
-  /// 快照中的形态名；旧事件无快照时回退为旧单形态名（unit 或 件）。
-  final String formName;
-
-  /// 快照中的根→形态路径（如 [条, 盒, 支]）。
-  final List<String> formPath;
-
-  final num saleQty;
-  final num saleLeafQty;
-  final Money saleAmount;
-  final num returnQty;
-  final num returnLeafQty;
-  final Money returnAmount;
-  final num voidQty;
-  final num voidLeafQty;
-  final Money voidAmount;
-
-  num get netQty => saleQty - returnQty - voidQty;
-
-  /// 净叶件数 = 销售 leaf_qty − 退货 leaf_qty − 冲正 leaf_qty。
-  num get netLeafQty => saleLeafQty - returnLeafQty - voidLeafQty;
-
-  Money get netAmount => saleAmount - returnAmount - voidAmount;
-
-  /// 形态路径展示文本（根→形态，`/` 分隔）。
-  String get formPathText => formPath.join('/');
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    'product_id': productId,
-    'product_name': productName,
-    'form_id': formId,
-    'form_name': formName,
-    'form_path': formPath,
-    'sale_qty': saleQty,
-    'sale_leaf_qty': saleLeafQty,
-    'sale_amount': saleAmount.toYuan(),
-    'return_qty': returnQty,
-    'return_leaf_qty': returnLeafQty,
-    'return_amount': returnAmount.toYuan(),
-    'void_qty': voidQty,
-    'void_leaf_qty': voidLeafQty,
-    'void_amount': voidAmount.toYuan(),
-    'net_qty': netQty,
-    'net_leaf_qty': netLeafQty,
-    'net_amount': netAmount.toYuan(),
-  };
-}
-
-/// 按包装形态明细的数量/金额汇总：数量只汇总 `leaf_qty`，不汇总 `qty`。
-class PackagingSalesTotals {
-  const PackagingSalesTotals({
-    required this.saleLeafQty,
-    required this.saleAmount,
-    required this.returnLeafQty,
-    required this.returnAmount,
-    required this.voidLeafQty,
-    required this.voidAmount,
-  });
-
-  static const PackagingSalesTotals empty = PackagingSalesTotals(
-    saleLeafQty: 0,
-    saleAmount: Money.zero,
-    returnLeafQty: 0,
-    returnAmount: Money.zero,
-    voidLeafQty: 0,
-    voidAmount: Money.zero,
-  );
-
-  final num saleLeafQty;
-  final Money saleAmount;
-  final num returnLeafQty;
-  final Money returnAmount;
-  final num voidLeafQty;
-  final Money voidAmount;
-
-  num get netLeafQty => saleLeafQty - returnLeafQty - voidLeafQty;
-
-  Money get netAmount => saleAmount - returnAmount - voidAmount;
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    'sale_leaf_qty': saleLeafQty,
-    'sale_amount': saleAmount.toYuan(),
-    'return_leaf_qty': returnLeafQty,
-    'return_amount': returnAmount.toYuan(),
-    'void_leaf_qty': voidLeafQty,
-    'void_amount': voidAmount.toYuan(),
-    'net_leaf_qty': netLeafQty,
-    'net_amount': netAmount.toYuan(),
-  };
-}
-
-/// 库存汇总的一行：商品共享库存池当前叶件数与混合展示。
-class PackagingInventoryRow {
-  const PackagingInventoryRow({
-    required this.productId,
-    required this.productName,
-    required this.sku,
-    required this.leafQty,
-    required this.leafFormName,
-    required this.breakdown,
-  });
-
-  final String productId;
-  final String productName;
-  final String sku;
-
-  /// 当前库存（叶件数，可为负）。
-  final num leafQty;
-
-  /// 叶形态名（旧单形态为旧 unit 或 件）。
-  final String leafFormName;
-
-  /// 按包装树自顶向下取整的混合展示。
-  final List<PackagingQtyBreakdown> breakdown;
-
-  bool get isNegative => leafQty < 0;
-
-  /// 混合展示文本，如「8 条 8 盒 19 支」；负库存直接显示叶件数，如「-1 瓶」。
-  String get breakdownText {
-    if (isNegative) {
-      final String qty = leafQty == leafQty.roundToDouble()
-          ? leafQty.round().toString()
-          : leafQty.toString();
-      return '$qty $leafFormName';
-    }
-    final List<String> parts = <String>[
-      for (final PackagingQtyBreakdown part in breakdown)
-        if (part.qty > 0) '${part.qty} ${part.name}',
-    ];
-    if (parts.isEmpty) {
-      return '0 $leafFormName';
-    }
-    return parts.join(' ');
-  }
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    'product_id': productId,
-    'product_name': productName,
-    'sku': sku,
-    'leaf_qty': leafQty,
-    'leaf_form_name': leafFormName,
-    'breakdown_text': breakdownText,
-    'is_negative': isNegative,
-    'breakdown': <Object?>[
-      for (final PackagingQtyBreakdown part in breakdown)
-        <String, Object?>{
-          'form_id': part.formId,
-          'form_name': part.name,
-          'qty': part.qty,
-        },
-    ],
-  };
-}
-
 /// 一次报表构建的完整结果。
 class ReportBundle {
   const ReportBundle({
@@ -411,9 +231,6 @@ class ReportBundle {
     required this.deviceReports,
     required this.discrepancies,
     this.syncDiscrepancies = const <SyncDiscrepancyEntry>[],
-    this.packagingSales = const <PackagingSalesRow>[],
-    this.packagingSalesTotals = PackagingSalesTotals.empty,
-    this.inventorySummary = const <PackagingInventoryRow>[],
   });
 
   final DateTime generatedAt;
@@ -427,15 +244,6 @@ class ReportBundle {
 
   /// 同步差异清单：事件账本中按设备记录的 seq 缺口。
   final List<SyncDiscrepancyEntry> syncDiscrepancies;
-
-  /// 按包装形态销售明细：按快照字段分组。
-  final List<PackagingSalesRow> packagingSales;
-
-  /// 按包装形态数量/金额汇总：数量汇总用 leaf_qty。
-  final PackagingSalesTotals packagingSalesTotals;
-
-  /// 库存汇总：商品共享库存池当前叶件数与混合展示。
-  final List<PackagingInventoryRow> inventorySummary;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'schema': 'wang_pu_tong.reports.v1',
@@ -458,13 +266,6 @@ class ReportBundle {
     'sync_discrepancies': <Object?>[
       for (final SyncDiscrepancyEntry entry in syncDiscrepancies)
         entry.toJson(),
-    ],
-    'packaging_sales': <Object?>[
-      for (final PackagingSalesRow row in packagingSales) row.toJson(),
-    ],
-    'packaging_sales_totals': packagingSalesTotals.toJson(),
-    'inventory_summary': <Object?>[
-      for (final PackagingInventoryRow row in inventorySummary) row.toJson(),
     ],
   };
 }

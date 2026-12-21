@@ -294,7 +294,10 @@ class SqliteProjectionStore {
 
   void _materialize() {
     final projection = this.projection;
-    _db.execute('BEGIN IMMEDIATE');
+    final bool ownsTransaction = _db.autocommit;
+    if (ownsTransaction) {
+      _db.execute('BEGIN IMMEDIATE');
+    }
     try {
       for (final table in _projectionTables) {
         _db.execute('DELETE FROM $table');
@@ -302,28 +305,23 @@ class SqliteProjectionStore {
       for (final record in projection.products.products.values) {
         _insertProduct(record);
       }
-      for (final product in projection.products.products.values) {
-        for (final form in projection.products.formsForProduct(
-          product.productId,
-        )) {
-          _insertPackagingForm(form);
-        }
-        for (final edge in projection.products.edgesForProduct(
-          product.productId,
-        )) {
-          _insertPackagingEdge(edge);
-        }
-        for (final binding in projection.products.bindingsForProduct(
-          product.productId,
-        )) {
-          _insertBarcodeBinding(binding);
-        }
-      }
       for (final record in projection.products.allPriceChanges) {
         _insertPriceChange(record);
       }
       for (final record in projection.products.allProductUpdates) {
         _insertProductUpdate(record);
+      }
+      for (final record in projection.stockUnits.stockUnits.values) {
+        _insertStockUnit(record);
+      }
+      for (final record in projection.stockUnits.pairs.values) {
+        _insertStockUnitPair(record);
+      }
+      for (final record in projection.stockUnits.unpacks.values) {
+        _insertStockUnpack(record);
+      }
+      for (final record in projection.purchases.allPurchases) {
+        _insertPurchase(record);
       }
       for (final record in projection.inventory.allMovements) {
         _insertStockMovement(record);
@@ -342,9 +340,13 @@ class SqliteProjectionStore {
       if (watermark != null) {
         _writeMeta(_watermarkKey, jsonEncode(watermark.toJson()));
       }
-      _db.execute('COMMIT');
+      if (ownsTransaction) {
+        _db.execute('COMMIT');
+      }
     } catch (_) {
-      _db.execute('ROLLBACK');
+      if (ownsTransaction) {
+        _db.execute('ROLLBACK');
+      }
       rethrow;
     }
   }
@@ -375,93 +377,17 @@ INSERT INTO projection_products (
     );
   }
 
-  void _insertPackagingForm(PackagingFormRecord record) {
-    _db.execute(
-      '''
-INSERT INTO projection_packaging_forms (
-  form_id, product_id, name, active, price_cents,
-  price_version_physical, price_version_logical, price_version_device_id,
-  created_event_id, created_at_ms,
-  last_hlc_physical, last_hlc_logical, last_hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-''',
-      <Object?>[
-        record.formId,
-        record.productId,
-        record.name,
-        record.active ? 1 : 0,
-        record.priceCents,
-        record.priceVersion?.physical,
-        record.priceVersion?.logical,
-        record.priceVersion?.deviceId,
-        record.createdEventId,
-        record.createdAt.millisecondsSinceEpoch,
-        record.lastHlc?.physical,
-        record.lastHlc?.logical,
-        record.lastHlc?.deviceId,
-      ],
-    );
-  }
-
-  void _insertPackagingEdge(PackagingEdgeRecord record) {
-    _db.execute(
-      '''
-INSERT INTO projection_packaging_edges (
-  edge_id, parent_form_id, child_form_id, qty, removed,
-  created_event_id, created_at_ms,
-  last_hlc_physical, last_hlc_logical, last_hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-''',
-      <Object?>[
-        record.edgeId,
-        record.parentFormId,
-        record.childFormId,
-        record.qty,
-        record.removed ? 1 : 0,
-        record.createdEventId,
-        record.createdAt.millisecondsSinceEpoch,
-        record.lastHlc?.physical,
-        record.lastHlc?.logical,
-        record.lastHlc?.deviceId,
-      ],
-    );
-  }
-
-  void _insertBarcodeBinding(BarcodeBindingRecord record) {
-    _db.execute(
-      '''
-INSERT INTO projection_barcode_bindings (
-  binding_id, barcode, form_id, removed,
-  created_event_id, created_at_ms,
-  last_hlc_physical, last_hlc_logical, last_hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-''',
-      <Object?>[
-        record.bindingId,
-        record.barcode,
-        record.formId,
-        record.removed ? 1 : 0,
-        record.createdEventId,
-        record.createdAt.millisecondsSinceEpoch,
-        record.lastHlc?.physical,
-        record.lastHlc?.logical,
-        record.lastHlc?.deviceId,
-      ],
-    );
-  }
-
   void _insertPriceChange(PriceChangeRecord record) {
     _db.execute(
       '''
 INSERT INTO projection_price_history (
-  event_id, product_id, form_id, old_price, new_price, effective_at, operator_id,
+  event_id, product_id, old_price, new_price, effective_at, operator_id,
   occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ''',
       <Object?>[
         record.eventId,
         record.productId,
-        record.formId,
         record.oldPrice.cents,
         record.newPrice.cents,
         record.effectiveAt,
@@ -496,31 +422,122 @@ INSERT INTO projection_product_updates (
     );
   }
 
+  void _insertStockUnit(StockUnitRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_stock_units (
+  stock_unit_id, product_id, barcode, unit, price_cents, active,
+  created_event_id, created_at_ms, field_versions_json,
+  last_hlc_physical, last_hlc_logical, last_hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.stockUnitId,
+        record.productId,
+        record.barcode,
+        record.unit,
+        record.priceCents,
+        record.active ? 1 : 0,
+        record.createdEventId,
+        record.createdAt.millisecondsSinceEpoch,
+        jsonEncode(<String, Object?>{
+          for (final entry in record.fieldVersions.entries)
+            entry.key: entry.value.toJson(),
+        }),
+        record.lastHlc?.physical,
+        record.lastHlc?.logical,
+        record.lastHlc?.deviceId,
+      ],
+    );
+  }
+
+  void _insertStockUnitPair(StockUnitPairRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_stock_unit_pairs (
+  pair_id, source_stock_unit_id, target_stock_unit_id, active,
+  created_event_id, created_at_ms
+) VALUES (?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.pairId,
+        record.sourceStockUnitId,
+        record.targetStockUnitId,
+        record.active ? 1 : 0,
+        record.createdEventId,
+        record.createdAt.millisecondsSinceEpoch,
+      ],
+    );
+  }
+
+  void _insertStockUnpack(StockUnpackRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_stock_unpacks (
+  unpack_id, source_stock_unit_id, target_stock_unit_id, actual_qty,
+  operator_id, authorized_by, note, occurred_at_ms,
+  event_id, hlc_physical, hlc_logical, hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.unpackId,
+        record.sourceStockUnitId,
+        record.targetStockUnitId,
+        record.actualQty,
+        record.operatorId,
+        record.authorizedBy,
+        record.note,
+        record.occurredAt.millisecondsSinceEpoch,
+        record.eventId,
+        record.hlc.physical,
+        record.hlc.logical,
+        record.hlc.deviceId,
+      ],
+    );
+  }
+
+  void _insertPurchase(PurchaseRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_purchases (
+  purchase_id, total_paid_cents, note, operator_id, authorized_by,
+  occurred_at_ms, event_id, hlc_physical, hlc_logical, hlc_device_id,
+  lines_json
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.purchaseId,
+        record.totalPaidCents,
+        record.note,
+        record.operatorId,
+        record.authorizedBy,
+        record.occurredAt.millisecondsSinceEpoch,
+        record.eventId,
+        record.hlc.physical,
+        record.hlc.logical,
+        record.hlc.deviceId,
+        jsonEncode(<Object?>[for (final line in record.lines) line.toJson()]),
+      ],
+    );
+  }
+
   void _insertStockMovement(StockMovementRecord record) {
     _db.execute(
       '''
 INSERT INTO projection_stock_movements (
-  event_id, movement_id, product_id, direction, qty, delta, reason, reference,
-  form_id, form_name_snapshot, form_path_snapshot_json, leaf_qty_snapshot,
-  leaf_qty, occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  event_id, movement_id, stock_unit_id, direction, qty, delta, reason, reference,
+  occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ''',
       <Object?>[
         record.eventId,
         record.movementId,
-        record.productId,
+        record.stockUnitId,
         record.direction,
         record.qty,
         record.delta,
         record.reason,
         record.reference,
-        record.formId,
-        record.formNameSnapshot,
-        record.formPathSnapshot == null
-            ? null
-            : jsonEncode(record.formPathSnapshot),
-        record.leafQtySnapshot,
-        record.leafQty,
         record.occurredAt.millisecondsSinceEpoch,
         record.hlc.physical,
         record.hlc.logical,
@@ -610,33 +627,196 @@ INSERT INTO projection_shifts (
     );
   }
 
-  /// 查询单个商品当前投影库存。
+  /// 查询单个库存单位当前投影库存。
   ///
-  /// 库存永远由投影流水求和得到：初始库存 + Σ(入库 − 出库 + 盘点差额)。
-  num stockFor(String productId) {
+  /// 库存永远由投影流水求和得到：初始库存 + Σ(入库 − 出库 + 盘点差额)，
+  /// 拆箱单按源 −1、目标 +actual_qty 原子计入。
+  num stockFor(String stockUnitId) {
     final rows = _db.select(
       '''
 SELECT COALESCE(SUM(delta), 0) AS total
-FROM projection_stock_movements WHERE product_id = ?
+FROM projection_stock_movements WHERE stock_unit_id = ?
 ''',
-      <Object?>[productId],
+      <Object?>[stockUnitId],
     );
     final delta = rows.first['total'] as num;
-    return (_initialStock[productId] ?? 0) + delta;
+    final unpackRows = _db.select(
+      '''
+SELECT COALESCE(SUM(CASE WHEN target_stock_unit_id = ? THEN actual_qty ELSE 0 END), 0) AS added,
+       COALESCE(SUM(CASE WHEN source_stock_unit_id = ? THEN 1 ELSE 0 END), 0) AS removed
+FROM projection_stock_unpacks
+''',
+      <Object?>[stockUnitId, stockUnitId],
+    );
+    final added = unpackRows.first['added'] as num;
+    final removed = unpackRows.first['removed'] as num;
+    return (_initialStock[stockUnitId] ?? 0) +
+        delta +
+        added -
+        removed +
+        _purchasedQtyFor(stockUnitId);
   }
 
-  /// 全部商品的当前投影库存。
+  num _purchasedQtyFor(String stockUnitId) {
+    num total = 0;
+    final rows = _db.select('SELECT lines_json FROM projection_purchases');
+    for (final row in rows) {
+      final decoded = jsonDecode(row['lines_json'] as String);
+      if (decoded is! List) {
+        continue;
+      }
+      for (final line in decoded) {
+        if (line is Map &&
+            line['stock_unit_id'] == stockUnitId &&
+            line['qty'] is num) {
+          total += line['qty'] as num;
+        }
+      }
+    }
+    return total;
+  }
+
+  /// 全部库存单位的当前投影库存。
   Map<String, num> stockLevels() {
     final levels = Map<String, num>.from(_initialStock);
     final rows = _db.select('''
-SELECT product_id, COALESCE(SUM(delta), 0) AS total
-FROM projection_stock_movements GROUP BY product_id
+SELECT stock_unit_id, COALESCE(SUM(delta), 0) AS total
+FROM projection_stock_movements GROUP BY stock_unit_id
 ''');
     for (final row in rows) {
-      final productId = row['product_id'] as String;
-      levels[productId] = (levels[productId] ?? 0) + (row['total'] as num);
+      final stockUnitId = row['stock_unit_id'] as String;
+      levels[stockUnitId] = (levels[stockUnitId] ?? 0) + (row['total'] as num);
+    }
+    final unpackRows = _db.select('''
+SELECT source_stock_unit_id, target_stock_unit_id, actual_qty
+FROM projection_stock_unpacks
+''');
+    for (final row in unpackRows) {
+      final source = row['source_stock_unit_id'] as String;
+      final target = row['target_stock_unit_id'] as String;
+      levels[source] = (levels[source] ?? 0) - 1;
+      levels[target] = (levels[target] ?? 0) + (row['actual_qty'] as num);
+    }
+    final purchaseRows = _db.select(
+      'SELECT lines_json FROM projection_purchases',
+    );
+    for (final row in purchaseRows) {
+      final decoded = jsonDecode(row['lines_json'] as String);
+      if (decoded is! List) {
+        continue;
+      }
+      for (final line in decoded) {
+        if (line is Map) {
+          final stockUnitId = line['stock_unit_id'];
+          final qty = line['qty'];
+          if (stockUnitId is String && qty is num) {
+            levels[stockUnitId] = (levels[stockUnitId] ?? 0) + qty;
+          }
+        }
+      }
     }
     return levels;
+  }
+
+  /// 库存单位投影行；不存在返回 null。
+  Map<String, Object?>? stockUnitRow(String stockUnitId) {
+    final rows = _db.select(
+      'SELECT * FROM projection_stock_units WHERE stock_unit_id = ?',
+      <Object?>[stockUnitId],
+    );
+    return rows.isEmpty ? null : Map<String, Object?>.from(rows.first);
+  }
+
+  /// 全部库存单位投影行。
+  List<Map<String, Object?>> stockUnitRows() {
+    final rows = _db.select(
+      'SELECT * FROM projection_stock_units ORDER BY product_id, stock_unit_id',
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 指定商品下的全部库存单位投影行。
+  List<Map<String, Object?>> stockUnitsForProduct(String productId) {
+    final rows = _db.select(
+      '''
+SELECT * FROM projection_stock_units WHERE product_id = ?
+ORDER BY stock_unit_id ASC
+''',
+      <Object?>[productId],
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 条码命中的全部库存单位投影行。
+  List<Map<String, Object?>> stockUnitsByBarcode(String barcode) {
+    final rows = _db.select(
+      '''
+SELECT * FROM projection_stock_units WHERE barcode = ?
+ORDER BY stock_unit_id ASC
+''',
+      <Object?>[barcode.trim()],
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 全部可拆配对投影行。
+  List<Map<String, Object?>> stockUnitPairs() {
+    final rows = _db.select(
+      'SELECT * FROM projection_stock_unit_pairs ORDER BY pair_id ASC',
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 全部拆箱单投影行，按发生时间升序。
+  List<Map<String, Object?>> stockUnpackRows() {
+    final rows = _db.select(
+      'SELECT * FROM projection_stock_unpacks ORDER BY occurred_at_ms ASC, unpack_id ASC',
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 指定库存单位相关的全部拆箱单投影行（作为源或目标），按发生时间升序。
+  List<Map<String, Object?>> stockUnpacksFor(String stockUnitId) {
+    final rows = _db.select(
+      '''
+SELECT * FROM projection_stock_unpacks
+WHERE source_stock_unit_id = ? OR target_stock_unit_id = ?
+ORDER BY occurred_at_ms ASC, unpack_id ASC
+''',
+      <Object?>[stockUnitId, stockUnitId],
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 全部进货单投影行，按发生时间升序。
+  List<Map<String, Object?>> purchaseRows() {
+    final rows = _db.select(
+      'SELECT * FROM projection_purchases ORDER BY occurred_at_ms ASC, purchase_id ASC',
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 单张进货单投影行；不存在返回 null。
+  Map<String, Object?>? purchaseRow(String purchaseId) {
+    final rows = _db.select(
+      'SELECT * FROM projection_purchases WHERE purchase_id = ?',
+      <Object?>[purchaseId],
+    );
+    return rows.isEmpty ? null : Map<String, Object?>.from(rows.first);
   }
 
   /// 商品投影行；不存在返回 null。
@@ -646,46 +826,6 @@ FROM projection_stock_movements GROUP BY product_id
       <Object?>[productId],
     );
     return rows.isEmpty ? null : Map<String, Object?>.from(rows.first);
-  }
-
-  /// 某货品的包装形态投影行。
-  List<Map<String, Object?>> packagingForms(String productId) {
-    final rows = _db.select(
-      '''
-SELECT * FROM projection_packaging_forms WHERE product_id = ?
-ORDER BY form_id ASC
-''',
-      <Object?>[productId],
-    );
-    return rows
-        .map((row) => Map<String, Object?>.from(row))
-        .toList(growable: false);
-  }
-
-  /// 某货品的包装层级边投影行。
-  List<Map<String, Object?>> packagingEdges(String productId) {
-    final rows = _db.select(
-      '''
-SELECT e.* FROM projection_packaging_edges e
-WHERE e.parent_form_id IN (SELECT form_id FROM projection_packaging_forms WHERE product_id = ?)
-   OR e.child_form_id IN (SELECT form_id FROM projection_packaging_forms WHERE product_id = ?)
-ORDER BY e.edge_id ASC
-''',
-      <Object?>[productId, productId],
-    );
-    return rows
-        .map((row) => Map<String, Object?>.from(row))
-        .toList(growable: false);
-  }
-
-  /// 全部条码绑定投影行。
-  List<Map<String, Object?>> barcodeBindings() {
-    final rows = _db.select(
-      'SELECT * FROM projection_barcode_bindings ORDER BY binding_id ASC',
-    );
-    return rows
-        .map((row) => Map<String, Object?>.from(row))
-        .toList(growable: false);
   }
 
   /// 价格历史，按 HLC 升序。
@@ -703,13 +843,13 @@ ORDER BY hlc_physical ASC, hlc_logical ASC, hlc_device_id ASC
   }
 
   /// 库存流水，按 HLC 升序。
-  List<Map<String, Object?>> stockMovements(String productId) {
+  List<Map<String, Object?>> stockMovements(String stockUnitId) {
     final rows = _db.select(
       '''
-SELECT * FROM projection_stock_movements WHERE product_id = ?
+SELECT * FROM projection_stock_movements WHERE stock_unit_id = ?
 ORDER BY hlc_physical ASC, hlc_logical ASC, hlc_device_id ASC
 ''',
-      <Object?>[productId],
+      <Object?>[stockUnitId],
     );
     return rows
         .map((row) => Map<String, Object?>.from(row))
@@ -802,13 +942,14 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value
     'projection_products',
     'projection_price_history',
     'projection_product_updates',
+    'projection_stock_units',
+    'projection_stock_unit_pairs',
+    'projection_stock_unpacks',
+    'projection_purchases',
     'projection_stock_movements',
     'projection_sales',
     'projection_returns',
     'projection_shifts',
-    'projection_packaging_forms',
-    'projection_packaging_edges',
-    'projection_barcode_bindings',
   ];
 
   static const List<String> _schemaStatements = <String>[
@@ -838,7 +979,6 @@ CREATE TABLE IF NOT EXISTS projection_products (
 CREATE TABLE IF NOT EXISTS projection_price_history (
   event_id TEXT NOT NULL PRIMARY KEY,
   product_id TEXT NOT NULL,
-  form_id TEXT,
   old_price REAL NOT NULL,
   new_price REAL NOT NULL,
   effective_at TEXT NOT NULL,
@@ -864,27 +1004,85 @@ CREATE TABLE IF NOT EXISTS projection_product_updates (
 ) WITHOUT ROWID
 ''',
     '''
+CREATE TABLE IF NOT EXISTS projection_stock_units (
+  stock_unit_id TEXT NOT NULL PRIMARY KEY,
+  product_id TEXT NOT NULL,
+  barcode TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  price_cents INTEGER NOT NULL,
+  active INTEGER NOT NULL,
+  created_event_id TEXT NOT NULL,
+  created_at_ms INTEGER NOT NULL,
+  field_versions_json TEXT NOT NULL,
+  last_hlc_physical INTEGER,
+  last_hlc_logical INTEGER,
+  last_hlc_device_id TEXT,
+  UNIQUE (barcode, unit)
+) WITHOUT ROWID
+''',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_product ON projection_stock_units (product_id)',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_barcode ON projection_stock_units (barcode)',
+    '''
+CREATE TABLE IF NOT EXISTS projection_stock_unit_pairs (
+  pair_id TEXT NOT NULL PRIMARY KEY,
+  source_stock_unit_id TEXT NOT NULL,
+  target_stock_unit_id TEXT NOT NULL,
+  active INTEGER NOT NULL,
+  created_event_id TEXT NOT NULL,
+  created_at_ms INTEGER NOT NULL
+) WITHOUT ROWID
+''',
+    '''
+CREATE TABLE IF NOT EXISTS projection_stock_unpacks (
+  unpack_id TEXT NOT NULL PRIMARY KEY,
+  source_stock_unit_id TEXT NOT NULL,
+  target_stock_unit_id TEXT NOT NULL,
+  actual_qty INTEGER NOT NULL,
+  operator_id TEXT NOT NULL,
+  authorized_by TEXT NOT NULL,
+  note TEXT NOT NULL,
+  occurred_at_ms INTEGER NOT NULL,
+  event_id TEXT NOT NULL,
+  hlc_physical INTEGER NOT NULL,
+  hlc_logical INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL
+) WITHOUT ROWID
+''',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_unpacks_source ON projection_stock_unpacks (source_stock_unit_id)',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_unpacks_target ON projection_stock_unpacks (target_stock_unit_id)',
+    '''
+CREATE TABLE IF NOT EXISTS projection_purchases (
+  purchase_id TEXT NOT NULL PRIMARY KEY,
+  total_paid_cents INTEGER,
+  note TEXT NOT NULL,
+  operator_id TEXT NOT NULL,
+  authorized_by TEXT NOT NULL,
+  occurred_at_ms INTEGER NOT NULL,
+  event_id TEXT NOT NULL,
+  hlc_physical INTEGER NOT NULL,
+  hlc_logical INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL,
+  lines_json TEXT NOT NULL
+) WITHOUT ROWID
+''',
+    'CREATE INDEX IF NOT EXISTS idx_projection_purchases_occurred ON projection_purchases (occurred_at_ms)',
+    '''
 CREATE TABLE IF NOT EXISTS projection_stock_movements (
   event_id TEXT NOT NULL PRIMARY KEY,
   movement_id TEXT NOT NULL,
-  product_id TEXT NOT NULL,
+  stock_unit_id TEXT NOT NULL,
   direction TEXT NOT NULL,
   qty REAL NOT NULL,
   delta REAL NOT NULL,
   reason TEXT NOT NULL,
   reference TEXT NOT NULL,
-  form_id TEXT,
-  form_name_snapshot TEXT,
-  form_path_snapshot_json TEXT,
-  leaf_qty_snapshot INTEGER,
-  leaf_qty REAL,
   occurred_at_ms INTEGER NOT NULL,
   hlc_physical INTEGER NOT NULL,
   hlc_logical INTEGER NOT NULL,
   hlc_device_id TEXT NOT NULL
 ) WITHOUT ROWID
 ''',
-    'CREATE INDEX IF NOT EXISTS idx_projection_stock_movements_product ON projection_stock_movements (product_id, hlc_physical, hlc_logical, hlc_device_id)',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_movements_stock_unit ON projection_stock_movements (stock_unit_id, hlc_physical, hlc_logical, hlc_device_id)',
     '''
 CREATE TABLE IF NOT EXISTS projection_sales (
   event_id TEXT NOT NULL PRIMARY KEY,
@@ -935,53 +1133,5 @@ CREATE TABLE IF NOT EXISTS projection_shifts (
   closed_event_id TEXT
 ) WITHOUT ROWID
 ''',
-    '''
-CREATE TABLE IF NOT EXISTS projection_packaging_forms (
-  form_id TEXT NOT NULL PRIMARY KEY,
-  product_id TEXT NOT NULL,
-  name TEXT NOT NULL,
-  active INTEGER NOT NULL,
-  price_cents INTEGER NOT NULL,
-  price_version_physical INTEGER,
-  price_version_logical INTEGER,
-  price_version_device_id TEXT,
-  created_event_id TEXT NOT NULL,
-  created_at_ms INTEGER NOT NULL,
-  last_hlc_physical INTEGER,
-  last_hlc_logical INTEGER,
-  last_hlc_device_id TEXT
-) WITHOUT ROWID
-''',
-    'CREATE INDEX IF NOT EXISTS idx_projection_packaging_forms_product ON projection_packaging_forms (product_id)',
-    '''
-CREATE TABLE IF NOT EXISTS projection_packaging_edges (
-  edge_id TEXT NOT NULL PRIMARY KEY,
-  parent_form_id TEXT NOT NULL,
-  child_form_id TEXT NOT NULL,
-  qty INTEGER NOT NULL,
-  removed INTEGER NOT NULL,
-  created_event_id TEXT NOT NULL,
-  created_at_ms INTEGER NOT NULL,
-  last_hlc_physical INTEGER,
-  last_hlc_logical INTEGER,
-  last_hlc_device_id TEXT
-) WITHOUT ROWID
-''',
-    'CREATE INDEX IF NOT EXISTS idx_projection_packaging_edges_parent ON projection_packaging_edges (parent_form_id)',
-    'CREATE INDEX IF NOT EXISTS idx_projection_packaging_edges_child ON projection_packaging_edges (child_form_id)',
-    '''
-CREATE TABLE IF NOT EXISTS projection_barcode_bindings (
-  binding_id TEXT NOT NULL PRIMARY KEY,
-  barcode TEXT NOT NULL,
-  form_id TEXT NOT NULL,
-  removed INTEGER NOT NULL,
-  created_event_id TEXT NOT NULL,
-  created_at_ms INTEGER NOT NULL,
-  last_hlc_physical INTEGER,
-  last_hlc_logical INTEGER,
-  last_hlc_device_id TEXT
-) WITHOUT ROWID
-''',
-    'CREATE INDEX IF NOT EXISTS idx_projection_barcode_bindings_barcode ON projection_barcode_bindings (barcode)',
   ];
 }

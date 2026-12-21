@@ -15,7 +15,7 @@ void main() {
           type: 'stock.moved',
           payload: <String, Object?>{
             'movement_id': 'm1',
-            'product_id': 'p1',
+            'stock_unit_id': 'p1',
             'direction': 'adjust',
             'qty': 4,
             'delta': -6,
@@ -42,7 +42,7 @@ void main() {
           type: 'stock.moved',
           payload: <String, Object?>{
             'movement_id': 'm1',
-            'product_id': 'p1',
+            'stock_unit_id': 'p1',
             'direction': 'adjust',
             'qty': 7,
             'reason': '盘点',

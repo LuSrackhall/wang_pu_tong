@@ -124,6 +124,16 @@ class SettingsPage extends ConsumerWidget {
             ),
             Card(
               child: ListTile(
+                key: const ValueKey<String>('settings-cost-accounting'),
+                leading: const Icon(Icons.calculate_outlined),
+                title: const Text('成本核算（可选）'),
+                subtitle: const Text('可选模块，默认关闭；只读汇总进货单实付总额'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/settings/cost-accounting'),
+              ),
+            ),
+            Card(
+              child: ListTile(
                 key: const ValueKey<String>('settings-change-pin'),
                 leading: const Icon(Icons.password_outlined),
                 title: const Text('修改管理授权码'),

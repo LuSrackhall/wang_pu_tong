@@ -29,6 +29,7 @@ void main() {
       category: '饮料',
       unit: '瓶',
       initialPrice: Money.fromYuan(3.5),
+      initialStock: 1,
     );
     final shiftRepository = await container.read(
       shiftRepositoryProvider.future,

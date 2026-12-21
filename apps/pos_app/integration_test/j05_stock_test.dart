@@ -107,12 +107,7 @@ void main() {
       );
       await revealFinder(tester, find.text('库存流水'));
       expect(find.text('库存流水'), findsOneWidget);
-      final Finder movements = find.byWidgetPredicate((Widget widget) {
-        final Key? key = widget.key;
-        return key is ValueKey<String> &&
-            key.value.startsWith('stock-movement-') &&
-            !key.value.startsWith('stock-movement-input-');
-      });
+      final Finder movements = findKeyStartingWith('stock-movement-');
       await revealFinder(tester, movements);
       expect(movements, findsNWidgets(3));
     });

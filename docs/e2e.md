@@ -108,12 +108,12 @@
 | J13 | `j13_host_recovery_picker_test.dart` | 设置 → 备份与恢复 → 店主机备份与换机恢复：选择备份文件并恢复按钮 → 系统文件选择器入口 → 取消选择后停留本页 / 显示「未选择备份文件」/ 恢复按钮恢复可点 → 再次点击才重新打开选择器 |
 | J14 | `j14_backup_host_recovery_test.dart` | 设置 → 备份与恢复 → 店主机备份与换机恢复：新装空账本不出现 device_id 配置读取错误 → 非店主机导出禁用提示 → 设为店主机后导出可点 |
 | J15 | `j15_owner_role_empty_ledger_test.dart` | 设置 → 店主机角色：新装空账本（无 device_id）角色 UI 正常渲染，不出现配置读取错误/重试态 |
-| J15 | `j15_offline_cash_sale_flow_test.dart` | 断网现金收银全流程：开班现金 0 → 建品 6901234567890/可乐/3.5 → 条码加购 → 现金结账 ¥3.50 → 日结销售额/净销售 3.50、收银单 1 收、支付方式现金 3.50 → 班结应有现金 3.50 |
+| J15 | `j15_offline_cash_sale_flow_test.dart` | 断网现金收银全流程：开班现金 0 → 建品 6901234567890/可乐/3.5 → 条码加购 → 现金结账 ¥3.50 → 日结 3.50/1 收/现金 3.50 → 班结应有现金 3.50 |
 | J16 | `j16_unpaired_sync_discrepancy_empty_test.dart` | 未配对设备离线收银 → 底部「报表」Tab → 「同步差异」Tab：「未发现同步差异」空状态与「待同步事件队列」卡片存在、无 seq 缺口条目 |
-| J18 | `j18_zero_stock_checkout_test.dart` | 新建商品不填初始库存 → 条码加购 → 收银行显示「库存不足：当前库存 0 件，本单 1 件」→ 现金结账 → 库存页显示 -1 瓶与「负库存」标记 |
+| J18 | `j18_zero_stock_checkout_test.dart` | 新建商品不填初始库存 → 条码加购 → 收银行显示「库存不足：当前库存 0 件，本单 1 件，请先拆箱」→ 现金结账被拒绝 → 库存页仍 0 瓶、无负库存 |
 | J19 | `j19_new_store_first_sale_test.dart` | 新店首单主链路：首次启动提示未开班 → 开班现金 500 → 收银页空购物车点「新建商品」直销档 → 加购数量 2 → 现金结账 ¥7.00（收款流水号）→ 小票明细 → 库存 98 瓶 → 报表日结销售额/净销售 7.00、收银单 1、现金 7.00 |
-| J20 | `j20_packaging_cigarette_test.dart` | 包装形态烟（中华（烟），1 条 = 10 盒 = 20 支，1 条 = 200 支）：入库 10 条 → 2000 支（leaf_qty_snapshot=200/leaf_qty=2000/delta=+2000）→ 卖 1 支 → 1999 → 卖 1 盒 → 1979（−20）→ 卖 1 条 → 1779（−200），混合展示「8 条 8 盒 19 支」→ 盘点「9 条 3 盒 5 支」→ 1865（delta +86）→ 改 盒→支 含量 20→10 后旧 sale/stock 快照仍 20/200、库存 1865 不变 → 盘点为 0 支后卖 1 支 → -1 支可卖且标红 → 报表包装形态销售叶件 222 / 净销售叶件 222、按形态明细（条/盒/支）与库存汇总「中华（烟）：-1 支 · 负库存」 |
-| J21 | `j21_packaging_water_test.dart` | 包装形态水（娃哈哈（水），1 箱 = 12 排 = 6 瓶，1 箱 = 72 瓶）：入库 10 箱 → 720 瓶（leaf_qty_snapshot=72/leaf_qty=720/delta=+720）→ 卖 1 瓶 → 719 → 卖 2 排 → 707（−12）→ 卖 1 箱 → 635（−72），混合展示「8 箱 9 排 5 瓶」→ 盘点「9 箱 11 排 5 瓶」→ 719（delta +84）→ 改 排→瓶 含量 6→3 后旧 sale/stock 快照仍 6/12/72、库存 719 不变 → 盘点为 0 瓶后卖 1 瓶 → -1 瓶可卖且标红 → 报表包装形态销售叶件 86 / 净销售叶件 86、按形态明细（箱/排/瓶）与库存汇总「娃哈哈（水）：-1 瓶 · 负库存」 |
+| J20 | `j20_packaging_cigarette_test.dart` | 拆箱单烟（中华（烟））：库存单位 条/盒/支、可拆配对 条→盒 / 盒→支 → 入库 10 条 → 拆箱单 条→盒 实点 10 → 9 条 / 10 盒 → 拆箱单 盒→支 实点 20 → 9 盒 / 20 支 → 拆箱单流水（拆箱单号、时间、商品、源库存单位、目标库存单位、实点 N、操作人、授权人、备注） |
+| J21 | `j21_packaging_water_test.dart` | 拆箱单水（娃哈哈（水））：库存单位 箱/瓶、可拆配对 箱→瓶 → 入库 10 箱 → 拆箱单 箱→瓶 实点 24 → 9 箱 / 24 瓶 → 拆箱单 箱→瓶 实点 0 空箱全损（必填备注）→ 8 箱 / 24 瓶 → 拆箱单流水核对 |
 
 ## E2E / LLM 用户视角（探索式）
 
@@ -252,7 +252,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 
 ## 新增固定用例步骤
 
-1. 在 `apps/pos_app/integration_test/` 新增 `jNN_<journey>_test.dart`（按现有 J1~J21 之后顺延编号）。
+1. 在 `apps/pos_app/integration_test/` 新增 `jNN_<journey>_test.dart`（按 J1~J21 之后顺延编号）。
 2. 用 `helpers/e2e_harness.dart` 的 `initE2EBinding()`、`resetLedger()`、`launchApp(tester)`、`pumpUntilVisible(finder, timeout: 30s)`、`tapByText`、`enterText`；跨旅程步骤用 `helpers/journey_driver.dart`。不 override 任何 provider，走真实 App 依赖图、真实 SQLite 账本。
 3. `setUp` 调 `resetLedger()`：每例独立、可单独跑；无网络、无真实时钟依赖、无随机；固定测试数据。
 4. 每步用 `JourneyDriver.step` 的内置截图（或 `JourneyDriver.screenshot()`）：Android 走 `IntegrationTestWidgetsFlutterBinding.instance.takeScreenshot('<journey>-<NN>')`（先 `convertFlutterSurfaceToImage()`）；Windows 等桌面端走 `captureImage()`（RepaintBoundary）。截图存 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`（失败也留）。

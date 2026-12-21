@@ -151,6 +151,7 @@ Future<_FakePosHardware> _pumpCheckoutPage(
     category: '饮料',
     unit: '瓶',
     initialPrice: Money.fromYuan(3.5),
+    initialStock: 1,
   );
   final _FakePosHardware hardware =
       hardwareHolder?.value ?? existingHardware ?? _FakePosHardware();

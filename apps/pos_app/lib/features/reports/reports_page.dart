@@ -162,7 +162,7 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
               }
               final _ReportsViewData data = snapshot.data!;
               return DefaultTabController(
-                length: 7,
+                length: 6,
                 child: Column(
                   children: <Widget>[
                     _ReportsHeader(
@@ -174,16 +174,11 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                       onExportJson: () => _export(data, csv: false),
                     ),
                     const TabBar(
-                      isScrollable: true,
                       tabs: <Widget>[
                         Tab(text: '日结'),
                         Tab(text: '班结'),
                         Tab(text: '设备'),
                         Tab(text: '支付方式'),
-                        Tab(
-                          key: ValueKey<String>('reports-packaging-tab'),
-                          text: '包装形态',
-                        ),
                         Tab(text: '差异'),
                         Tab(text: '同步差异'),
                       ],
@@ -195,7 +190,6 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                           _ShiftTab(reports: data.bundle.shiftReports),
                           _DeviceTab(reports: data.bundle.deviceReports),
                           _PaymentTab(bundle: data.bundle),
-                          _PackagingTab(bundle: data.bundle),
                           _DiscrepancyTab(entries: data.bundle.discrepancies),
                           _SyncDiscrepancyTab(
                             entries: data.bundle.syncDiscrepancies,
@@ -606,140 +600,6 @@ class _PaymentTab extends StatelessWidget {
   }
 }
 
-class _PackagingTab extends StatelessWidget {
-  const _PackagingTab({required this.bundle});
-
-  final ReportBundle bundle;
-
-  @override
-  Widget build(BuildContext context) {
-    final PackagingSalesTotals totals = bundle.packagingSalesTotals;
-    final Color errorColor = Theme.of(context).colorScheme.error;
-    String qtyText(num value) =>
-        value == value.roundToDouble() ? value.round().toString() : '$value';
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: <Widget>[
-        _SectionCard(
-          title: '按包装形态销售汇总（数量按叶件汇总）',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  _MetricTile(
-                    key: const ValueKey<String>(
-                      'report-packaging-total-sale-leaf-qty',
-                    ),
-                    label: '销售叶件数',
-                    value: qtyText(totals.saleLeafQty),
-                  ),
-                  _MetricTile(label: '销售额', value: _money(totals.saleAmount)),
-                  _MetricTile(
-                    label: '退货叶件数',
-                    value: qtyText(totals.returnLeafQty),
-                  ),
-                  _MetricTile(
-                    label: '退货金额',
-                    value: _money(totals.returnAmount),
-                  ),
-                  _MetricTile(
-                    label: '冲正叶件数',
-                    value: qtyText(totals.voidLeafQty),
-                  ),
-                  _MetricTile(label: '冲正金额', value: _money(totals.voidAmount)),
-                  _MetricTile(
-                    key: const ValueKey<String>(
-                      'report-packaging-total-net-leaf-qty',
-                    ),
-                    label: '净销售叶件数',
-                    value: qtyText(totals.netLeafQty),
-                  ),
-                  _MetricTile(label: '净销售额', value: _money(totals.netAmount)),
-                ],
-              ),
-              if (bundle.packagingSales.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 12),
-                  child: Text('暂无包装形态销售数据'),
-                ),
-            ],
-          ),
-        ),
-        _SectionCard(
-          title: '按包装形态销售明细',
-          child: bundle.packagingSales.isEmpty
-              ? const Text('暂无包装形态销售明细')
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    for (final PackagingSalesRow row in bundle.packagingSales)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Column(
-                          key: ValueKey<String>(
-                            'report-packaging-row-${row.productId}-${row.formId}',
-                          ),
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              '${row.productName} · ${row.formName} · '
-                              '${row.formPathText}',
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                            Text(
-                              '销售 ${qtyText(row.saleQty)} 件 / '
-                              '${qtyText(row.saleLeafQty)} 叶件 · '
-                              '${_money(row.saleAmount)}；'
-                              '退货 ${qtyText(row.returnQty)} 件 / '
-                              '${qtyText(row.returnLeafQty)} 叶件 · '
-                              '${_money(row.returnAmount)}；'
-                              '冲正 ${qtyText(row.voidQty)} 件 / '
-                              '${qtyText(row.voidLeafQty)} 叶件 · '
-                              '${_money(row.voidAmount)}；'
-                              '净销售 ${qtyText(row.netLeafQty)} 叶件 · '
-                              '${_money(row.netAmount)}',
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-        ),
-        _SectionCard(
-          title: '库存汇总',
-          child: bundle.inventorySummary.isEmpty
-              ? const Text('暂无库存数据')
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    for (final PackagingInventoryRow row
-                        in bundle.inventorySummary)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text(
-                          '${row.productName}：${qtyText(row.leafQty)} '
-                          '${row.leafFormName}'
-                          '${row.breakdownText == '${qtyText(row.leafQty)} ${row.leafFormName}' ? '' : '（${row.breakdownText}）'}'
-                          '${row.isNegative ? ' · 负库存' : ''}',
-                          key: ValueKey<String>(
-                            'report-inventory-row-${row.productId}',
-                          ),
-                          style: row.isNegative
-                              ? TextStyle(color: errorColor)
-                              : null,
-                        ),
-                      ),
-                  ],
-                ),
-        ),
-      ],
-    );
-  }
-}
-
 class _DiscrepancyTab extends StatelessWidget {
   const _DiscrepancyTab({required this.entries});
 
@@ -965,7 +825,6 @@ class _PaymentLines extends StatelessWidget {
 
 class _MetricTile extends StatelessWidget {
   const _MetricTile({
-    super.key,
     required this.label,
     required this.value,
     this.valueColor,

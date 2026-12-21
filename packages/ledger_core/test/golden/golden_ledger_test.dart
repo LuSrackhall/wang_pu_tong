@@ -53,7 +53,7 @@ Map<String, Object?> _stockMoved({
   required String reason,
 }) => <String, Object?>{
   'movement_id': movementId,
-  'product_id': productId,
+  'stock_unit_id': productId,
   'direction': direction,
   'qty': qty,
   'reason': reason,

@@ -145,15 +145,10 @@ class ReturnsRepository {
       final Money discount = fullLine
           ? line.remainingDiscount
           : line.remainingDiscount * qty / line.remainingQty;
-      final SaleLine saleLine = line.line;
-      final bool hasFormSnapshot =
-          saleLine.formId != null &&
-          saleLine.formNameSnapshot != null &&
-          saleLine.formPathSnapshot != null &&
-          saleLine.leafQtySnapshot != null;
       lines.add(<String, Object?>{
         'line_id': line.lineId,
         'product_id': line.line.productId,
+        'stock_unit_id': line.line.stockUnitId,
         'sku': line.line.sku,
         'name': line.line.name,
         'qty': qty,
@@ -161,13 +156,6 @@ class ReturnsRepository {
         'unit_price_cents': line.line.unitPrice.cents,
         'discount': discount.toYuan(),
         'discount_cents': discount.cents,
-        if (hasFormSnapshot) ...<String, Object?>{
-          'form_id': saleLine.formId,
-          'form_name_snapshot': saleLine.formNameSnapshot,
-          'form_path_snapshot': saleLine.formPathSnapshot,
-          'leaf_qty_snapshot': saleLine.leafQtySnapshot,
-          'leaf_qty': qty * saleLine.leafQtySnapshot!,
-        },
       });
     }
     if (selectedCount == 0) {
@@ -175,22 +163,54 @@ class ReturnsRepository {
     }
 
     final String returnId = newEventId();
-    final LedgerEvent event = _eventStore.appendNew(
-      storeId: _storeId,
-      deviceId: _deviceId,
-      type: LedgerEventType.returnCommitted.wireName,
-      payload: <String, Object?>{
-        'return_id': returnId,
-        'original_sale_id': saleId,
-        'lines': lines,
-        'refund_method': normalizedMethod,
-        'operator_id': normalizedOperator,
-        'authorized_by': normalizedAuthorizer,
-        'reason': normalizedReason,
-        'authorization_method': 'manager_pin',
-      },
-      now: _clock(),
-    );
+    final database = _eventStore.database;
+    database.execute('BEGIN IMMEDIATE');
+    late final LedgerEvent event;
+    try {
+      event = _eventStore.appendNew(
+        storeId: _storeId,
+        deviceId: _deviceId,
+        type: LedgerEventType.returnCommitted.wireName,
+        payload: <String, Object?>{
+          'return_id': returnId,
+          'original_sale_id': saleId,
+          'lines': lines,
+          'refund_method': normalizedMethod,
+          'operator_id': normalizedOperator,
+          'authorized_by': normalizedAuthorizer,
+          'reason': normalizedReason,
+          'authorization_method': 'manager_pin',
+        },
+        now: _clock(),
+      );
+      for (final line in lines) {
+        final String stockUnitId = line['stock_unit_id'] as String? ?? '';
+        if (stockUnitId.isEmpty) {
+          continue;
+        }
+        _eventStore.appendNew(
+          storeId: _storeId,
+          deviceId: _deviceId,
+          type: LedgerEventType.stockMoved.wireName,
+          payload: <String, Object?>{
+            'movement_id': newEventId(),
+            'stock_unit_id': stockUnitId,
+            'direction': 'in',
+            'qty': line['qty'],
+            'delta': line['qty'],
+            'reason': '退货回库存',
+            'reference': returnId,
+            'operator_id': normalizedOperator,
+            'authorized_by': normalizedAuthorizer,
+          },
+          now: _clock(),
+        );
+      }
+      database.execute('COMMIT');
+    } catch (_) {
+      database.execute('ROLLBACK');
+      rethrow;
+    }
     return ReturnAudit.fromEvent(event);
   }
 

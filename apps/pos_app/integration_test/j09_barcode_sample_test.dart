@@ -36,14 +36,15 @@ void main() {
         category: '饮料',
         unit: '瓶',
         price: '2.50',
+        initialStock: '10',
       );
     });
 
     await driver.step('扫描结果入口注入条码样本', () async {
       await tapByKey(tester, 'nav-checkout');
       await injectBarcodeSample(tester, kMockBarcodeSample);
-      await pumpUntilVisible(tester, find.text('模拟条码商品·瓶'));
-      expect(find.text('模拟条码商品·瓶'), findsOneWidget);
+      await pumpUntilVisible(tester, find.text('模拟条码商品'));
+      expect(find.text('模拟条码商品'), findsOneWidget);
     });
 
     await driver.step('结账', () async {

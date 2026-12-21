@@ -65,7 +65,7 @@ class _SaleTile extends StatelessWidget {
     final SaleRecord sale = view.sale;
     final String title = sale.lines.isEmpty
         ? '收银单 ${_shortId(sale.saleId)}'
-        : '${saleLineDisplayName(sale.lines.first)} 等 ${sale.lines.length} 项';
+        : '${sale.lines.first.name} 等 ${sale.lines.length} 项';
     return Card(
       child: ListTile(
         key: ValueKey<String>('returns-sale-tile-${sale.saleId}'),
