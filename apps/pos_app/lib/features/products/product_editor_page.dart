@@ -356,17 +356,17 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                       border: const OutlineInputBorder(),
                       suffixIcon: scanCapability == BarcodeScanCapability.none
                           ? null
-                          : Semantics(
-                              label: '扫码输入条码',
-                              button: true,
-                              child: IconButton(
-                                key: const ValueKey<String>(
-                                  'product-sku-scan-button',
-                                ),
-                                tooltip: '扫码输入条码',
-                                icon: const Icon(Icons.qr_code_scanner),
-                                onPressed: () => _beginSkuScan(index),
+                          : IconButton(
+                              key: const ValueKey<String>(
+                                'product-sku-scan-button',
                               ),
+                              tooltip: '扫码输入条码',
+                              icon: Semantics(
+                                label: '扫码输入条码',
+                                button: true,
+                                child: const Icon(Icons.qr_code_scanner),
+                              ),
+                              onPressed: () => _beginSkuScan(index),
                             ),
                     ),
                   ),
