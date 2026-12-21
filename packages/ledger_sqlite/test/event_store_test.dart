@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 
 Map<String, Object?> _movementPayload(int index) => <String, Object?>{
   'movement_id': 'movement-$index',
-  'product_id': 'product-1',
+  'stock_unit_id': 'product-1',
   'direction': 'in',
   'qty': 1,
   'reason': 'test',

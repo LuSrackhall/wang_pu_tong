@@ -116,10 +116,11 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     CheckoutPermissions(store).setStaffRole(StaffRole.clerk);
+    final stockUnit = stock.listStockUnits(productId: product.productId).single;
 
     expect(
       () => stock.recordMovement(
-        productId: product.productId,
+        stockUnitId: stockUnit.stockUnitId,
         direction: StockDirection.stocktake,
         qty: 5,
         operatorId: '店员',

@@ -43,22 +43,35 @@ void main() {
     );
   }
 
-  Future<void> pumpDetailPage(WidgetTester tester, String productId) async {
+  StockUnitRecord stockUnitOf(ProductRecord product) {
+    final units = stock.listStockUnits(productId: product.productId);
+    if (units.isNotEmpty) {
+      return units.first;
+    }
+    return stock.createStockUnit(
+      productId: product.productId,
+      barcode: product.sku,
+      unit: product.unit,
+      priceCents: product.currentPrice.cents,
+    );
+  }
+
+  Future<void> pumpDetailPage(WidgetTester tester, String stockUnitId) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
         ],
-        child: MaterialApp(home: StockDetailPage(productId: productId)),
+        child: MaterialApp(home: StockDetailPage(stockUnitId: stockUnitId)),
       ),
     );
     await tester.pumpAndSettle();
   }
 
-  testWidgets('库存详情展示负库存提示与完整流水', (WidgetTester tester) async {
+  testWidgets('库存详情展示完整流水', (WidgetTester tester) async {
     final product = createProduct();
     stock.recordMovement(
-      productId: product.productId,
+      stockUnitId: stockUnitOf(product).stockUnitId,
       direction: StockDirection.inbound,
       qty: 2,
       reason: '进货',
@@ -68,9 +81,9 @@ void main() {
       authorizationCode: '8888',
     );
     stock.recordMovement(
-      productId: product.productId,
+      stockUnitId: stockUnitOf(product).stockUnitId,
       direction: StockDirection.outbound,
-      qty: 5,
+      qty: 2,
       reason: '销售出库',
       reference: 'SO-1',
 
@@ -79,7 +92,7 @@ void main() {
       authorizationCode: '8888',
     );
 
-    await pumpDetailPage(tester, product.productId);
+    await pumpDetailPage(tester, stockUnitOf(product).stockUnitId);
 
     expect(
       tester
@@ -87,15 +100,11 @@ void main() {
             find.byKey(const ValueKey<String>('stock-detail-quantity')),
           )
           .data,
-      '-3 瓶',
-    );
-    expect(
-      find.byKey(const ValueKey<String>('stock-detail-negative')),
-      findsOneWidget,
+      '0 瓶',
     );
     expect(find.text('库存流水'), findsOneWidget);
     expect(find.text('+2'), findsOneWidget);
-    expect(find.text('-5'), findsOneWidget);
+    expect(find.text('-2'), findsOneWidget);
     expect(find.text('原因：进货'), findsOneWidget);
     expect(find.text('原因：销售出库'), findsOneWidget);
     expect(find.text('单据：SO-1'), findsOneWidget);
@@ -104,8 +113,8 @@ void main() {
   testWidgets('详情页入库操作刷新当前库存与流水', (WidgetTester tester) async {
     final product = createProduct();
     stock.recordMovement(
-      productId: product.productId,
-      direction: StockDirection.outbound,
+      stockUnitId: stockUnitOf(product).stockUnitId,
+      direction: StockDirection.inbound,
       qty: 3,
 
       operatorId: '店员',
@@ -113,14 +122,14 @@ void main() {
       authorizationCode: '8888',
     );
 
-    await pumpDetailPage(tester, product.productId);
+    await pumpDetailPage(tester, stockUnitOf(product).stockUnitId);
     expect(
       tester
           .widget<Text>(
             find.byKey(const ValueKey<String>('stock-detail-quantity')),
           )
           .data,
-      '-3 瓶',
+      '3 瓶',
     );
 
     await tester.tap(find.byKey(const ValueKey<String>('stock-in-button')));
@@ -141,7 +150,7 @@ void main() {
             find.byKey(const ValueKey<String>('stock-detail-quantity')),
           )
           .data,
-      '1 瓶',
+      '7 瓶',
     );
     expect(find.text('+4'), findsOneWidget);
   });
@@ -149,7 +158,7 @@ void main() {
   testWidgets('详情页盘点操作按实盘数量调整库存', (WidgetTester tester) async {
     final product = createProduct();
     stock.recordMovement(
-      productId: product.productId,
+      stockUnitId: stockUnitOf(product).stockUnitId,
       direction: StockDirection.inbound,
       qty: 5,
 
@@ -158,7 +167,7 @@ void main() {
       authorizationCode: '8888',
     );
 
-    await pumpDetailPage(tester, product.productId);
+    await pumpDetailPage(tester, stockUnitOf(product).stockUnitId);
     await tester.tap(find.byKey(const ValueKey<String>('stock-adjust-button')));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -188,5 +197,53 @@ void main() {
     );
     expect(find.text('盘点数量：3'), findsOneWidget);
     expect(find.text('-2'), findsOneWidget);
+  });
+
+  testWidgets('库存详情显示拆箱单列表', (WidgetTester tester) async {
+    final product = createProduct();
+    final source = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    final target = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOTTLE',
+      unit: '瓶',
+      priceCents: 350,
+    );
+    stock.createStockUnitPair(
+      sourceStockUnitId: source.stockUnitId,
+      targetStockUnitId: target.stockUnitId,
+    );
+    stock.recordMovement(
+      stockUnitId: source.stockUnitId,
+      direction: StockDirection.inbound,
+      qty: 2,
+      operatorId: '店员',
+      authorizedBy: '店长',
+      authorizationCode: '8888',
+    );
+    final record = stock.recordStockUnpack(
+      sourceStockUnitId: source.stockUnitId,
+      targetStockUnitId: target.stockUnitId,
+      actualQty: 3,
+      operatorId: '店员',
+      authorizedBy: '店长',
+      authorizationCode: '8888',
+      note: '实点 3 瓶',
+    );
+
+    await pumpDetailPage(tester, target.stockUnitId);
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+
+    expect(find.text('拆箱单'), findsOneWidget);
+    expect(find.text('拆箱单号：${record.unpackId}'), findsOneWidget);
+    expect(find.text('实点 N：3'), findsOneWidget);
+    expect(find.text('操作人：店员'), findsOneWidget);
+    expect(find.text('授权人：店长'), findsOneWidget);
+    expect(find.text('备注：实点 3 瓶'), findsOneWidget);
   });
 }

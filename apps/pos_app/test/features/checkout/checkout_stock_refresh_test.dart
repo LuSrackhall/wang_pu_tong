@@ -28,6 +28,7 @@ void main() {
       category: '饮料',
       unit: '瓶',
       initialPrice: Money.fromYuan(3.5),
+      initialStock: 1,
     );
     final shiftRepository = await container.read(
       shiftRepositoryProvider.future,
@@ -35,7 +36,7 @@ void main() {
     shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
 
     final before = await container.read(stockProvider.future);
-    expect(before.single.quantity, 0);
+    expect(before.single.quantity, 1);
 
     await container.read(checkoutControllerProvider.future);
     final controller = container.read(checkoutControllerProvider.notifier);
@@ -51,7 +52,6 @@ void main() {
     );
 
     final after = await container.read(stockProvider.future);
-    expect(after.single.quantity, -1);
-    expect(after.single.isNegative, isTrue);
+    expect(after.single.quantity, 0);
   });
 }

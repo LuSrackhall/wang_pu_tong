@@ -44,12 +44,25 @@ void main() {
     );
   }
 
+  StockUnitRecord stockUnitOf(ProductRecord product) {
+    final units = stock.listStockUnits(productId: product.productId);
+    if (units.isNotEmpty) {
+      return units.first;
+    }
+    return stock.createStockUnit(
+      productId: product.productId,
+      barcode: product.sku,
+      unit: product.unit,
+      priceCents: product.currentPrice.cents,
+    );
+  }
+
   group('StockRepository 事件写入', () {
     test('入库写入 stock.moved 事件并增加投影库存', () {
       final product = createProduct();
 
       final record = stock.recordMovement(
-        productId: product.productId,
+        stockUnitId: stockUnitOf(product).stockUnitId,
         direction: StockDirection.inbound,
         qty: 10,
         reason: '进货',
@@ -64,7 +77,7 @@ void main() {
       final event = events.last;
       expect(event.type, 'stock.moved');
       expect(event.payload['movement_id'], record.movementId);
-      expect(event.payload['product_id'], product.productId);
+      expect(event.payload['stock_unit_id'], stockUnitOf(product).stockUnitId);
       expect(event.payload['direction'], 'in');
       expect(event.payload['qty'], 10);
       expect(event.payload['reason'], '进货');
@@ -72,16 +85,15 @@ void main() {
       expect(event.payload['operator_id'], '店员');
       expect(event.payload['authorized_by'], '店长');
 
-      final item = stock.stockItem(product.productId)!;
+      final item = stock.stockItem(stockUnitOf(product).stockUnitId)!;
       expect(item.quantity, 10);
-      expect(item.isNegative, isFalse);
       expect(record.delta, 10);
     });
 
-    test('出库写入 stock.moved 事件并允许负库存', () {
+    test('出库写入 stock.moved 事件并在库存内扣减', () {
       final product = createProduct();
       stock.recordMovement(
-        productId: product.productId,
+        stockUnitId: stockUnitOf(product).stockUnitId,
         direction: StockDirection.inbound,
         qty: 3,
 
@@ -91,9 +103,9 @@ void main() {
       );
 
       final record = stock.recordMovement(
-        productId: product.productId,
+        stockUnitId: stockUnitOf(product).stockUnitId,
         direction: StockDirection.outbound,
-        qty: 5,
+        qty: 2,
         reason: '销售出库',
 
         operatorId: '店员',
@@ -107,24 +119,56 @@ void main() {
         hasLength(2),
       );
       expect(events.last.payload['direction'], 'out');
-      expect(events.last.payload['qty'], 5);
+      expect(events.last.payload['qty'], 2);
 
-      final item = stock.stockItem(product.productId)!;
-      expect(item.quantity, -2);
-      expect(item.isNegative, isTrue);
-      expect(record.delta, -5);
+      final item = stock.stockItem(stockUnitOf(product).stockUnitId)!;
+      expect(item.quantity, 1);
+      expect(record.delta, -2);
+    });
 
-      final movements = stock.movementsFor(product.productId);
-      expect(movements, hasLength(2));
-      expect(movements.first.direction, 'in');
-      expect(movements.last.direction, 'out');
-      expect(movements.last.reason, '销售出库');
+    test('出库会令库存 <0 时拒绝并提示先拆箱', () {
+      final product = createProduct();
+      stock.recordMovement(
+        stockUnitId: stockUnitOf(product).stockUnitId,
+        direction: StockDirection.inbound,
+        qty: 3,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+
+      expect(
+        () => stock.recordMovement(
+          stockUnitId: stockUnitOf(product).stockUnitId,
+          direction: StockDirection.outbound,
+          qty: 5,
+
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: '8888',
+        ),
+        throwsA(
+          predicate<ArgumentError>(
+            (error) =>
+                error.message.toString().contains('库存不足') &&
+                error.message.toString().contains('先拆箱'),
+          ),
+        ),
+      );
+      expect(stock.stockItem(stockUnitOf(product).stockUnitId)!.quantity, 3);
+      expect(
+        store
+            .eventsForDevice('device-test')
+            .where((event) => event.type == 'stock.moved'),
+        hasLength(1),
+      );
     });
 
     test('盘点按「实盘数量 − 当时库存」计算差额并可多次盘点', () {
       final product = createProduct();
       stock.recordMovement(
-        productId: product.productId,
+        stockUnitId: stockUnitOf(product).stockUnitId,
         direction: StockDirection.inbound,
         qty: 10,
 
@@ -134,7 +178,7 @@ void main() {
       );
 
       final first = stock.recordMovement(
-        productId: product.productId,
+        stockUnitId: stockUnitOf(product).stockUnitId,
         direction: StockDirection.stocktake,
         qty: 7,
         reason: '月度盘点',
@@ -145,10 +189,10 @@ void main() {
       );
       expect(first.qty, 7);
       expect(first.delta, -3);
-      expect(stock.stockItem(product.productId)!.quantity, 7);
+      expect(stock.stockItem(stockUnitOf(product).stockUnitId)!.quantity, 7);
 
       final second = stock.recordMovement(
-        productId: product.productId,
+        stockUnitId: stockUnitOf(product).stockUnitId,
         direction: StockDirection.stocktake,
         qty: 9,
 
@@ -157,10 +201,10 @@ void main() {
         authorizationCode: '8888',
       );
       expect(second.delta, 2);
-      expect(stock.stockItem(product.productId)!.quantity, 9);
+      expect(stock.stockItem(stockUnitOf(product).stockUnitId)!.quantity, 9);
 
       final unchanged = stock.recordMovement(
-        productId: product.productId,
+        stockUnitId: stockUnitOf(product).stockUnitId,
         direction: StockDirection.stocktake,
         qty: 9,
 
@@ -169,8 +213,11 @@ void main() {
         authorizationCode: '8888',
       );
       expect(unchanged.delta, 0);
-      expect(stock.stockItem(product.productId)!.quantity, 9);
-      expect(stock.movementsFor(product.productId), hasLength(4));
+      expect(stock.stockItem(stockUnitOf(product).stockUnitId)!.quantity, 9);
+      expect(
+        stock.movementsFor(stockUnitOf(product).stockUnitId),
+        hasLength(4),
+      );
     });
 
     test('库存等于初始 + Σ(入库 − 出库 + 盘点差额)，且与流水一致', () {
@@ -178,7 +225,7 @@ void main() {
       final sprite = createProduct(sku: 'SKU-002', name: '雪碧');
 
       stock.recordMovement(
-        productId: cola.productId,
+        stockUnitId: stockUnitOf(cola).stockUnitId,
         direction: StockDirection.inbound,
         qty: 10,
 
@@ -187,7 +234,7 @@ void main() {
         authorizationCode: '8888',
       );
       stock.recordMovement(
-        productId: cola.productId,
+        stockUnitId: stockUnitOf(cola).stockUnitId,
         direction: StockDirection.outbound,
         qty: 3,
 
@@ -196,7 +243,7 @@ void main() {
         authorizationCode: '8888',
       );
       stock.recordMovement(
-        productId: cola.productId,
+        stockUnitId: stockUnitOf(cola).stockUnitId,
         direction: StockDirection.stocktake,
         qty: 5,
 
@@ -205,7 +252,16 @@ void main() {
         authorizationCode: '8888',
       );
       stock.recordMovement(
-        productId: sprite.productId,
+        stockUnitId: stockUnitOf(sprite).stockUnitId,
+        direction: StockDirection.inbound,
+        qty: 4,
+
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+      stock.recordMovement(
+        stockUnitId: stockUnitOf(sprite).stockUnitId,
         direction: StockDirection.outbound,
         qty: 4,
 
@@ -223,11 +279,11 @@ void main() {
         (item) => item.product.productId == sprite.productId,
       );
       expect(colaItem.quantity, 5);
-      expect(spriteItem.quantity, -4);
+      expect(spriteItem.quantity, 0);
 
       for (final item in items) {
         final num movementSum = stock
-            .movementsFor(item.product.productId)
+            .movementsFor(item.stockUnit.stockUnitId)
             .fold<num>(0, (sum, movement) => sum + movement.delta);
         expect(item.quantity, movementSum);
       }
@@ -238,7 +294,7 @@ void main() {
 
       expect(
         () => stock.recordMovement(
-          productId: 'missing-product',
+          stockUnitId: 'missing-stock-unit',
           direction: StockDirection.inbound,
           qty: 1,
 
@@ -250,7 +306,7 @@ void main() {
       );
       expect(
         () => stock.recordMovement(
-          productId: product.productId,
+          stockUnitId: stockUnitOf(product).stockUnitId,
           direction: StockDirection.inbound,
           qty: 0,
 
@@ -262,7 +318,7 @@ void main() {
       );
       expect(
         () => stock.recordMovement(
-          productId: product.productId,
+          stockUnitId: stockUnitOf(product).stockUnitId,
           direction: StockDirection.outbound,
           qty: -1,
 
@@ -274,7 +330,7 @@ void main() {
       );
       expect(
         () => stock.recordMovement(
-          productId: product.productId,
+          stockUnitId: stockUnitOf(product).stockUnitId,
           direction: StockDirection.stocktake,
           qty: -1,
 
@@ -297,7 +353,7 @@ void main() {
       final product = createProduct();
       expect(
         () => stock.recordMovement(
-          productId: product.productId,
+          stockUnitId: stockUnitOf(product).stockUnitId,
           direction: StockDirection.stocktake,
           qty: 1,
           operatorId: '店员',
@@ -317,27 +373,27 @@ void main() {
     test('入库、出库不填管理授权码也可记账', () {
       final product = createProduct();
       stock.recordMovement(
-        productId: product.productId,
+        stockUnitId: stockUnitOf(product).stockUnitId,
         direction: StockDirection.inbound,
         qty: 24,
         operatorId: '店员',
         authorizedBy: '',
       );
       stock.recordMovement(
-        productId: product.productId,
+        stockUnitId: stockUnitOf(product).stockUnitId,
         direction: StockDirection.outbound,
         qty: 1,
         operatorId: '店员',
         authorizedBy: '',
       );
-      expect(stock.stockItem(product.productId)!.quantity, 23);
+      expect(stock.stockItem(stockUnitOf(product).stockUnitId)!.quantity, 23);
     });
 
     test('盘点必须填写授权人', () {
       final product = createProduct();
       expect(
         () => stock.recordMovement(
-          productId: product.productId,
+          stockUnitId: stockUnitOf(product).stockUnitId,
           direction: StockDirection.stocktake,
           qty: 5,
           operatorId: '店员',
@@ -357,7 +413,7 @@ void main() {
     test('未填写原因时使用方向名称作为默认原因', () {
       final product = createProduct();
       final record = stock.recordMovement(
-        productId: product.productId,
+        stockUnitId: stockUnitOf(product).stockUnitId,
         direction: StockDirection.inbound,
         qty: 1,
 
@@ -367,6 +423,96 @@ void main() {
       );
       expect(record.reason, '入库');
       expect(record.reference, isEmpty);
+    });
+  });
+
+  group('StockRepository 一货多码与可拆配对', () {
+    test('同 product 多条 StockUnitRecord + StockUnitPairRecord 可用', () {
+      final product = createProduct();
+      final box = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOX',
+        unit: '箱',
+        priceCents: 3500,
+      );
+      final bottle = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOTTLE',
+        unit: '瓶',
+        priceCents: 350,
+      );
+
+      expect(stock.listStockUnits(productId: product.productId), hasLength(2));
+      expect(
+        stock.findStockUnitsByBarcode('BC-BOX').single.stockUnitId,
+        box.stockUnitId,
+      );
+      expect(
+        stock.findStockUnitsByBarcode('BC-BOTTLE').single.stockUnitId,
+        bottle.stockUnitId,
+      );
+
+      final pair = stock.createStockUnitPair(
+        sourceStockUnitId: box.stockUnitId,
+        targetStockUnitId: bottle.stockUnitId,
+        operatorId: '店员',
+      );
+      expect(pair.active, isTrue);
+      expect(pair.sourceStockUnitId, box.stockUnitId);
+      expect(pair.targetStockUnitId, bottle.stockUnitId);
+      expect(
+        stock.listStockUnitPairs(productId: product.productId),
+        hasLength(1),
+      );
+      expect(
+        stock.hasActiveStockUnitPair(box.stockUnitId, bottle.stockUnitId),
+        isTrue,
+      );
+      expect(
+        store.eventsForDevice('device-test').last.type,
+        'stock.unit.pair.created',
+      );
+
+      final removed = stock.removeStockUnitPair(
+        pairId: pair.pairId,
+        reason: '取消配对',
+      );
+      expect(removed.active, isFalse);
+      expect(
+        stock.hasActiveStockUnitPair(box.stockUnitId, bottle.stockUnitId),
+        isFalse,
+      );
+    });
+
+    test('跨商品配对不允许', () {
+      final first = createProduct(sku: 'SKU-001', name: '可口可乐');
+      final second = createProduct(sku: 'SKU-002', name: '雪碧');
+      final firstUnit = stock.createStockUnit(
+        productId: first.productId,
+        barcode: 'BC-1',
+        unit: '瓶',
+        priceCents: 350,
+      );
+      final secondUnit = stock.createStockUnit(
+        productId: second.productId,
+        barcode: 'BC-2',
+        unit: '瓶',
+        priceCents: 350,
+      );
+
+      expect(
+        () => stock.createStockUnitPair(
+          sourceStockUnitId: firstUnit.stockUnitId,
+          targetStockUnitId: secondUnit.stockUnitId,
+        ),
+        throwsA(isA<StockUnitPairException>()),
+      );
+      expect(
+        store
+            .eventsForDevice('device-test')
+            .where((event) => event.type == 'stock.unit.pair.created'),
+        isEmpty,
+      );
     });
   });
 
@@ -395,8 +541,14 @@ void main() {
         storeId: 'store-test',
         deviceId: 'device-test',
       );
-      firstStock.recordMovement(
+      final firstStockUnit = firstStock.createStockUnit(
         productId: product.productId,
+        barcode: product.sku,
+        unit: product.unit,
+        priceCents: product.currentPrice.cents,
+      );
+      firstStock.recordMovement(
+        stockUnitId: firstStockUnit.stockUnitId,
         direction: StockDirection.inbound,
         qty: 6,
 
@@ -405,7 +557,7 @@ void main() {
         authorizationCode: '8888',
       );
       firstStock.recordMovement(
-        productId: product.productId,
+        stockUnitId: firstStockUnit.stockUnitId,
         direction: StockDirection.outbound,
         qty: 2,
 
@@ -418,12 +570,330 @@ void main() {
       final secondDatabase = openLedgerDatabase(path);
       final secondStore = SqliteEventStore(secondDatabase);
       final secondStock = StockRepository.open(secondStore);
-      final item = secondStock.stockItem(product.productId)!;
+      final item = secondStock.stockItem(firstStockUnit.stockUnitId)!;
       expect(item.quantity, 4);
-      expect(secondStock.movementsFor(product.productId), hasLength(2));
+      expect(
+        secondStock.movementsFor(firstStockUnit.stockUnitId),
+        hasLength(2),
+      );
       secondDatabase.dispose();
     } finally {
       await directory.delete(recursive: true);
     }
+  });
+
+  group('StockRepository 拆箱单', () {
+    ({StockUnitRecord source, StockUnitRecord target}) createPair() {
+      final product = createProduct(sku: 'SKU-BOX', name: '可口可乐');
+      final source = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOX',
+        unit: '箱',
+        priceCents: 3500,
+      );
+      final target = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOTTLE',
+        unit: '瓶',
+        priceCents: 350,
+      );
+      stock.createStockUnitPair(
+        sourceStockUnitId: source.stockUnitId,
+        targetStockUnitId: target.stockUnitId,
+        operatorId: '店员',
+      );
+      stock.recordMovement(
+        stockUnitId: source.stockUnitId,
+        direction: StockDirection.inbound,
+        qty: 2,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+      return (source: source, target: target);
+    }
+
+    test('recordStockUnpack 写 stock.unpacked 原子事件并结算库存', () {
+      final pair = createPair();
+
+      final record = stock.recordStockUnpack(
+        sourceStockUnitId: pair.source.stockUnitId,
+        targetStockUnitId: pair.target.stockUnitId,
+        actualQty: 5,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+        note: '实点 5 瓶',
+      );
+
+      final event = store.eventsForDevice('device-test').last;
+      expect(event.type, 'stock.unpacked');
+      expect(event.payload['unpack_id'], record.unpackId);
+      expect(event.payload['source_stock_unit_id'], pair.source.stockUnitId);
+      expect(event.payload['target_stock_unit_id'], pair.target.stockUnitId);
+      expect(event.payload['actual_qty'], 5);
+      expect(event.payload['operator_id'], '店员');
+      expect(event.payload['authorized_by'], '店长');
+      expect(event.payload['note'], '实点 5 瓶');
+      expect(
+        store
+            .eventsForDevice('device-test')
+            .where((event) => event.type == 'stock.moved'),
+        hasLength(1),
+      );
+      expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 1);
+      expect(stock.stockItem(pair.target.stockUnitId)!.quantity, 5);
+      expect(record.sourceStockUnitId, pair.source.stockUnitId);
+      expect(record.targetStockUnitId, pair.target.stockUnitId);
+      expect(record.actualQty, 5);
+      expect(stock.stockUnpacksFor(pair.source.stockUnitId), hasLength(1));
+    });
+
+    test('recordStockUnpack 校验实点 ≥0、0 必填 note、配对与库存前置', () {
+      final pair = createPair();
+
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: -1,
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: '8888',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: 0,
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: '8888',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: 1,
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: 'wrong',
+        ),
+        throwsA(isA<StockPermissionException>()),
+      );
+
+      stock.recordStockUnpack(
+        sourceStockUnitId: pair.source.stockUnitId,
+        targetStockUnitId: pair.target.stockUnitId,
+        actualQty: 2,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+      expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 1);
+      stock.recordStockUnpack(
+        sourceStockUnitId: pair.source.stockUnitId,
+        targetStockUnitId: pair.target.stockUnitId,
+        actualQty: 1,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+      expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 0);
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: 1,
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: '8888',
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('并发：两连接同拆同箱只一笔成功、无超扣负库存', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'wpt-stock-concurrency-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final path = '${directory.path}/ledger.db';
+      final databaseA = openLedgerDatabase(path);
+      addTearDown(databaseA.dispose);
+      final storeA = SqliteEventStore(databaseA);
+      storeA.setMeta(CheckoutPermissions.managerPinMetaKey, '8888');
+      final productsA = ProductRepository(
+        eventStore: storeA,
+        projectionStore: SqliteProjectionStore(storeA),
+        storeId: 'store-test',
+        deviceId: 'device-a',
+      );
+      final stockA = StockRepository(
+        eventStore: storeA,
+        projectionStore: SqliteProjectionStore(storeA),
+        storeId: 'store-test',
+        deviceId: 'device-a',
+      );
+      final product = productsA.createProduct(
+        sku: 'SKU-BOX',
+        name: '可口可乐',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: Money.fromYuan(3.5),
+      );
+      final source = stockA.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOX',
+        unit: '箱',
+        priceCents: 3500,
+      );
+      final target = stockA.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOTTLE',
+        unit: '瓶',
+        priceCents: 350,
+      );
+      stockA.createStockUnitPair(
+        sourceStockUnitId: source.stockUnitId,
+        targetStockUnitId: target.stockUnitId,
+        operatorId: '店员',
+      );
+      stockA.recordMovement(
+        stockUnitId: source.stockUnitId,
+        direction: StockDirection.inbound,
+        qty: 1,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+
+      final databaseB = openLedgerDatabase(path);
+      addTearDown(databaseB.dispose);
+      final storeB = SqliteEventStore(databaseB);
+      final stockB = StockRepository(
+        eventStore: storeB,
+        projectionStore: SqliteProjectionStore(storeB),
+        storeId: 'store-test',
+        deviceId: 'device-b',
+      );
+
+      stockA.recordStockUnpack(
+        sourceStockUnitId: source.stockUnitId,
+        targetStockUnitId: target.stockUnitId,
+        actualQty: 3,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+      expect(stockA.stockItem(source.stockUnitId)!.quantity, 0);
+      expect(stockA.stockItem(target.stockUnitId)!.quantity, 3);
+
+      expect(
+        () => stockB.recordStockUnpack(
+          sourceStockUnitId: source.stockUnitId,
+          targetStockUnitId: target.stockUnitId,
+          actualQty: 3,
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: '8888',
+        ),
+        throwsA(
+          predicate<ArgumentError>(
+            (error) => error.message.toString().contains('库存不足'),
+          ),
+        ),
+      );
+      expect(stockA.stockItem(source.stockUnitId)!.quantity, 0);
+      expect(stockA.stockItem(target.stockUnitId)!.quantity, 3);
+      expect(stockA.listStockUnpacks(), hasLength(1));
+    });
+  });
+
+  group('StockRepository 进货单与成本核算', () {
+    test('recordPurchase 写 purchase.received 并让每行库存单位 +qty', () {
+      final product = createProduct();
+      final unit = stockUnitOf(product);
+      final record = stock.recordPurchase(
+        lines: <PurchaseLine>[
+          PurchaseLine(stockUnitId: unit.stockUnitId, qty: 12),
+        ],
+        totalPaidCents: 12000,
+        note: '首批进货',
+        operatorId: '店员',
+        authorizedBy: '店长',
+      );
+
+      expect(record.purchaseId, isNotEmpty);
+      expect(record.totalPaidCents, 12000);
+      expect(record.note, '首批进货');
+      expect(stock.stockItem(unit.stockUnitId)!.quantity, 12);
+      final events = store.eventsForDevice('device-test');
+      expect(events.last.type, 'purchase.received');
+      expect(events.last.payload['total_paid_cents'], 12000);
+      expect(events.last.payload['lines'], <Object?>[
+        <String, Object?>{'stock_unit_id': unit.stockUnitId, 'qty': 12},
+      ]);
+      expect(stock.listPurchases(), hasLength(1));
+    });
+
+    test('recordPurchase 的 total_paid_cents 可选（缺省 null）', () {
+      final product = createProduct();
+      final unit = stockUnitOf(product);
+      final record = stock.recordPurchase(
+        lines: <PurchaseLine>[
+          PurchaseLine(stockUnitId: unit.stockUnitId, qty: 5),
+        ],
+        operatorId: '店员',
+        authorizedBy: '店长',
+      );
+
+      expect(record.totalPaidCents, isNull);
+      expect(stock.stockItem(unit.stockUnitId)!.quantity, 5);
+    });
+
+    test('cost_accounting_enabled 默认 false，store.settings_updated 控制开关', () {
+      expect(stock.costAccountingEnabled, isFalse);
+      stock.setCostAccountingEnabled(true);
+      expect(stock.costAccountingEnabled, isTrue);
+      final event = store.eventsForDevice('device-test').last;
+      expect(event.type, 'store.settings_updated');
+      expect(event.payload['key'], 'cost_accounting_enabled');
+      expect(event.payload['value'], isTrue);
+      stock.setCostAccountingEnabled(false);
+      expect(stock.costAccountingEnabled, isFalse);
+    });
+
+    test('costAccountingSummary 只读汇总 total_paid_cents 与按库存单位简单平均', () {
+      final product = createProduct();
+      final unit = stockUnitOf(product);
+      stock.recordPurchase(
+        lines: <PurchaseLine>[
+          PurchaseLine(stockUnitId: unit.stockUnitId, qty: 10),
+        ],
+        totalPaidCents: 10000,
+        operatorId: '店员',
+        authorizedBy: '店长',
+      );
+      stock.recordPurchase(
+        lines: <PurchaseLine>[
+          PurchaseLine(stockUnitId: unit.stockUnitId, qty: 20),
+        ],
+        totalPaidCents: 20000,
+        operatorId: '店员',
+        authorizedBy: '店长',
+      );
+
+      final summary = stock.costAccountingSummary();
+      expect(summary.totalPaidCents, 30000);
+      expect(summary.rows, hasLength(1));
+      expect(summary.rows.single.totalQty, 30);
+      expect(summary.rows.single.averageCents, 1000.0);
+      expect(stock.stockItem(unit.stockUnitId)!.quantity, 30);
+    });
   });
 }

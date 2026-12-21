@@ -6,7 +6,7 @@ String eventIdFor(int ordinal) =>
 
 Map<String, Object?> movementPayload(int index) => <String, Object?>{
   'movement_id': 'movement-$index',
-  'product_id': 'product-1',
+  'stock_unit_id': 'product-1',
   'direction': 'in',
   'qty': 1,
   'reason': 'test',
@@ -99,7 +99,7 @@ List<LedgerEvent> buildDemoEvents() {
       seq: 1,
       payload: <String, Object?>{
         'movement_id': 'movement-in-1',
-        'product_id': 'product-1',
+        'stock_unit_id': 'product-1',
         'direction': 'in',
         'qty': 10,
         'reason': 'purchase',
@@ -113,7 +113,7 @@ List<LedgerEvent> buildDemoEvents() {
       seq: 2,
       payload: <String, Object?>{
         'movement_id': 'movement-out-1',
-        'product_id': 'product-1',
+        'stock_unit_id': 'product-1',
         'direction': 'out',
         'qty': 2,
         'reason': 'sale',

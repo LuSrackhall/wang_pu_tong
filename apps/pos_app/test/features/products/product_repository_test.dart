@@ -64,7 +64,7 @@ void main() {
       expect(events.first.type, 'product.created');
       final moved = events.last;
       expect(moved.type, 'stock.moved');
-      expect(moved.payload['product_id'], product.productId);
+      expect(moved.payload['stock_unit_id'], product.productId);
       expect(moved.payload['direction'], 'in');
       expect(moved.payload['qty'], 12);
       expect(moved.payload['delta'], 12);

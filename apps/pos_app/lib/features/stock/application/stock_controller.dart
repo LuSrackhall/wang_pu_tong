@@ -13,10 +13,9 @@ class StockController extends AsyncNotifier<List<StockItem>> {
   }
 
   Future<StockMovementRecord> recordMovement({
-    required String productId,
+    required String stockUnitId,
     required StockDirection direction,
     required num qty,
-    String? formId,
     required String operatorId,
     required String authorizedBy,
     required String authorizationCode,
@@ -25,10 +24,9 @@ class StockController extends AsyncNotifier<List<StockItem>> {
   }) async {
     final repository = await ref.read(stockRepositoryProvider.future);
     final record = repository.recordMovement(
-      productId: productId,
+      stockUnitId: stockUnitId,
       direction: direction,
       qty: qty,
-      formId: formId,
       operatorId: operatorId,
       authorizedBy: authorizedBy,
       authorizationCode: authorizationCode,
@@ -39,27 +37,129 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     return record;
   }
 
-  Future<StockMovementRecord> recordStocktake({
-    required String productId,
-    required List<StockMovementLine> entries,
+  Future<StockUnpackRecord> recordStockUnpack({
+    required String sourceStockUnitId,
+    required String targetStockUnitId,
+    required int actualQty,
     required String operatorId,
     required String authorizedBy,
-    required String authorizationCode,
-    String? reason,
-    String reference = '',
+    String authorizationCode = '',
+    String? note,
   }) async {
     final repository = await ref.read(stockRepositoryProvider.future);
-    final record = repository.recordStocktake(
-      productId: productId,
-      entries: entries,
+    final record = repository.recordStockUnpack(
+      sourceStockUnitId: sourceStockUnitId,
+      targetStockUnitId: targetStockUnitId,
+      actualQty: actualQty,
       operatorId: operatorId,
       authorizedBy: authorizedBy,
       authorizationCode: authorizationCode,
-      reason: reason,
-      reference: reference,
+      note: note,
+    );
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
+    ref.invalidate(stockUnpacksProvider);
+    return record;
+  }
+
+  Future<StockUnitRecord> createStockUnit({
+    required String productId,
+    required String barcode,
+    required String unit,
+    required int priceCents,
+    String? operatorId,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.createStockUnit(
+      productId: productId,
+      barcode: barcode,
+      unit: unit,
+      priceCents: priceCents,
+      operatorId: operatorId,
+    );
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
+    ref.invalidate(stockUnitsProvider(productId));
+    return record;
+  }
+
+  Future<StockUnitRecord> updateStockUnit({
+    required String stockUnitId,
+    String? barcode,
+    String? unit,
+    int? priceCents,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.updateStockUnit(
+      stockUnitId: stockUnitId,
+      barcode: barcode,
+      unit: unit,
+      priceCents: priceCents,
     );
     state = AsyncData<List<StockItem>>(repository.listStockItems());
     return record;
+  }
+
+  Future<StockUnitRecord> deactivateStockUnit(
+    String stockUnitId, {
+    String? reason,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.deactivateStockUnit(stockUnitId, reason: reason);
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
+    return record;
+  }
+
+  Future<StockUnitPairRecord> createStockUnitPair({
+    required String sourceStockUnitId,
+    required String targetStockUnitId,
+    String? operatorId,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.createStockUnitPair(
+      sourceStockUnitId: sourceStockUnitId,
+      targetStockUnitId: targetStockUnitId,
+      operatorId: operatorId,
+    );
+    ref.invalidate(stockUnitPairsProvider);
+    return record;
+  }
+
+  Future<StockUnitPairRecord> removeStockUnitPair({
+    required String pairId,
+    String? reason,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.removeStockUnitPair(
+      pairId: pairId,
+      reason: reason,
+    );
+    ref.invalidate(stockUnitPairsProvider);
+    return record;
+  }
+
+  Future<PurchaseRecord> recordPurchase({
+    required List<PurchaseLine> lines,
+    int? totalPaidCents,
+    String? note,
+    required String operatorId,
+    required String authorizedBy,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.recordPurchase(
+      lines: lines,
+      totalPaidCents: totalPaidCents,
+      note: note,
+      operatorId: operatorId,
+      authorizedBy: authorizedBy,
+    );
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
+    return record;
+  }
+
+  Future<void> setCostAccountingEnabled(bool enabled) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    repository.setCostAccountingEnabled(enabled);
+    ref.invalidate(costAccountingEnabledProvider);
+    ref.invalidate(costAccountingSummaryProvider);
   }
 }
 
@@ -67,23 +167,70 @@ final stockProvider = AsyncNotifierProvider<StockController, List<StockItem>>(
   StockController.new,
 );
 
-/// 单个商品的库存视图；库存列表变化时自动重读投影。
-final stockItemProvider = FutureProvider.family<StockItem?, String>((
+/// 成本核算可选模块是否启用（`cost_accounting_enabled`，默认 false）。
+final costAccountingEnabledProvider = FutureProvider<bool>((Ref ref) async {
+  ref.watch(stockProvider);
+  final repository = await ref.watch(stockRepositoryProvider.future);
+  return repository.costAccountingEnabled;
+});
+
+/// 成本核算可选模块的只读汇总。
+final costAccountingSummaryProvider = FutureProvider<CostAccountingSummary>((
   Ref ref,
-  String productId,
 ) async {
   ref.watch(stockProvider);
   final repository = await ref.watch(stockRepositoryProvider.future);
-  return repository.stockItem(productId);
+  return repository.costAccountingSummary();
 });
 
-/// 单个商品的库存流水（按发生顺序升序）。
+/// 单个库存单位的库存视图；库存列表变化时自动重读投影。
+final stockItemProvider = FutureProvider.family<StockItem?, String>((
+  Ref ref,
+  String stockUnitId,
+) async {
+  ref.watch(stockProvider);
+  final repository = await ref.watch(stockRepositoryProvider.future);
+  return repository.stockItem(stockUnitId);
+});
+
+/// 单个库存单位的库存流水（按发生顺序升序）。
 final stockMovementsProvider =
     FutureProvider.family<List<StockMovementRecord>, String>((
+      Ref ref,
+      String stockUnitId,
+    ) async {
+      ref.watch(stockProvider);
+      final repository = await ref.watch(stockRepositoryProvider.future);
+      return repository.movementsFor(stockUnitId);
+    });
+
+/// 指定商品下的库存单位列表。
+final stockUnitsProvider = FutureProvider.family<List<StockUnitRecord>, String>(
+  (Ref ref, String productId) async {
+    ref.watch(stockProvider);
+    final repository = await ref.watch(stockRepositoryProvider.future);
+    return repository.listStockUnits(productId: productId);
+  },
+);
+
+/// 指定库存单位相关的拆箱单列表。
+final stockUnpacksProvider =
+    FutureProvider.family<List<StockUnpackRecord>, String>((
+      Ref ref,
+      String stockUnitId,
+    ) async {
+      ref.watch(stockProvider);
+      final repository = await ref.watch(stockRepositoryProvider.future);
+      return repository.stockUnpacksFor(stockUnitId);
+    });
+
+/// 指定商品下的可拆配对列表。
+final stockUnitPairsProvider =
+    FutureProvider.family<List<StockUnitPairRecord>, String>((
       Ref ref,
       String productId,
     ) async {
       ref.watch(stockProvider);
       final repository = await ref.watch(stockRepositoryProvider.future);
-      return repository.movementsFor(productId);
+      return repository.listStockUnitPairs(productId: productId);
     });

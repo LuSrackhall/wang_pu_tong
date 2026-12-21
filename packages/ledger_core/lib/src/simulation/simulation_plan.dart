@@ -563,7 +563,7 @@ Map<String, Object?> _stockMovePayload(
   final direction = <String>['in', 'out', 'adjust'][random.nextInt(3)];
   return <String, Object?>{
     'movement_id': 'movement-$deviceIndex-$opIndex',
-    'product_id': 'product-$deviceIndex-1',
+    'stock_unit_id': 'stock-unit-$deviceIndex-1',
     'direction': direction,
     'qty': 1 + random.nextInt(20),
     'reason': direction == 'in' ? 'purchase' : 'simulation',

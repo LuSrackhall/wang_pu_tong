@@ -50,6 +50,7 @@ void main() {
       category: '饮料',
       unit: '瓶',
       initialPrice: Money.fromYuan(10),
+      initialStock: 10,
     );
     final shift = shifts.openShift(
       operatorId: '店员',

@@ -190,7 +190,7 @@ void _appendStockWithDelta(
     type: 'stock.moved',
     payload: <String, Object?>{
       'movement_id': movementId,
-      'product_id': productId,
+      'stock_unit_id': productId,
       'direction': direction,
       'qty': qty,
       'delta': delta,
