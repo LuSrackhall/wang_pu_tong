@@ -29,7 +29,8 @@ final class LedgerProjectionSnapshot {
   /// v5：库存模型重构库存单位核心模型（StockUnitProjection 快照节）。
   /// v6：库存模型重构拆箱单投影（StockUnitProjection 的 stock_unpacks 快照节）。
   /// v7：库存模型重构进货单与店铺设置投影（purchases / settings 快照节）。
-  static const int currentSchemaVersion = 7;
+  /// v8：店铺设置投影按 HLC 决胜（value_versions 快照节）。
+  static const int currentSchemaVersion = 8;
 
   final int schemaVersion;
   final Hlc? watermark;

@@ -146,6 +146,28 @@ void main() {
       expect(disabled.settings.costAccountingEnabled, isFalse);
     });
 
+    test('store.settings_updated 同键按 HLC 决胜，晚到的低 HLC 事件不覆盖', () {
+      final earlier = _event('store.settings_updated', <String, Object?>{
+        'key': 'cost_accounting_enabled',
+        'value': true,
+        'operator_id': 'op-1',
+      });
+      final later = _event('store.settings_updated', <String, Object?>{
+        'key': 'cost_accounting_enabled',
+        'value': false,
+        'operator_id': 'op-1',
+      });
+
+      final projection = LedgerProjection();
+      projection.apply(later);
+      projection.apply(earlier);
+      expect(projection.settings.costAccountingEnabled, isFalse);
+
+      final restored = LedgerProjection.fromSnapshot(projection.snapshot());
+      restored.apply(earlier);
+      expect(restored.settings.costAccountingEnabled, isFalse);
+    });
+
     test('snapshot 往返保留 purchases 与 settings', () {
       final projection = LedgerProjection.rebuild(<LedgerEvent>[
         _event('stock.unit.created', _created()),

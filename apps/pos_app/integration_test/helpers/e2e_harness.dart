@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show HitTestEntry, HitTestResult;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
@@ -126,7 +127,16 @@ Finder firstVerticalScrollable() {
 /// 轮番做，且 ensureVisible/pumpAndSettle 之后还要复检 finder 仍在——期间
 /// viewInsets 仍可变把刚对齐的字段再次裁掉，不在就回到循环继续找，不能
 /// 当成功直接返回（return-authorized-by-field 30 秒超时复发）。
-Future<void> _ensureBuilt(WidgetTester tester, Finder finder) async {
+///
+/// [requireHitTest] 为 false 时只要求 [finder] 已构建并滚入视口（reveal 断言前
+/// 的可见性准备）；点击、输入路径保持默认 true——iOS 软键盘弹出后视口缩小，
+/// 长文本（如 feedback-package-preview-text，850 高）的中心点被裁到视口外，
+/// 中心命中校验永远不成立，会在本循环里空转到 watchdog 300s 终止。
+Future<void> _ensureBuilt(
+  WidgetTester tester,
+  Finder finder, {
+  bool requireHitTest = true,
+}) async {
   for (int i = 0; i < 300; i++) {
     await tester.pump(const Duration(milliseconds: 100));
     if (finder.evaluate().isEmpty) {
@@ -141,11 +151,48 @@ Future<void> _ensureBuilt(WidgetTester tester, Finder finder) async {
     } on Object {
       // 不在可滚动容器里，无需滚动。
     }
-    if (finder.evaluate().isNotEmpty) {
+    if (finder.evaluate().isNotEmpty &&
+        (!requireHitTest || _isHitTestable(tester, finder.first))) {
       return;
     }
   }
   fail('pumpUntilVisible 超时（30 秒）：$finder');
+}
+
+/// 校验控件中心点确实能被指针命中，排除被 AppBar 遮挡或裁出视口的情况。
+///
+/// 与 WidgetController.tap 的 warnIfMissed 判定一致：命中路径里要包含控件自身的
+/// RenderBox（或其祖先）。不能用内容区滚动视口矩形做裁剪判定，否则底部导航等
+/// 滚动容器之外的控件会被误判为不可命中。
+bool _isHitTestable(WidgetTester tester, Finder finder) {
+  final RenderBox? box = tester.renderObjectList<RenderBox>(finder).firstOrNull;
+  if (box == null || !box.hasSize) {
+    return false;
+  }
+  final Offset center = tester.getCenter(finder, warnIfMissed: false);
+  final HitTestResult result = tester.hitTestOnBinding(center);
+  return result.path.any(
+    (HitTestEntry entry) => _isRenderObjectAncestor(box, entry.target),
+  );
+}
+
+bool _isRenderObjectAncestor(RenderObject box, Object target) {
+  if (target == box) {
+    return true;
+  }
+  if (target is! RenderObject) {
+    return false;
+  }
+  for (
+    RenderObject? current = target.parent;
+    current != null;
+    current = current.parent
+  ) {
+    if (current == box) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// 把列表滚回顶部并按视口高度向下扫描，直到 [finder] 命中或扫到底。
@@ -174,12 +221,16 @@ Future<void> _scrollToFinder(WidgetTester tester, Finder finder) async {
 
 /// 把 [finder] 命中的控件滚进视口（不点击），用于断言前的可见性准备。
 Future<void> revealFinder(WidgetTester tester, Finder finder) {
-  return _ensureBuilt(tester, finder);
+  return _ensureBuilt(tester, finder, requireHitTest: false);
 }
 
 /// 按 `ValueKey<String>` 把控件滚进视口（不点击）。
 Future<void> revealByKey(WidgetTester tester, String key) {
-  return _ensureBuilt(tester, find.byKey(ValueKey<String>(key)));
+  return _ensureBuilt(
+    tester,
+    find.byKey(ValueKey<String>(key)),
+    requireHitTest: false,
+  );
 }
 
 /// 按 `ValueKey<String>` 点击并等待界面稳定。
