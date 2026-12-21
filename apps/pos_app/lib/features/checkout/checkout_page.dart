@@ -72,6 +72,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!TickerMode.valuesOf(context).enabled) {
+      if (_scannerOpen) {
+        setState(() => _scannerOpen = false);
+      }
       setState(() => _lastCheckoutResult = null);
     }
   }

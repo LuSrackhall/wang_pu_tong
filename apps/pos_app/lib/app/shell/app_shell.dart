@@ -1,9 +1,12 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/scanner/barcode_scan_session.dart';
 import '../../features/settings/application/staff_role_controller.dart';
 import '../../features/settings/domain/staff_role.dart';
 
@@ -179,6 +182,7 @@ class AppShell extends ConsumerWidget {
   }
 
   void _onDestinationSelected(int index) {
+    unawaited(BarcodeScanSession.instance.suspendActive());
     navigationShell.goBranch(
       index,
       initialLocation: index == navigationShell.currentIndex,
