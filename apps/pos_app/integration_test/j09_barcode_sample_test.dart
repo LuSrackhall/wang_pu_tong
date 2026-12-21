@@ -36,6 +36,7 @@ void main() {
         category: '饮料',
         unit: '瓶',
         price: '2.50',
+        initialStock: '10',
       );
     });
 

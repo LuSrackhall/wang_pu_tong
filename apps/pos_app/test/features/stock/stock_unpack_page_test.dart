@@ -93,6 +93,12 @@ void main() {
     await pumpPage(tester, pair.source.stockUnitId);
 
     expect(find.text('拆箱单'), findsWidgets);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('可口可乐（条码 BC-BOTTLE · 瓶）').last);
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey<String>('stock-unpack-actual-qty-field')),
       '5',
@@ -119,6 +125,30 @@ void main() {
     expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 1);
     expect(stock.stockItem(pair.target.stockUnitId)!.quantity, 5);
     expect(stock.stockUnpacksFor(pair.source.stockUnitId), hasLength(1));
+  });
+
+  testWidgets('拆箱单页实点 0 未填备注被表单校验拦截', (WidgetTester tester) async {
+    final pair = createPair();
+    await pumpPage(tester, pair.source.stockUnitId);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('可口可乐（条码 BC-BOTTLE · 瓶）').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('stock-unpack-actual-qty-field')),
+      '0',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-submit-button')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('实点数量为 0 时必须填写备注'), findsOneWidget);
+    expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 2);
+    expect(stock.stockItem(pair.target.stockUnitId)!.quantity, 0);
   });
 
   testWidgets('库存页有拆箱单入口', (WidgetTester tester) async {

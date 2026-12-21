@@ -1,4 +1,4 @@
-// J18 无初始库存商品收银：库存不足警告 → 现金结账 → 负库存展示。
+// J18 无初始库存商品收银：库存不足提示 → 结账被拒绝（负库存规则：不得负库存）。
 //
 // 走真实 App（app.main()）与真实 SQLite 账本（getApplicationSupportDirectory 下
 // wang_pu_tong_ledger.db），不 override 任何 provider。
@@ -20,7 +20,7 @@ void main() {
     await resetLedger();
   });
 
-  testWidgets('J18 无初始库存商品收银 → 库存不足警告 → 现金结账 → 负库存', (
+  testWidgets('J18 无初始库存商品收银 → 库存不足提示 → 结账被拒绝（不得负库存）', (
     WidgetTester tester,
   ) async {
     final JourneyDriver driver = JourneyDriver(tester, journey: 'j18');
@@ -45,55 +45,61 @@ void main() {
       );
     });
 
-    await driver.step('条码加购，收银行显示库存不足警告', () async {
+    await driver.step('条码加购，收银行显示库存不足提示', () async {
       await tapByKey(tester, 'nav-checkout');
       await addProductToCartByBarcode(tester, _barcode);
-      final String productId = checkoutLineProductId(tester);
+      final String stockUnitId = checkoutLineProductId(tester);
       await pumpUntilVisible(
         tester,
-        find.byKey(ValueKey<String>('checkout-stock-warning-$productId')),
+        find.byKey(ValueKey<String>('checkout-stock-warning-$stockUnitId')),
       );
       expect(
         tester
             .widget<Text>(
-              find.byKey(ValueKey<String>('checkout-stock-warning-$productId')),
+              find.byKey(
+                ValueKey<String>('checkout-stock-warning-$stockUnitId'),
+              ),
             )
             .data,
-        '库存不足：当前库存 0 件，本单 1 件',
+        '库存不足：当前库存 0 件，本单 1 件，请先拆箱',
       );
       expectCheckoutTotal(tester, '¥3.50');
     });
 
-    await driver.step('现金结账，允许负库存', () async {
+    await driver.step('现金结账被拒绝：库存不足，请先拆箱', () async {
       await tapByKey(tester, 'checkout-pay');
       await pumpUntilVisible(tester, find.text('结账收款'));
       await tapByKey(tester, 'checkout-payment-confirm');
-      await pumpUntilVisible(tester, find.text('结账成功：¥3.50'));
-      expect(find.text('购物车为空'), findsOneWidget);
+      await pumpUntilVisible(tester, find.text('库存不足：当前库存 0，本单 1，请先拆箱'));
+      expect(find.text('结账成功：¥3.50'), findsNothing);
     });
 
-    await driver.step('库存 Tab 显示 -1 件负库存', () async {
+    await driver.step('库存 Tab 仍为 0 瓶，无负库存', () async {
       await tapByKey(tester, 'nav-inventory');
       await pumpUntilVisible(tester, find.text(_productName));
-      final String productId = _productIdOf(tester);
+      final String stockUnitId = _stockUnitIdOf(tester);
       expect(
         tester
             .widget<Text>(
-              find.byKey(ValueKey<String>('stock-quantity-$productId')),
+              find.byKey(ValueKey<String>('stock-quantity-$stockUnitId')),
             )
             .data,
-        '-1 瓶',
+        '0 瓶',
       );
       expect(
-        find.byKey(ValueKey<String>('stock-negative-label-$productId')),
-        findsOneWidget,
+        find.byWidgetPredicate((Widget widget) {
+          final Key? key = widget.key;
+          return key is ValueKey<String> &&
+              key.value.startsWith('stock-negative-label-');
+        }),
+        findsNothing,
       );
     });
   });
 }
 
-/// 从库存列表的 tile key 中读出当前商品的 productId。
-String _productIdOf(WidgetTester tester) {
+/// 从库存列表的 tile key 中读出当前库存单位的 stockUnitId。
+String _stockUnitIdOf(WidgetTester tester) {
   final Finder tiles = find.byWidgetPredicate((Widget widget) {
     final Key? key = widget.key;
     return key is ValueKey<String> && key.value.startsWith('stock-tile-');

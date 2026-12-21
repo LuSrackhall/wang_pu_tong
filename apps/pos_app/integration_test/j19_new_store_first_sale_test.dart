@@ -37,7 +37,7 @@ void main() {
       );
     });
 
-    await driver.step('收银页空购物车直接新建商品（条码 6901234567892、初始库存 100）', () async {
+    await driver.step('收银页空购物车直接新建商品（条码 6901234567892）', () async {
       await tapByKey(tester, 'checkout-new-product');
       await pumpUntilVisible(
         tester,
@@ -48,9 +48,35 @@ void main() {
       await enterTextByKey(tester, 'product-category-field', '饮料');
       await enterTextByKey(tester, 'product-unit-field', '瓶');
       await enterTextByKey(tester, 'product-price-field', '3.5');
-      await enterTextByKey(tester, 'product-initial-stock-field', '100');
       await tapByKey(tester, 'product-save-button');
       await pumpUntilVisible(tester, find.text(_productName));
+      expectCheckoutTotal(tester, '¥3.50');
+    });
+
+    await driver.step('建库存单位并入库 100 瓶 → 条码加购重新入车', () async {
+      await tapByKey(tester, 'nav-products');
+      await openStockUnitPageViaUi(tester, _productName);
+      await createStockUnitViaUi(
+        tester,
+        barcode: _barcode,
+        unit: '瓶',
+        price: '3.5',
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await recordStockInboundForStockUnitViaUi(
+        tester,
+        productName: _productName,
+        barcode: _barcode,
+        unit: '瓶',
+        qty: '100',
+      );
+      await tapByKey(tester, 'nav-checkout');
+      final String productId = checkoutLineProductId(tester);
+      await tapByKey(tester, 'checkout-remove-$productId');
+      await addProductToCartByBarcode(tester, _barcode);
       expectCheckoutTotal(tester, '¥3.50');
     });
 

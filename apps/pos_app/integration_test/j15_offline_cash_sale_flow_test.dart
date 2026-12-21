@@ -38,6 +38,7 @@ void main() {
         category: '',
         unit: '件',
         price: '3.5',
+        initialStock: '10',
       );
     });
 

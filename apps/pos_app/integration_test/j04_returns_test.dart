@@ -41,6 +41,7 @@ void main() {
         category: '烘焙',
         unit: '袋',
         price: '8.00',
+        initialStock: '10',
       );
     });
 

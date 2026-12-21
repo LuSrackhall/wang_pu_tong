@@ -11,7 +11,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ledger_core/ledger_core.dart';
+import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'e2e_harness.dart';
@@ -145,7 +145,8 @@ Future<String> createStoreFromSettings(WidgetTester tester) async {
   return after;
 }
 
-/// 建品：在商品页走 UI 新建商品（SKU/条码、名称、分类、单位、初始售价）。
+/// 建品：在商品页走 UI 新建商品（SKU/条码、名称、分类、单位、初始售价），
+/// 并建同条码同单位的库存单位；[initialStock] 非空时再走库存入库录入期初库存。
 Future<void> createProductViaUi(
   WidgetTester tester, {
   required String sku,
@@ -153,6 +154,7 @@ Future<void> createProductViaUi(
   String category = '',
   String unit = '件',
   required String price,
+  String initialStock = '',
 }) async {
   await tapByKey(tester, 'nav-products');
   await pumpUntilVisible(
@@ -171,6 +173,23 @@ Future<void> createProductViaUi(
   await enterTextByKey(tester, 'product-price-field', price);
   await tapByKey(tester, 'product-save-button');
   await pumpUntilVisible(tester, find.text(name));
+
+  await openStockUnitPageViaUi(tester, name);
+  await createStockUnitViaUi(tester, barcode: sku, unit: unit, price: price);
+  await tester.pageBack();
+  await tester.pumpAndSettle();
+  await tester.pageBack();
+  await tester.pumpAndSettle();
+
+  if (initialStock.isNotEmpty) {
+    await recordStockInboundForStockUnitViaUi(
+      tester,
+      productName: name,
+      barcode: sku,
+      unit: unit,
+      qty: initialStock,
+    );
+  }
 }
 
 /// 收银前开班：在收银页顶部班次条点「开班」并提交。
@@ -234,4 +253,212 @@ void expectCheckoutTotal(WidgetTester tester, String expected) {
     find.byKey(const ValueKey<String>('checkout-total')),
   );
   expect(total.data, expected);
+}
+
+/// 读取真实账本 SQLite 里的全部事件（按 HLC 升序），供 E2E 断言事件快照。
+Future<List<LedgerEvent>> readLedgerEvents() async {
+  final Directory directory = await getApplicationSupportDirectory();
+  final database = openLedgerDatabase(
+    '${directory.path}/$ledgerDatabaseFileName',
+  );
+  try {
+    final SqliteEventStore store = SqliteEventStore(database);
+    return store.eventsByHlc(limit: 5000);
+  } finally {
+    database.dispose();
+  }
+}
+
+/// 按商品名称找 product.created 的 product_id。
+String productIdByName(List<LedgerEvent> events, String name) {
+  for (final LedgerEvent event in events) {
+    if (event.type == 'product.created' && event.payload['name'] == name) {
+      return event.payload['product_id']! as String;
+    }
+  }
+  throw StateError('未找到商品：$name');
+}
+
+/// 按条码找 stock.unit.created 的 stock_unit_id。
+String stockUnitIdByBarcode(List<LedgerEvent> events, String barcode) {
+  for (final LedgerEvent event in events) {
+    if (event.type == 'stock.unit.created' &&
+        event.payload['barcode'] == barcode) {
+      return event.payload['stock_unit_id']! as String;
+    }
+  }
+  throw StateError('未找到库存单位：$barcode');
+}
+
+/// 全部 stock.unpacked 事件 payload（按事件顺序）。
+List<Map<String, Object?>> stockUnpackedPayloads(List<LedgerEvent> events) {
+  return <Map<String, Object?>>[
+    for (final LedgerEvent event in events)
+      if (event.type == 'stock.unpacked')
+        Map<String, Object?>.from(event.payload),
+  ];
+}
+
+/// 库存单位下拉选项的显示文本（库存单位管理页与库存变动页共用）。
+String stockUnitOptionLabel(String productName, String barcode, String unit) =>
+    '$productName（条码 $barcode · $unit）';
+
+/// 从商品列表进入某商品的库存单位管理页。
+Future<void> openStockUnitPageViaUi(
+  WidgetTester tester,
+  String productName,
+) async {
+  await tapByText(tester, productName);
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('product-stock-units-manage')),
+  );
+  await tapByKey(tester, 'product-stock-units-manage');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('stock-unit-add-button')),
+  );
+}
+
+/// 在库存单位管理页新增一个库存单位（库存单位 = 条码 + 单位 + 独立售价）。
+Future<void> createStockUnitViaUi(
+  WidgetTester tester, {
+  required String barcode,
+  required String unit,
+  required String price,
+}) async {
+  await tapByKey(tester, 'stock-unit-add-button');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('stock-unit-barcode-field')),
+  );
+  await enterTextByKey(tester, 'stock-unit-barcode-field', barcode);
+  await enterTextByKey(tester, 'stock-unit-unit-field', unit);
+  await enterTextByKey(tester, 'stock-unit-price-field', price);
+  await tapByKey(tester, 'stock-unit-save-button');
+  await pumpUntilVisible(tester, find.text('条码 $barcode · $unit'));
+}
+
+/// 在库存单位管理页新增可拆配对（source → target）。
+Future<void> addStockUnitPairViaUi(
+  WidgetTester tester, {
+  required String sourceBarcode,
+  required String sourceUnit,
+  required String targetBarcode,
+  required String targetUnit,
+}) async {
+  await tapByKey(tester, 'stock-unit-pair-add-button');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('stock-unit-pair-source-field')),
+  );
+  await tapByKey(tester, 'stock-unit-pair-source-field');
+  await tester.tap(find.text('$sourceBarcode · $sourceUnit').last);
+  await tester.pumpAndSettle();
+  await tapByKey(tester, 'stock-unit-pair-target-field');
+  await tester.tap(find.text('$targetBarcode · $targetUnit').last);
+  await tester.pumpAndSettle();
+  await tapByKey(tester, 'stock-unit-pair-save-button');
+  await pumpUntilVisible(
+    tester,
+    find.text('$sourceBarcode · $sourceUnit → $targetBarcode · $targetUnit'),
+  );
+}
+
+/// 库存变动页：在库存单位下拉里选择指定库存单位。
+Future<void> selectStockUnitInMovement(
+  WidgetTester tester, {
+  required String productName,
+  required String barcode,
+  required String unit,
+}) async {
+  await tapByKey(tester, 'stock-product-field');
+  await tester.tap(
+    find.text(stockUnitOptionLabel(productName, barcode, unit)).last,
+  );
+  await tester.pumpAndSettle();
+}
+
+/// 库存变动页：按库存单位入库并提交。
+Future<void> recordStockInboundForStockUnitViaUi(
+  WidgetTester tester, {
+  required String productName,
+  required String barcode,
+  required String unit,
+  required String qty,
+  String operatorId = '店员',
+}) async {
+  await tapByKey(tester, 'nav-inventory');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('stock-movement-fab')),
+  );
+  await tapByKey(tester, 'stock-movement-fab');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('stock-product-field')),
+  );
+  await selectStockUnitInMovement(
+    tester,
+    productName: productName,
+    barcode: barcode,
+    unit: unit,
+  );
+  await tapByKey(tester, 'stock-direction-in');
+  await enterTextByKey(tester, 'stock-qty-field', qty);
+  await enterTextByKey(tester, 'stock-operator-field', operatorId);
+  await tapByKey(tester, 'stock-submit-button');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('stock-movement-fab')),
+  );
+}
+
+/// 库存详情页：填拆箱单（目标库存单位 → 实点 N → 操作人 / 授权人 / 管理授权码）并确认。
+Future<void> recordStockUnpackViaUi(
+  WidgetTester tester, {
+  required String productName,
+  required String targetBarcode,
+  required String targetUnit,
+  required String actualQty,
+  required String note,
+  String operatorId = '店员',
+  String authorizedBy = '店长',
+  String authorizationCode = '8888',
+}) async {
+  await tapByKey(tester, 'stock-unpack-button');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+  );
+  await tapByKey(tester, 'stock-unpack-target-field');
+  await tester.tap(
+    find
+        .text(stockUnitOptionLabel(productName, targetBarcode, targetUnit))
+        .last,
+  );
+  await tester.pumpAndSettle();
+  await enterTextByKey(tester, 'stock-unpack-actual-qty-field', actualQty);
+  await enterTextByKey(tester, 'stock-unpack-note-field', note);
+  await enterTextByKey(tester, 'stock-unpack-operator-field', operatorId);
+  await enterTextByKey(tester, 'stock-unpack-authorizer-field', authorizedBy);
+  await enterTextByKey(tester, 'stock-unpack-pin-field', authorizationCode);
+  await tapByKey(tester, 'stock-unpack-submit-button');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('stock-unpack-button')),
+  );
+}
+
+/// 断言库存页某库存单位的当前库存文本（如「10 条」）。
+Future<void> expectStockQuantity(
+  WidgetTester tester,
+  String stockUnitId,
+  String expected,
+) async {
+  final Finder finder = find.byKey(
+    ValueKey<String>('stock-quantity-$stockUnitId'),
+  );
+  await revealFinder(tester, finder);
+  expect(tester.widget<Text>(finder).data, expected);
 }
