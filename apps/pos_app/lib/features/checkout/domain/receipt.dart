@@ -10,8 +10,6 @@ final class ReceiptLine {
     required this.qty,
     required this.unitPrice,
     required this.total,
-    this.formNameSnapshot,
-    this.formPathSnapshot,
   });
 
   final String name;
@@ -19,8 +17,6 @@ final class ReceiptLine {
   final num qty;
   final Money unitPrice;
   final Money total;
-  final String? formNameSnapshot;
-  final List<String>? formPathSnapshot;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'name': name,
@@ -30,8 +26,6 @@ final class ReceiptLine {
     'unit_price_cents': unitPrice.cents,
     'total': total.toYuan(),
     'total_cents': total.cents,
-    if (formNameSnapshot != null) 'form_name_snapshot': formNameSnapshot,
-    if (formPathSnapshot != null) 'form_path_snapshot': formPathSnapshot,
   };
 }
 
@@ -61,13 +55,11 @@ final class ReceiptDocument {
       lines: List<ReceiptLine>.unmodifiable(<ReceiptLine>[
         for (final line in draft.lines)
           ReceiptLine(
-            name: line.displayName,
+            name: line.name,
             sku: line.sku,
             qty: line.qty,
             unitPrice: line.unitPrice,
             total: line.total,
-            formNameSnapshot: line.formNameSnapshot,
-            formPathSnapshot: line.formPathSnapshot,
           ),
       ]),
       payments: List<CheckoutPayment>.unmodifiable(payments),

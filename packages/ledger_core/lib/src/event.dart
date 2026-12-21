@@ -20,20 +20,17 @@ enum LedgerEventType {
   saleVoided('sale.voided', 1),
   returnCommitted('return.committed', 1),
   stockMoved('stock.moved', 1),
+  stockUnitCreated('stock.unit.created', 1),
+  stockUnitUpdated('stock.unit.updated', 1),
+  stockUnitDeactivated('stock.unit.deactivated', 1),
+  stockUnitPairCreated('stock.unit.pair.created', 1),
+  stockUnitPairRemoved('stock.unit.pair.removed', 1),
   productCreated('product.created', 1),
   productUpdated('product.updated', 1),
   priceChanged('price.changed', 1),
   shiftOpened('shift.opened', 1),
   shiftClosed('shift.closed', 1),
-  storeSettingsUpdated('store.settings_updated', 1),
-  packagingFormCreated('packaging.form.created', 1),
-  packagingFormUpdated('packaging.form.updated', 1),
-  packagingFormDeactivated('packaging.form.deactivated', 1),
-  packagingEdgeCreated('packaging.edge.created', 1),
-  packagingEdgeUpdated('packaging.edge.updated', 1),
-  packagingEdgeRemoved('packaging.edge.removed', 1),
-  barcodeBindingCreated('barcode.binding.created', 1),
-  barcodeBindingRemoved('barcode.binding.removed', 1);
+  storeSettingsUpdated('store.settings_updated', 1);
 
   const LedgerEventType(this.wireName, this.schemaVersion);
 
@@ -267,21 +264,11 @@ abstract final class EventSchemaRegistry {
             'unit_price_cents': PayloadFieldKind.integer,
             'discount': PayloadFieldKind.number,
             'discount_cents': PayloadFieldKind.integer,
-            'form_id': PayloadFieldKind.string,
-            'form_name_snapshot': PayloadFieldKind.string,
-            'form_path_snapshot': PayloadFieldKind.list,
-            'leaf_qty_snapshot': PayloadFieldKind.integer,
-            'leaf_qty': PayloadFieldKind.number,
           },
           listElementOptionalFields: <String>{
             'line_id',
             'unit_price_cents',
             'discount_cents',
-            'form_id',
-            'form_name_snapshot',
-            'form_path_snapshot',
-            'leaf_qty_snapshot',
-            'leaf_qty',
           },
         ),
         'payments': PayloadField(
@@ -324,21 +311,11 @@ abstract final class EventSchemaRegistry {
             'unit_price_cents': PayloadFieldKind.integer,
             'discount': PayloadFieldKind.number,
             'discount_cents': PayloadFieldKind.integer,
-            'form_id': PayloadFieldKind.string,
-            'form_name_snapshot': PayloadFieldKind.string,
-            'form_path_snapshot': PayloadFieldKind.list,
-            'leaf_qty_snapshot': PayloadFieldKind.integer,
-            'leaf_qty': PayloadFieldKind.number,
           },
           listElementOptionalFields: <String>{
             'line_id',
             'unit_price_cents',
             'discount_cents',
-            'form_id',
-            'form_name_snapshot',
-            'form_path_snapshot',
-            'leaf_qty_snapshot',
-            'leaf_qty',
           },
         ),
         'refund_method': PayloadField(PayloadFieldKind.string),
@@ -349,7 +326,7 @@ abstract final class EventSchemaRegistry {
       eventType: LedgerEventType.stockMoved,
       fields: <String, PayloadField>{
         'movement_id': PayloadField(PayloadFieldKind.string),
-        'product_id': PayloadField(PayloadFieldKind.string),
+        'stock_unit_id': PayloadField(PayloadFieldKind.string),
         'direction': PayloadField(
           PayloadFieldKind.string,
           allowedValues: <String>{'in', 'out', 'adjust'},
@@ -360,20 +337,48 @@ abstract final class EventSchemaRegistry {
         'reference': PayloadField(PayloadFieldKind.string),
         'operator_id': PayloadField(PayloadFieldKind.string, required: false),
         'authorized_by': PayloadField(PayloadFieldKind.string, required: false),
-        'form_id': PayloadField(PayloadFieldKind.string, required: false),
-        'form_name_snapshot': PayloadField(
-          PayloadFieldKind.string,
-          required: false,
-        ),
-        'form_path_snapshot': PayloadField(
-          PayloadFieldKind.list,
-          required: false,
-        ),
-        'leaf_qty_snapshot': PayloadField(
-          PayloadFieldKind.integer,
-          required: false,
-        ),
-        'leaf_qty': PayloadField(PayloadFieldKind.number, required: false),
+      },
+    ),
+    LedgerEventType.stockUnitCreated: EventPayloadSchema(
+      eventType: LedgerEventType.stockUnitCreated,
+      fields: <String, PayloadField>{
+        'stock_unit_id': PayloadField(PayloadFieldKind.string),
+        'product_id': PayloadField(PayloadFieldKind.string),
+        'barcode': PayloadField(PayloadFieldKind.string),
+        'unit': PayloadField(PayloadFieldKind.string),
+        'price_cents': PayloadField(PayloadFieldKind.integer),
+        'operator_id': PayloadField(PayloadFieldKind.string),
+      },
+    ),
+    LedgerEventType.stockUnitUpdated: EventPayloadSchema(
+      eventType: LedgerEventType.stockUnitUpdated,
+      fields: <String, PayloadField>{
+        'stock_unit_id': PayloadField(PayloadFieldKind.string),
+        'changed_fields': PayloadField(PayloadFieldKind.list),
+        'old_values': PayloadField(PayloadFieldKind.map),
+      },
+    ),
+    LedgerEventType.stockUnitDeactivated: EventPayloadSchema(
+      eventType: LedgerEventType.stockUnitDeactivated,
+      fields: <String, PayloadField>{
+        'stock_unit_id': PayloadField(PayloadFieldKind.string),
+        'reason': PayloadField(PayloadFieldKind.string),
+      },
+    ),
+    LedgerEventType.stockUnitPairCreated: EventPayloadSchema(
+      eventType: LedgerEventType.stockUnitPairCreated,
+      fields: <String, PayloadField>{
+        'pair_id': PayloadField(PayloadFieldKind.string),
+        'source_stock_unit_id': PayloadField(PayloadFieldKind.string),
+        'target_stock_unit_id': PayloadField(PayloadFieldKind.string),
+        'operator_id': PayloadField(PayloadFieldKind.string),
+      },
+    ),
+    LedgerEventType.stockUnitPairRemoved: EventPayloadSchema(
+      eventType: LedgerEventType.stockUnitPairRemoved,
+      fields: <String, PayloadField>{
+        'pair_id': PayloadField(PayloadFieldKind.string),
+        'reason': PayloadField(PayloadFieldKind.string),
       },
     ),
     LedgerEventType.productCreated: EventPayloadSchema(
@@ -415,7 +420,6 @@ abstract final class EventSchemaRegistry {
         ),
         'effective_at': PayloadField(PayloadFieldKind.string),
         'operator_id': PayloadField(PayloadFieldKind.string),
-        'form_id': PayloadField(PayloadFieldKind.string, required: false),
       },
     ),
     LedgerEventType.shiftOpened: EventPayloadSchema(
@@ -461,82 +465,6 @@ abstract final class EventSchemaRegistry {
         'key': PayloadField(PayloadFieldKind.string),
         'value': PayloadField(PayloadFieldKind.any),
         'operator_id': PayloadField(PayloadFieldKind.string),
-      },
-    ),
-    LedgerEventType.packagingFormCreated: EventPayloadSchema(
-      eventType: LedgerEventType.packagingFormCreated,
-      fields: <String, PayloadField>{
-        'form_id': PayloadField(PayloadFieldKind.string),
-        'product_id': PayloadField(PayloadFieldKind.string),
-        'name': PayloadField(PayloadFieldKind.string),
-        'initial_price': PayloadField(PayloadFieldKind.number),
-        'initial_price_cents': PayloadField(
-          PayloadFieldKind.integer,
-          required: false,
-        ),
-        'active': PayloadField(PayloadFieldKind.boolean, required: false),
-        'operator_id': PayloadField(PayloadFieldKind.string, required: false),
-      },
-    ),
-    LedgerEventType.packagingFormUpdated: EventPayloadSchema(
-      eventType: LedgerEventType.packagingFormUpdated,
-      fields: <String, PayloadField>{
-        'form_id': PayloadField(PayloadFieldKind.string),
-        'changed_fields': PayloadField(PayloadFieldKind.list),
-        'old_values': PayloadField(PayloadFieldKind.map),
-        'operator_id': PayloadField(PayloadFieldKind.string, required: false),
-      },
-    ),
-    LedgerEventType.packagingFormDeactivated: EventPayloadSchema(
-      eventType: LedgerEventType.packagingFormDeactivated,
-      fields: <String, PayloadField>{
-        'form_id': PayloadField(PayloadFieldKind.string),
-        'reason': PayloadField(PayloadFieldKind.string, required: false),
-        'operator_id': PayloadField(PayloadFieldKind.string, required: false),
-      },
-    ),
-    LedgerEventType.packagingEdgeCreated: EventPayloadSchema(
-      eventType: LedgerEventType.packagingEdgeCreated,
-      fields: <String, PayloadField>{
-        'edge_id': PayloadField(PayloadFieldKind.string),
-        'parent_form_id': PayloadField(PayloadFieldKind.string),
-        'child_form_id': PayloadField(PayloadFieldKind.string),
-        'qty': PayloadField(PayloadFieldKind.integer),
-        'operator_id': PayloadField(PayloadFieldKind.string, required: false),
-      },
-    ),
-    LedgerEventType.packagingEdgeUpdated: EventPayloadSchema(
-      eventType: LedgerEventType.packagingEdgeUpdated,
-      fields: <String, PayloadField>{
-        'edge_id': PayloadField(PayloadFieldKind.string),
-        'changed_fields': PayloadField(PayloadFieldKind.list),
-        'old_values': PayloadField(PayloadFieldKind.map),
-        'operator_id': PayloadField(PayloadFieldKind.string, required: false),
-      },
-    ),
-    LedgerEventType.packagingEdgeRemoved: EventPayloadSchema(
-      eventType: LedgerEventType.packagingEdgeRemoved,
-      fields: <String, PayloadField>{
-        'edge_id': PayloadField(PayloadFieldKind.string),
-        'reason': PayloadField(PayloadFieldKind.string, required: false),
-        'operator_id': PayloadField(PayloadFieldKind.string, required: false),
-      },
-    ),
-    LedgerEventType.barcodeBindingCreated: EventPayloadSchema(
-      eventType: LedgerEventType.barcodeBindingCreated,
-      fields: <String, PayloadField>{
-        'binding_id': PayloadField(PayloadFieldKind.string),
-        'barcode': PayloadField(PayloadFieldKind.string),
-        'form_id': PayloadField(PayloadFieldKind.string),
-        'operator_id': PayloadField(PayloadFieldKind.string, required: false),
-      },
-    ),
-    LedgerEventType.barcodeBindingRemoved: EventPayloadSchema(
-      eventType: LedgerEventType.barcodeBindingRemoved,
-      fields: <String, PayloadField>{
-        'binding_id': PayloadField(PayloadFieldKind.string),
-        'reason': PayloadField(PayloadFieldKind.string, required: false),
-        'operator_id': PayloadField(PayloadFieldKind.string, required: false),
       },
     ),
   };
