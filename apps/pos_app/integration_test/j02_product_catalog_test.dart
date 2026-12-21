@@ -78,8 +78,9 @@ void main() {
       await tapByKey(tester, 'product-toggle-active');
       await pumpUntilVisible(tester, find.text('停用商品'));
       await tapByKey(tester, 'product-toggle-confirm');
-      await pumpUntilVisible(tester, find.text('已停用'));
+      await revealFinder(tester, find.text('已停用'));
       expect(find.text('已停用'), findsOneWidget);
+      await revealFinder(tester, find.text('启用商品'));
       expect(find.text('启用商品'), findsOneWidget);
     });
 
