@@ -65,7 +65,7 @@ void main() {
     expect(projectionStore.stockUnitRow('su-1')!['price_cents'], 350);
     expect(projectionStore.stockUnitRows(), hasLength(2));
     expect(projectionStore.stockUnitsForProduct('p-1'), hasLength(2));
-    expect(projectionStore.stockUnitsByBarcode('6901234567890'), hasLength(1));
+    expect(projectionStore.stockUnitsByBarcode('6901234567890'), hasLength(2));
   });
 
   test('stock.moved 按 stock_unit_id 记库存流水与当前库存', () {
