@@ -103,7 +103,9 @@ void main() {
       find.byKey(const ValueKey<String>('checkout-barcode-field')),
       '6903',
     );
-    await tester.tap(find.byKey(const ValueKey<String>('checkout-barcode-add')));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-barcode-add')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('中华·支'), findsOneWidget);
     expect(find.text('中华·盒'), findsNothing);
@@ -112,7 +114,9 @@ void main() {
       find.byKey(const ValueKey<String>('checkout-barcode-field')),
       '6902',
     );
-    await tester.tap(find.byKey(const ValueKey<String>('checkout-barcode-add')));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-barcode-add')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('中华·支'), findsOneWidget);
     expect(find.text('中华·盒'), findsOneWidget);
@@ -121,7 +125,9 @@ void main() {
       find.byKey(const ValueKey<String>('checkout-barcode-field')),
       '6903',
     );
-    await tester.tap(find.byKey(const ValueKey<String>('checkout-barcode-add')));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('checkout-barcode-add')),
+    );
     await tester.pumpAndSettle();
     expect(find.text('中华·支'), findsOneWidget);
     expect(find.text('中华·盒'), findsOneWidget);

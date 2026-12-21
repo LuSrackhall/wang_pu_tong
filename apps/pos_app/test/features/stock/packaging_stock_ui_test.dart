@@ -65,9 +65,9 @@ void main() {
 
   testWidgets('库存总览混合展示「8 条 8 盒 19 支」', (WidgetTester tester) async {
     final product = createCigarette();
-    final tiao = products.packagingForms(product.productId).firstWhere(
-      (f) => f.name == '条',
-    );
+    final tiao = products
+        .packagingForms(product.productId)
+        .firstWhere((f) => f.name == '条');
     stock.recordMovement(
       productId: product.productId,
       direction: StockDirection.inbound,
@@ -78,9 +78,9 @@ void main() {
       authorizationCode: '8888',
     );
     for (final entry in <String, num>{'支': 1, '盒': 1, '条': 1}.entries) {
-      final form = products.packagingForms(product.productId).firstWhere(
-        (f) => f.name == entry.key,
-      );
+      final form = products
+          .packagingForms(product.productId)
+          .firstWhere((f) => f.name == entry.key);
       stock.recordMovement(
         productId: product.productId,
         direction: StockDirection.outbound,
@@ -117,9 +117,9 @@ void main() {
 
   testWidgets('库存详情流水显示原录入「10 条 / 2000 支」', (WidgetTester tester) async {
     final product = createCigarette();
-    final tiao = products.packagingForms(product.productId).firstWhere(
-      (f) => f.name == '条',
-    );
+    final tiao = products
+        .packagingForms(product.productId)
+        .firstWhere((f) => f.name == '条');
     stock.recordMovement(
       productId: product.productId,
       direction: StockDirection.inbound,
