@@ -18,11 +18,6 @@ final class StockMovementRecord {
     required this.eventId,
     required this.hlc,
     required this.occurredAt,
-    this.formId,
-    this.formNameSnapshot,
-    this.formPathSnapshot,
-    this.leafQtySnapshot,
-    this.leafQty,
   });
 
   final String movementId;
@@ -43,13 +38,6 @@ final class StockMovementRecord {
   final Hlc hlc;
   final DateTime occurredAt;
 
-  /// 包装形态快照五字段（旧事件无快照时为 null）。
-  final String? formId;
-  final String? formNameSnapshot;
-  final List<String>? formPathSnapshot;
-  final int? leafQtySnapshot;
-  final num? leafQty;
-
   Map<String, Object?> toJson() => <String, Object?>{
     'movement_id': movementId,
     'product_id': productId,
@@ -61,11 +49,6 @@ final class StockMovementRecord {
     'event_id': eventId,
     'hlc': hlc.toJson(),
     'occurred_at': occurredAt.toUtc().toIso8601String(),
-    if (formId != null) 'form_id': formId,
-    if (formNameSnapshot != null) 'form_name_snapshot': formNameSnapshot,
-    if (formPathSnapshot != null) 'form_path_snapshot': formPathSnapshot,
-    if (leafQtySnapshot != null) 'leaf_qty_snapshot': leafQtySnapshot,
-    if (leafQty != null) 'leaf_qty': leafQty,
   };
 
   factory StockMovementRecord.fromJson(Map<String, Object?> json) {
@@ -73,11 +56,6 @@ final class StockMovementRecord {
     if (hlcJson is! Map) {
       throw const FormatException('stock movement hlc must be a map');
     }
-    final rawFormId = json['form_id'];
-    final rawFormName = json['form_name_snapshot'];
-    final rawFormPath = json['form_path_snapshot'];
-    final rawLeafQtySnapshot = json['leaf_qty_snapshot'];
-    final rawLeafQty = json['leaf_qty'];
     return StockMovementRecord(
       movementId: projectionString(json, 'movement_id'),
       productId: projectionString(json, 'product_id'),
@@ -89,17 +67,6 @@ final class StockMovementRecord {
       eventId: projectionString(json, 'event_id'),
       hlc: Hlc.fromJson(Map<String, Object?>.from(hlcJson)),
       occurredAt: DateTime.parse(projectionString(json, 'occurred_at')).toUtc(),
-      formId: rawFormId is String ? rawFormId : null,
-      formNameSnapshot: rawFormName is String ? rawFormName : null,
-      formPathSnapshot:
-          rawFormPath is List &&
-              rawFormPath.every((element) => element is String)
-          ? rawFormPath
-                .map((element) => element as String)
-                .toList(growable: false)
-          : null,
-      leafQtySnapshot: rawLeafQtySnapshot is int ? rawLeafQtySnapshot : null,
-      leafQty: rawLeafQty is num ? rawLeafQty : null,
     );
   }
 }
@@ -169,11 +136,6 @@ final class InventoryProjection {
           throw FormatException('unsupported stock direction "$direction"');
       }
     }
-    final rawFormId = payload['form_id'];
-    final rawFormName = payload['form_name_snapshot'];
-    final rawFormPath = payload['form_path_snapshot'];
-    final rawLeafQtySnapshot = payload['leaf_qty_snapshot'];
-    final rawLeafQty = payload['leaf_qty'];
     final record = StockMovementRecord(
       movementId: projectionString(payload, 'movement_id'),
       productId: productId,
@@ -185,17 +147,6 @@ final class InventoryProjection {
       eventId: event.eventId,
       hlc: event.hlc,
       occurredAt: event.occurredAt,
-      formId: rawFormId is String ? rawFormId : null,
-      formNameSnapshot: rawFormName is String ? rawFormName : null,
-      formPathSnapshot:
-          rawFormPath is List &&
-              rawFormPath.every((element) => element is String)
-          ? rawFormPath
-                .map((element) => element as String)
-                .toList(growable: false)
-          : null,
-      leafQtySnapshot: rawLeafQtySnapshot is int ? rawLeafQtySnapshot : null,
-      leafQty: rawLeafQty is num ? rawLeafQty : null,
     );
     _movements
         .putIfAbsent(productId, () => <StockMovementRecord>[])

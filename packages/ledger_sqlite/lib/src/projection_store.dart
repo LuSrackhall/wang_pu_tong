@@ -302,23 +302,6 @@ class SqliteProjectionStore {
       for (final record in projection.products.products.values) {
         _insertProduct(record);
       }
-      for (final product in projection.products.products.values) {
-        for (final form in projection.products.formsForProduct(
-          product.productId,
-        )) {
-          _insertPackagingForm(form);
-        }
-        for (final edge in projection.products.edgesForProduct(
-          product.productId,
-        )) {
-          _insertPackagingEdge(edge);
-        }
-        for (final binding in projection.products.bindingsForProduct(
-          product.productId,
-        )) {
-          _insertBarcodeBinding(binding);
-        }
-      }
       for (final record in projection.products.allPriceChanges) {
         _insertPriceChange(record);
       }
@@ -375,93 +358,17 @@ INSERT INTO projection_products (
     );
   }
 
-  void _insertPackagingForm(PackagingFormRecord record) {
-    _db.execute(
-      '''
-INSERT INTO projection_packaging_forms (
-  form_id, product_id, name, active, price_cents,
-  price_version_physical, price_version_logical, price_version_device_id,
-  created_event_id, created_at_ms,
-  last_hlc_physical, last_hlc_logical, last_hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-''',
-      <Object?>[
-        record.formId,
-        record.productId,
-        record.name,
-        record.active ? 1 : 0,
-        record.priceCents,
-        record.priceVersion?.physical,
-        record.priceVersion?.logical,
-        record.priceVersion?.deviceId,
-        record.createdEventId,
-        record.createdAt.millisecondsSinceEpoch,
-        record.lastHlc?.physical,
-        record.lastHlc?.logical,
-        record.lastHlc?.deviceId,
-      ],
-    );
-  }
-
-  void _insertPackagingEdge(PackagingEdgeRecord record) {
-    _db.execute(
-      '''
-INSERT INTO projection_packaging_edges (
-  edge_id, parent_form_id, child_form_id, qty, removed,
-  created_event_id, created_at_ms,
-  last_hlc_physical, last_hlc_logical, last_hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-''',
-      <Object?>[
-        record.edgeId,
-        record.parentFormId,
-        record.childFormId,
-        record.qty,
-        record.removed ? 1 : 0,
-        record.createdEventId,
-        record.createdAt.millisecondsSinceEpoch,
-        record.lastHlc?.physical,
-        record.lastHlc?.logical,
-        record.lastHlc?.deviceId,
-      ],
-    );
-  }
-
-  void _insertBarcodeBinding(BarcodeBindingRecord record) {
-    _db.execute(
-      '''
-INSERT INTO projection_barcode_bindings (
-  binding_id, barcode, form_id, removed,
-  created_event_id, created_at_ms,
-  last_hlc_physical, last_hlc_logical, last_hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-''',
-      <Object?>[
-        record.bindingId,
-        record.barcode,
-        record.formId,
-        record.removed ? 1 : 0,
-        record.createdEventId,
-        record.createdAt.millisecondsSinceEpoch,
-        record.lastHlc?.physical,
-        record.lastHlc?.logical,
-        record.lastHlc?.deviceId,
-      ],
-    );
-  }
-
   void _insertPriceChange(PriceChangeRecord record) {
     _db.execute(
       '''
 INSERT INTO projection_price_history (
-  event_id, product_id, form_id, old_price, new_price, effective_at, operator_id,
+  event_id, product_id, old_price, new_price, effective_at, operator_id,
   occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ''',
       <Object?>[
         record.eventId,
         record.productId,
-        record.formId,
         record.oldPrice.cents,
         record.newPrice.cents,
         record.effectiveAt,
@@ -501,9 +408,8 @@ INSERT INTO projection_product_updates (
       '''
 INSERT INTO projection_stock_movements (
   event_id, movement_id, product_id, direction, qty, delta, reason, reference,
-  form_id, form_name_snapshot, form_path_snapshot_json, leaf_qty_snapshot,
-  leaf_qty, occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ''',
       <Object?>[
         record.eventId,
@@ -514,13 +420,6 @@ INSERT INTO projection_stock_movements (
         record.delta,
         record.reason,
         record.reference,
-        record.formId,
-        record.formNameSnapshot,
-        record.formPathSnapshot == null
-            ? null
-            : jsonEncode(record.formPathSnapshot),
-        record.leafQtySnapshot,
-        record.leafQty,
         record.occurredAt.millisecondsSinceEpoch,
         record.hlc.physical,
         record.hlc.logical,
@@ -648,46 +547,6 @@ FROM projection_stock_movements GROUP BY product_id
     return rows.isEmpty ? null : Map<String, Object?>.from(rows.first);
   }
 
-  /// 某货品的包装形态投影行。
-  List<Map<String, Object?>> packagingForms(String productId) {
-    final rows = _db.select(
-      '''
-SELECT * FROM projection_packaging_forms WHERE product_id = ?
-ORDER BY form_id ASC
-''',
-      <Object?>[productId],
-    );
-    return rows
-        .map((row) => Map<String, Object?>.from(row))
-        .toList(growable: false);
-  }
-
-  /// 某货品的包装层级边投影行。
-  List<Map<String, Object?>> packagingEdges(String productId) {
-    final rows = _db.select(
-      '''
-SELECT e.* FROM projection_packaging_edges e
-WHERE e.parent_form_id IN (SELECT form_id FROM projection_packaging_forms WHERE product_id = ?)
-   OR e.child_form_id IN (SELECT form_id FROM projection_packaging_forms WHERE product_id = ?)
-ORDER BY e.edge_id ASC
-''',
-      <Object?>[productId, productId],
-    );
-    return rows
-        .map((row) => Map<String, Object?>.from(row))
-        .toList(growable: false);
-  }
-
-  /// 全部条码绑定投影行。
-  List<Map<String, Object?>> barcodeBindings() {
-    final rows = _db.select(
-      'SELECT * FROM projection_barcode_bindings ORDER BY binding_id ASC',
-    );
-    return rows
-        .map((row) => Map<String, Object?>.from(row))
-        .toList(growable: false);
-  }
-
   /// 价格历史，按 HLC 升序。
   List<Map<String, Object?>> priceHistory(String productId) {
     final rows = _db.select(
@@ -806,9 +665,6 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value
     'projection_sales',
     'projection_returns',
     'projection_shifts',
-    'projection_packaging_forms',
-    'projection_packaging_edges',
-    'projection_barcode_bindings',
   ];
 
   static const List<String> _schemaStatements = <String>[
@@ -838,7 +694,6 @@ CREATE TABLE IF NOT EXISTS projection_products (
 CREATE TABLE IF NOT EXISTS projection_price_history (
   event_id TEXT NOT NULL PRIMARY KEY,
   product_id TEXT NOT NULL,
-  form_id TEXT,
   old_price REAL NOT NULL,
   new_price REAL NOT NULL,
   effective_at TEXT NOT NULL,
@@ -873,11 +728,6 @@ CREATE TABLE IF NOT EXISTS projection_stock_movements (
   delta REAL NOT NULL,
   reason TEXT NOT NULL,
   reference TEXT NOT NULL,
-  form_id TEXT,
-  form_name_snapshot TEXT,
-  form_path_snapshot_json TEXT,
-  leaf_qty_snapshot INTEGER,
-  leaf_qty REAL,
   occurred_at_ms INTEGER NOT NULL,
   hlc_physical INTEGER NOT NULL,
   hlc_logical INTEGER NOT NULL,
@@ -935,53 +785,5 @@ CREATE TABLE IF NOT EXISTS projection_shifts (
   closed_event_id TEXT
 ) WITHOUT ROWID
 ''',
-    '''
-CREATE TABLE IF NOT EXISTS projection_packaging_forms (
-  form_id TEXT NOT NULL PRIMARY KEY,
-  product_id TEXT NOT NULL,
-  name TEXT NOT NULL,
-  active INTEGER NOT NULL,
-  price_cents INTEGER NOT NULL,
-  price_version_physical INTEGER,
-  price_version_logical INTEGER,
-  price_version_device_id TEXT,
-  created_event_id TEXT NOT NULL,
-  created_at_ms INTEGER NOT NULL,
-  last_hlc_physical INTEGER,
-  last_hlc_logical INTEGER,
-  last_hlc_device_id TEXT
-) WITHOUT ROWID
-''',
-    'CREATE INDEX IF NOT EXISTS idx_projection_packaging_forms_product ON projection_packaging_forms (product_id)',
-    '''
-CREATE TABLE IF NOT EXISTS projection_packaging_edges (
-  edge_id TEXT NOT NULL PRIMARY KEY,
-  parent_form_id TEXT NOT NULL,
-  child_form_id TEXT NOT NULL,
-  qty INTEGER NOT NULL,
-  removed INTEGER NOT NULL,
-  created_event_id TEXT NOT NULL,
-  created_at_ms INTEGER NOT NULL,
-  last_hlc_physical INTEGER,
-  last_hlc_logical INTEGER,
-  last_hlc_device_id TEXT
-) WITHOUT ROWID
-''',
-    'CREATE INDEX IF NOT EXISTS idx_projection_packaging_edges_parent ON projection_packaging_edges (parent_form_id)',
-    'CREATE INDEX IF NOT EXISTS idx_projection_packaging_edges_child ON projection_packaging_edges (child_form_id)',
-    '''
-CREATE TABLE IF NOT EXISTS projection_barcode_bindings (
-  binding_id TEXT NOT NULL PRIMARY KEY,
-  barcode TEXT NOT NULL,
-  form_id TEXT NOT NULL,
-  removed INTEGER NOT NULL,
-  created_event_id TEXT NOT NULL,
-  created_at_ms INTEGER NOT NULL,
-  last_hlc_physical INTEGER,
-  last_hlc_logical INTEGER,
-  last_hlc_device_id TEXT
-) WITHOUT ROWID
-''',
-    'CREATE INDEX IF NOT EXISTS idx_projection_barcode_bindings_barcode ON projection_barcode_bindings (barcode)',
   ];
 }

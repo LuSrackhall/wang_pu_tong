@@ -88,10 +88,7 @@ class StockDetailPage extends ConsumerWidget {
                             children: <Widget>[
                               for (final StockMovementRecord record
                                   in records.reversed)
-                                _StockMovementCard(
-                                  record: record,
-                                  leafName: value.product.unit,
-                                ),
+                                _StockMovementCard(record: record),
                             ],
                           ),
                   ),
@@ -159,17 +156,6 @@ class _StockSummaryCard extends StatelessWidget {
                 ),
               ],
             ),
-            if (item.breakdown.length > 1 &&
-                formatPackagingBreakdown(
-                  item.breakdown,
-                ).isNotEmpty) ...<Widget>[
-              const SizedBox(height: 4),
-              Text(
-                formatPackagingBreakdown(item.breakdown),
-                key: const ValueKey<String>('stock-detail-breakdown'),
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ],
             if (negative) ...<Widget>[
               const SizedBox(height: 8),
               Row(
@@ -195,10 +181,9 @@ class _StockSummaryCard extends StatelessWidget {
 }
 
 class _StockMovementCard extends StatelessWidget {
-  const _StockMovementCard({required this.record, required this.leafName});
+  const _StockMovementCard({required this.record});
 
   final StockMovementRecord record;
-  final String leafName;
 
   @override
   Widget build(BuildContext context) {
@@ -232,12 +217,6 @@ class _StockMovementCard extends StatelessWidget {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            if (record.formNameSnapshot != null && record.leafQty != null)
-              Text(
-                '原录入：${formatQuantity(record.qty)} ${record.formNameSnapshot}'
-                ' / ${formatQuantity(record.leafQty!)} $leafName',
-                key: ValueKey<String>('stock-movement-input-${record.eventId}'),
-              ),
             if (isStocktake) Text('盘点数量：${formatQuantity(record.qty)}'),
             if (record.reason.isNotEmpty) Text('原因：${record.reason}'),
             if (record.reference.isNotEmpty) Text('单据：${record.reference}'),

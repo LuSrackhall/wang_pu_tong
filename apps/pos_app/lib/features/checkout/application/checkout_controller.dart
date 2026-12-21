@@ -8,7 +8,7 @@ import '../data/checkout_repository_provider.dart';
 import '../domain/checkout_models.dart';
 
 /// 条码加入购物车的结果。
-enum AddProductOutcome { added, notFound, inactive, multipleCandidates }
+enum AddProductOutcome { added, notFound, inactive }
 
 /// 收银界面状态：当前购物车与挂单列表。
 final class CheckoutState {
@@ -25,11 +25,9 @@ final class CheckoutState {
   final Map<String, num> stockByProduct;
 
   /// 该行数量超过当前库存：结账后会形成负库存，界面必须提示。
-  ///
-  /// 按叶件总量（qty × leaf_qty_snapshot）比较，不能按形态件数 qty 直接比。
   bool isStockShort(CheckoutLine line) {
     final num? stock = stockByProduct[line.productId];
-    return stock != null && stock < line.effectiveLeafQty;
+    return stock != null && stock < line.qty;
   }
 
   CheckoutState copyWith({
@@ -75,80 +73,34 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
   CheckoutState? get _current => state.value;
 
   /// 按条码加入商品；支持重复扫码累加数量。
-  ///
-  /// 条码绑定到包装形态：命中一个候选直接加入；多个候选（条码冲突）返回
-  /// [AddProductOutcome.multipleCandidates]，由收银员手工选，不静默取第一个。
   Future<AddProductOutcome> addByBarcode(String barcode) async {
     final repository = await _repository();
-    final candidates = repository.findFormsByBarcode(barcode);
-    if (candidates.isEmpty) {
-      return repository.hasInactiveBarcodeMatch(barcode)
-          ? AddProductOutcome.inactive
-          : AddProductOutcome.notFound;
+    final product = repository.findProductByBarcode(barcode);
+    if (product == null) {
+      return AddProductOutcome.notFound;
     }
-    if (candidates.length > 1) {
-      return AddProductOutcome.multipleCandidates;
+    if (!product.active) {
+      return AddProductOutcome.inactive;
     }
-    final candidate = candidates.single;
-    await addForm(candidate.product, candidate.form);
+    await addProduct(product);
     return AddProductOutcome.added;
   }
 
-  /// 条码候选列表（供多候选时手工选择）。
-  Future<List<CheckoutBarcodeCandidate>> barcodeCandidates(
-    String barcode,
-  ) async {
-    final repository = await _repository();
-    return repository.findFormsByBarcode(barcode);
-  }
-
-  /// 把商品加入当前购物车（无包装形态参数时取该货品的默认可售形态）。
+  /// 把商品加入当前购物车。
   Future<void> addProduct(ProductRecord product) async {
-    final repository = await _repository();
-    final forms = repository.packagingForms(product.productId);
-    if (forms.isEmpty) {
-      throw CheckoutException('商品「${product.name}」尚未建立包装形态');
-    }
-    final active = forms.where((PackagingFormRecord form) => form.active);
-    final pool = active.isNotEmpty ? active.toList() : forms;
-    PackagingFormRecord? leaf;
-    for (final form in pool) {
-      if (repository.leafQtyOf(form.formId) == 1) {
-        leaf = form;
-        break;
-      }
-    }
-    await addForm(product, leaf ?? pool.first);
-  }
-
-  /// 把某个包装形态加入当前购物车；同一 (productId, formId) 才累加同一行。
-  Future<void> addForm(ProductRecord product, PackagingFormRecord form) async {
     final repository = await _repository();
     final current = _current;
     if (current == null) {
       return;
     }
-    final int? leafQtySnapshot = repository.leafQtyOf(form.formId);
-    if (leafQtySnapshot == null) {
-      throw CheckoutException('商品「${product.name}」包装结构异常，无法加入购物车');
-    }
-    final List<String> formPathSnapshot = repository.formPath(form.formId);
     final lines = current.cart.lines.toList();
     final index = lines.indexWhere(
-      (CheckoutLine line) =>
-          line.productId == product.productId && line.formId == form.formId,
+      (CheckoutLine line) => line.productId == product.productId,
     );
     if (index >= 0) {
       lines[index] = lines[index].withQty(lines[index].qty + 1);
     } else {
-      lines.add(
-        CheckoutLine.fromForm(
-          product,
-          form,
-          leafQtySnapshot: leafQtySnapshot,
-          formPathSnapshot: formPathSnapshot,
-        ),
-      );
+      lines.add(CheckoutLine.fromProduct(product));
     }
     final cart = current.cart.copyWith(
       lines: List<CheckoutLine>.unmodifiable(lines),
@@ -160,32 +112,20 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     );
   }
 
-  /// 修改某行数量；数量不大于 0 时删除该行。同货品多形态时必须带 formId。
-  Future<void> setQty(String productId, num qty, {String? formId}) async {
+  /// 修改某行数量；数量不大于 0 时删除该行。
+  Future<void> setQty(String productId, num qty) async {
     final repository = await _repository();
     final current = _current;
     if (current == null) {
       return;
     }
-    if (formId == null) {
-      final matched = current.cart.lines
-          .where((CheckoutLine line) => line.productId == productId)
-          .length;
-      if (matched > 1) {
-        throw CheckoutException('该商品有多个包装形态，请指定包装形态');
-      }
-    }
-    final lines = <CheckoutLine>[];
-    for (final line in current.cart.lines) {
-      final bool isTarget =
-          line.productId == productId &&
-          (formId == null || line.formId == formId);
-      if (!isTarget) {
-        lines.add(line);
-      } else if (qty > 0) {
-        lines.add(line.withQty(qty));
-      }
-    }
+    final lines = <CheckoutLine>[
+      for (final line in current.cart.lines)
+        if (line.productId != productId)
+          line
+        else if (qty > 0)
+          line.withQty(qty),
+    ];
     final cart = current.cart.copyWith(
       lines: List<CheckoutLine>.unmodifiable(lines),
       updatedAt: DateTime.now(),
@@ -196,8 +136,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     );
   }
 
-  Future<void> removeLine(String productId, {String? formId}) =>
-      setQty(productId, 0, formId: formId);
+  Future<void> removeLine(String productId) => setQty(productId, 0);
 
   /// 本单优惠价：仅老板角色可发起，且必须通过管理授权码校验并记录授权人。
   ///
@@ -205,7 +144,6 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
   /// 不修改商品档案售价，也不产生 price.changed。
   Future<void> overridePrice({
     required String productId,
-    String? formId,
     required Money newPrice,
     required String operatorId,
     required String authorizationCode,
@@ -224,7 +162,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     if (current == null) {
       return;
     }
-    final line = current.cart.lineFor(productId, formId);
+    final line = current.cart.lineFor(productId);
     if (line == null) {
       throw CheckoutException('商品不在购物车中');
     }
@@ -237,8 +175,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     }
     final lines = <CheckoutLine>[
       for (final item in current.cart.lines)
-        if (item.productId == productId &&
-            (formId == null || item.formId == formId))
+        if (item.productId == productId)
           item.withPrice(newPrice: newPrice, authorizedBy: operator)
         else
           item,

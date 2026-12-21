@@ -13,11 +13,6 @@ final class SaleLine {
     required this.qty,
     required this.unitPrice,
     required this.discount,
-    this.formId,
-    this.formNameSnapshot,
-    this.formPathSnapshot,
-    this.leafQtySnapshot,
-    this.leafQty,
   });
 
   /// 行标识：同一收银单内唯一，用于按行退货。
@@ -33,13 +28,6 @@ final class SaleLine {
   final Money unitPrice;
   final Money discount;
 
-  /// 包装形态快照五字段（旧事件无快照时为 null）。
-  final String? formId;
-  final String? formNameSnapshot;
-  final List<String>? formPathSnapshot;
-  final int? leafQtySnapshot;
-  final num? leafQty;
-
   /// 行金额 = 数量 × 单价 − 折扣。
   Money get total => unitPrice * qty - discount;
 
@@ -53,11 +41,6 @@ final class SaleLine {
     'unit_price_cents': unitPrice.cents,
     'discount': discount.toYuan(),
     'discount_cents': discount.cents,
-    if (formId != null) 'form_id': formId,
-    if (formNameSnapshot != null) 'form_name_snapshot': formNameSnapshot,
-    if (formPathSnapshot != null) 'form_path_snapshot': formPathSnapshot,
-    if (leafQtySnapshot != null) 'leaf_qty_snapshot': leafQtySnapshot,
-    if (leafQty != null) 'leaf_qty': leafQty,
   };
 
   factory SaleLine.fromJson(
@@ -65,18 +48,6 @@ final class SaleLine {
     String? fallbackLineId,
   }) {
     final rawLineId = json['line_id'];
-    final rawFormId = json['form_id'];
-    final rawFormName = json['form_name_snapshot'];
-    final rawFormPath = json['form_path_snapshot'];
-    final rawLeafQtySnapshot = json['leaf_qty_snapshot'];
-    final rawLeafQty = json['leaf_qty'];
-    final hasSnapshot =
-        rawFormId is String &&
-        rawFormName is String &&
-        rawFormPath is List &&
-        rawFormPath.every((element) => element is String) &&
-        rawLeafQtySnapshot is int &&
-        rawLeafQty is num;
     return SaleLine(
       lineId: rawLineId is String && rawLineId.isNotEmpty
           ? rawLineId
@@ -87,15 +58,6 @@ final class SaleLine {
       qty: projectionNumber(json, 'qty'),
       unitPrice: projectionMoney(json, 'unit_price'),
       discount: projectionMoney(json, 'discount'),
-      formId: hasSnapshot ? rawFormId : null,
-      formNameSnapshot: hasSnapshot ? rawFormName : null,
-      formPathSnapshot: hasSnapshot
-          ? rawFormPath
-                .map((element) => element as String)
-                .toList(growable: false)
-          : null,
-      leafQtySnapshot: hasSnapshot ? rawLeafQtySnapshot : null,
-      leafQty: hasSnapshot ? rawLeafQty : null,
     );
   }
 }
