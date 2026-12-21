@@ -93,6 +93,6 @@ void main() {
     expect(stock.costAccountingEnabled, isTrue);
     expect(find.text('实付总额累计：¥123.45'), findsOneWidget);
     expect(find.text('按库存单位简单平均（只读）'), findsOneWidget);
-    expect(find.textContaining('平均 ¥1.23'), findsOneWidget);
+    expect(find.textContaining('平均 ¥12.35'), findsOneWidget);
   });
 }

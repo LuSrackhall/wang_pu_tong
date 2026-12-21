@@ -119,6 +119,7 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
           DropdownButtonFormField<String>(
             key: const ValueKey<String>('stock-product-field'),
             initialValue: selectedStockUnitId,
+            isExpanded: true,
             decoration: const InputDecoration(
               labelText: '库存单位',
               border: OutlineInputBorder(),
