@@ -337,11 +337,18 @@ void main() {
         draft: boxDraft,
         operatorId: '店员',
         payments: <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: Money.fromYuan(140)),
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(140),
+          ),
         ],
         shiftId: 'shift-1',
       );
-      final String boxLineId = h.returns.saleView(boxDraft.saleId)!.lines.single.lineId;
+      final String boxLineId = h.returns
+          .saleView(boxDraft.saleId)!
+          .lines
+          .single
+          .lineId;
       h.returns.commitReturn(
         saleId: boxDraft.saleId,
         quantities: <String, num>{boxLineId: 1},
@@ -369,7 +376,10 @@ void main() {
         draft: tiaoDraft,
         operatorId: '店员',
         payments: <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: Money.fromYuan(700)),
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(700),
+          ),
         ],
         shiftId: 'shift-1',
       );
@@ -438,7 +448,10 @@ void main() {
         draft: draft,
         operatorId: '店员',
         payments: <CheckoutPayment>[
-          CheckoutPayment(method: PaymentMethods.cash, amount: Money.fromYuan(6)),
+          CheckoutPayment(
+            method: PaymentMethods.cash,
+            amount: Money.fromYuan(6),
+          ),
         ],
         shiftId: 'shift-1',
       );
@@ -526,9 +539,7 @@ void main() {
       expect(rows, hasLength(3));
       final Map<String, Object?> branchRow = rows
           .cast<Map<String, Object?>>()
-          .singleWhere(
-            (Map<String, Object?> row) => row['form_name'] == '支',
-          );
+          .singleWhere((Map<String, Object?> row) => row['form_name'] == '支');
       expect(branchRow['form_path'], <String>['条', '盒', '支']);
       expect(branchRow['sale_qty'], 1);
       expect(branchRow['sale_leaf_qty'], 1);
@@ -566,9 +577,7 @@ void main() {
       expect(salesCsv, contains('条,条,1,200,700.00'));
       expect(
         files['packaging_sales_totals.csv'],
-        contains(
-          'overall,221,773.50,0,0.00,0,0.00,221,773.50',
-        ),
+        contains('overall,221,773.50,0,0.00,0,0.00,221,773.50'),
       );
       final String inventoryCsv = files['inventory_summary.csv']!;
       expect(

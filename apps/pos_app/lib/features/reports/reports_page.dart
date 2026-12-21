@@ -180,7 +180,10 @@ class _ReportsPageState extends ConsumerState<ReportsPage> {
                         Tab(text: '班结'),
                         Tab(text: '设备'),
                         Tab(text: '支付方式'),
-                        Tab(key: ValueKey<String>('reports-packaging-tab'), text: '包装形态'),
+                        Tab(
+                          key: ValueKey<String>('reports-packaging-tab'),
+                          text: '包装形态',
+                        ),
                         Tab(text: '差异'),
                         Tab(text: '同步差异'),
                       ],
@@ -633,10 +636,7 @@ class _PackagingTab extends StatelessWidget {
                     label: '销售叶件数',
                     value: qtyText(totals.saleLeafQty),
                   ),
-                  _MetricTile(
-                    label: '销售额',
-                    value: _money(totals.saleAmount),
-                  ),
+                  _MetricTile(label: '销售额', value: _money(totals.saleAmount)),
                   _MetricTile(
                     label: '退货叶件数',
                     value: qtyText(totals.returnLeafQty),
@@ -649,10 +649,7 @@ class _PackagingTab extends StatelessWidget {
                     label: '冲正叶件数',
                     value: qtyText(totals.voidLeafQty),
                   ),
-                  _MetricTile(
-                    label: '冲正金额',
-                    value: _money(totals.voidAmount),
-                  ),
+                  _MetricTile(label: '冲正金额', value: _money(totals.voidAmount)),
                   _MetricTile(
                     key: const ValueKey<String>(
                       'report-packaging-total-net-leaf-qty',
@@ -660,10 +657,7 @@ class _PackagingTab extends StatelessWidget {
                     label: '净销售叶件数',
                     value: qtyText(totals.netLeafQty),
                   ),
-                  _MetricTile(
-                    label: '净销售额',
-                    value: _money(totals.netAmount),
-                  ),
+                  _MetricTile(label: '净销售额', value: _money(totals.netAmount)),
                 ],
               ),
               if (bundle.packagingSales.isEmpty)

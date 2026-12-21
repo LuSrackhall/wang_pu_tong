@@ -251,10 +251,7 @@ void main() {
 
       final projection = LedgerProjection.rebuild(target.allEvents());
       final forms = projection.products.formsForProduct('p-cig');
-      expect(
-        forms.map((form) => form.name).toSet(),
-        <String>{'条', '盒', '支'},
-      );
+      expect(forms.map((form) => form.name).toSet(), <String>{'条', '盒', '支'});
       expect(projection.products.leafQtyOf('f-tiao'), 100);
       expect(projection.products.leafQtyOf('f-he'), 10);
       expect(projection.products.leafQtyOf('f-zhi'), 1);
@@ -268,10 +265,11 @@ void main() {
 
       final bindings = projection.products.bindingsForProduct('p-cig');
       expect(bindings.length, 3);
-      expect(
-        bindings.map((binding) => binding.barcode).toSet(),
-        <String>{'690001', '690002', '690003'},
-      );
+      expect(bindings.map((binding) => binding.barcode).toSet(), <String>{
+        '690001',
+        '690002',
+        '690003',
+      });
 
       expect(projection.inventory.stockFor('p-cig'), 2000);
       final movements = projection.inventory.movementsFor('p-cig');
@@ -291,10 +289,9 @@ void main() {
     test('旧 schema 事件（无包装形态字段）与包装样本可混合同包导入', () {
       final legacy = buildDemoEvents();
       final packaging = buildPackagingSampleEvents();
-      final bundle = LedgerExporter(storeId: 'store-1').export(<LedgerEvent>[
-        ...legacy,
-        ...packaging,
-      ]);
+      final bundle = LedgerExporter(
+        storeId: 'store-1',
+      ).export(<LedgerEvent>[...legacy, ...packaging]);
       final target = SimulatedLedger();
       final report = LedgerImporter(
         target: target,

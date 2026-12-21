@@ -179,9 +179,7 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
-  testWidgets('报表页包装形态标签展示按形态明细、叶件汇总与库存汇总', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('报表页包装形态标签展示按形态明细、叶件汇总与库存汇总', (WidgetTester tester) async {
     final ReportBundle base = buildFixtureBundle();
     final ReportBundle bundle = ReportBundle(
       generatedAt: base.generatedAt,
@@ -243,11 +241,7 @@ void main() {
           leafQty: 1979,
           leafFormName: '支',
           breakdown: <PackagingQtyBreakdown>[
-            PackagingQtyBreakdown(
-              formId: 'form-carton',
-              name: '条',
-              qty: 9,
-            ),
+            PackagingQtyBreakdown(formId: 'form-carton', name: '条', qty: 9),
             PackagingQtyBreakdown(formId: 'form-box', name: '盒', qty: 8),
             PackagingQtyBreakdown(formId: 'form-stick', name: '支', qty: 19),
           ],
@@ -281,7 +275,9 @@ void main() {
 
     expect(find.text('按包装形态销售汇总（数量按叶件汇总）'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey<String>('report-packaging-total-sale-leaf-qty')),
+      find.byKey(
+        const ValueKey<String>('report-packaging-total-sale-leaf-qty'),
+      ),
       findsOneWidget,
     );
     final Text saleLeafQtyText = tester.widget<Text>(
@@ -299,7 +295,11 @@ void main() {
     expect(find.text('中华（烟） · 盒 · 条/盒'), findsOneWidget);
     expect(find.text('中华（烟） · 支 · 条/盒/支'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey<String>('report-packaging-row-product-carton-form-stick')),
+      find.byKey(
+        const ValueKey<String>(
+          'report-packaging-row-product-carton-form-stick',
+        ),
+      ),
       findsOneWidget,
     );
     expect(find.textContaining('销售 1 件 / 20 叶件 · 70.00'), findsOneWidget);

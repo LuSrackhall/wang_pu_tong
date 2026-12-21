@@ -275,10 +275,7 @@ String productIdByName(List<LedgerEvent> events, String name) {
 }
 
 /// 按商品找 packaging.form.created 的「形态名 → form_id」映射。
-Map<String, String> formIdsByName(
-  List<LedgerEvent> events,
-  String productId,
-) {
+Map<String, String> formIdsByName(List<LedgerEvent> events, String productId) {
   return <String, String>{
     for (final LedgerEvent event in events)
       if (event.type == 'packaging.form.created' &&
@@ -360,10 +357,7 @@ Map<String, Object?> latestSaleLine(List<LedgerEvent> events) {
 }
 
 /// 收银：现金结账并等待成功提示，然后关闭成功面板。
-Future<void> payCashViaUi(
-  WidgetTester tester,
-  String expectedTotalText,
-) async {
+Future<void> payCashViaUi(WidgetTester tester, String expectedTotalText) async {
   await tapByKey(tester, 'checkout-pay');
   await pumpUntilVisible(tester, find.text('结账收款'));
   await tapByKey(tester, 'checkout-payment-confirm');
@@ -447,10 +441,7 @@ Future<void> recordStocktakeViaUi(
   await openStockMovementPage(tester);
   await selectStockProductIfNeeded(tester, productName);
   await tapByKey(tester, 'stock-direction-adjust');
-  await pumpUntilVisible(
-    tester,
-    findKeyStartingWith('stock-stocktake-qty-'),
-  );
+  await pumpUntilVisible(tester, findKeyStartingWith('stock-stocktake-qty-'));
   for (final MapEntry<String, String> entry in formIdToQty.entries) {
     await enterTextByKey(
       tester,
@@ -533,10 +524,7 @@ Future<void> openReportsPackagingTab(WidgetTester tester) async {
   await tapByKey(tester, 'nav-reports');
   await pumpUntilVisible(tester, find.text('日结'));
   await tapByKey(tester, 'reports-packaging-tab');
-  await pumpUntilVisible(
-    tester,
-    find.text('按包装形态销售汇总（数量按叶件汇总）'),
-  );
+  await pumpUntilVisible(tester, find.text('按包装形态销售汇总（数量按叶件汇总）'));
 }
 
 /// 断言报表「包装形态」标签里的叶件数汇总卡片值。

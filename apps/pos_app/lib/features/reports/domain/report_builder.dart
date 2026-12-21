@@ -47,10 +47,7 @@ class LedgerReportBuilder {
     final Map<String, _PackagingSalesAccumulator> accumulators =
         <String, _PackagingSalesAccumulator>{};
 
-    _PackagingSalesAccumulator accumulatorFor(
-      String productId,
-      SaleLine line,
-    ) {
+    _PackagingSalesAccumulator accumulatorFor(String productId, SaleLine line) {
       final ProductRecord? product = projection.products.product(productId);
       final String productName = (product?.name ?? line.name).trim();
       final String formId =
@@ -59,8 +56,7 @@ class LedgerReportBuilder {
           ? '件'
           : product!.unit.trim();
       final String formName = line.formNameSnapshot ?? legacyName;
-      final List<String> formPath = line.formPathSnapshot ??
-          <String>[formName];
+      final List<String> formPath = line.formPathSnapshot ?? <String>[formName];
       final String key =
           '$productId\u0000$formId\u0000$formName\u0000${formPath.join('/')}';
       return accumulators.putIfAbsent(
@@ -106,8 +102,7 @@ class LedgerReportBuilder {
     }
 
     final List<PackagingSalesRow> rows = <PackagingSalesRow>[
-      for (final _PackagingSalesAccumulator accumulator
-          in accumulators.values)
+      for (final _PackagingSalesAccumulator accumulator in accumulators.values)
         accumulator.toRow(),
     ];
     rows.sort((PackagingSalesRow a, PackagingSalesRow b) {
