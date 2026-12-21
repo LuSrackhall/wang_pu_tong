@@ -109,39 +109,49 @@ class _StockTile extends StatelessWidget {
               ),
               const SizedBox(width: 4),
             ],
-            Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: <Widget>[
-                Text(
-                  '${formatQuantity(item.quantity)}'
-                  '${product.unit.isEmpty ? '' : ' ${product.unit}'}',
-                  key: ValueKey<String>('stock-quantity-${product.productId}'),
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    color: negative ? colors.error : null,
-                    fontWeight: FontWeight.bold,
-                  ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 52),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: <Widget>[
+                    Text(
+                      '${formatQuantity(item.quantity)}'
+                      '${product.unit.isEmpty ? '' : ' ${product.unit}'}',
+                      key: ValueKey<String>(
+                        'stock-quantity-${product.productId}',
+                      ),
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: negative ? colors.error : null,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    if (item.breakdown.length > 1 &&
+                        formatPackagingBreakdown(item.breakdown).isNotEmpty)
+                      Text(
+                        formatPackagingBreakdown(item.breakdown),
+                        key: ValueKey<String>(
+                          'stock-breakdown-${product.productId}',
+                        ),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    if (negative)
+                      Text(
+                        '负库存',
+                        key: ValueKey<String>(
+                          'stock-negative-label-${product.productId}',
+                        ),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.error,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                  ],
                 ),
-                if (item.breakdown.length > 1)
-                  Text(
-                    formatPackagingBreakdown(item.breakdown),
-                    key: ValueKey<String>(
-                      'stock-breakdown-${product.productId}',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                if (negative)
-                  Text(
-                    '负库存',
-                    key: ValueKey<String>(
-                      'stock-negative-label-${product.productId}',
-                    ),
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colors.error,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-              ],
+              ),
             ),
           ],
         ),

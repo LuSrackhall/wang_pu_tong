@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/stock/application/stock_controller.dart';
 import 'package:pos_app/features/stock/data/stock_repository.dart';
 import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
 import 'package:pos_app/features/stock/stock_detail_page.dart';
@@ -115,6 +116,101 @@ void main() {
     );
   });
 
+  testWidgets('库存卡片 trailing 三行在小高度下缩放不溢出', (WidgetTester tester) async {
+    final product = createCigarette();
+    final item = StockItem(
+      product: product,
+      quantity: -1,
+      breakdown: const <PackagingQtyBreakdown>[
+        PackagingQtyBreakdown(formId: 'f-tiao', name: '条', qty: 1),
+        PackagingQtyBreakdown(formId: 'f-he', name: '盒', qty: 1),
+      ],
+      forms: products.packagingForms(product.productId),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockProvider.overrideWith(
+            () => _StaticStockController(<StockItem>[item]),
+          ),
+        ],
+        child: MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.8)),
+            child: const StockPage(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(ValueKey<String>('stock-quantity-${product.productId}')),
+          )
+          .data,
+      '-1 支',
+    );
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(
+              ValueKey<String>('stock-breakdown-${product.productId}'),
+            ),
+          )
+          .data,
+      '1 条 1 盒',
+    );
+    expect(
+      find.byKey(ValueKey<String>('stock-negative-label-${product.productId}')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(ValueKey<String>('stock-negative-icon-${product.productId}')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('多形态负库存不渲染分解行且不溢出', (WidgetTester tester) async {
+    final product = createCigarette();
+    final branch = products
+        .packagingForms(product.productId)
+        .firstWhere((f) => f.name == '支');
+    stock.recordMovement(
+      productId: product.productId,
+      direction: StockDirection.outbound,
+      qty: 1,
+      formId: branch.formId,
+      operatorId: '店员',
+      authorizedBy: '店长',
+      authorizationCode: '8888',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+        ],
+        child: const MaterialApp(home: StockPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('-1 支'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey<String>('stock-negative-label-${product.productId}')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(ValueKey<String>('stock-breakdown-${product.productId}')),
+      findsNothing,
+    );
+  });
+
   testWidgets('库存详情流水显示原录入「10 条 / 2000 支」', (WidgetTester tester) async {
     final product = createCigarette();
     final tiao = products
@@ -144,4 +240,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('原录入：10 条 / 2000 支'), findsOneWidget);
   });
+}
+
+class _StaticStockController extends StockController {
+  _StaticStockController(this.items);
+
+  final List<StockItem> items;
+
+  @override
+  Future<List<StockItem>> build() async => items;
 }

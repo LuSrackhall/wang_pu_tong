@@ -159,7 +159,10 @@ class _StockSummaryCard extends StatelessWidget {
                 ),
               ],
             ),
-            if (item.breakdown.length > 1) ...<Widget>[
+            if (item.breakdown.length > 1 &&
+                formatPackagingBreakdown(
+                  item.breakdown,
+                ).isNotEmpty) ...<Widget>[
               const SizedBox(height: 4),
               Text(
                 formatPackagingBreakdown(item.breakdown),

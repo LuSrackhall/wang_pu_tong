@@ -152,7 +152,9 @@ class StockRepository {
     return StockItem(
       product: product,
       quantity: quantity,
-      breakdown: ledger.products.breakdownLeafQty(product.productId, quantity),
+      breakdown: quantity < 0
+          ? const <PackagingQtyBreakdown>[]
+          : ledger.products.breakdownLeafQty(product.productId, quantity),
       forms: forms,
       leafQtyByForm: leafQtyByForm,
     );
