@@ -320,6 +320,9 @@ class SqliteProjectionStore {
       for (final record in projection.stockUnits.unpacks.values) {
         _insertStockUnpack(record);
       }
+      for (final record in projection.purchases.allPurchases) {
+        _insertPurchase(record);
+      }
       for (final record in projection.inventory.allMovements) {
         _insertStockMovement(record);
       }
@@ -493,6 +496,31 @@ INSERT INTO projection_stock_unpacks (
     );
   }
 
+  void _insertPurchase(PurchaseRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_purchases (
+  purchase_id, total_paid_cents, note, operator_id, authorized_by,
+  occurred_at_ms, event_id, hlc_physical, hlc_logical, hlc_device_id,
+  lines_json
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.purchaseId,
+        record.totalPaidCents,
+        record.note,
+        record.operatorId,
+        record.authorizedBy,
+        record.occurredAt.millisecondsSinceEpoch,
+        record.eventId,
+        record.hlc.physical,
+        record.hlc.logical,
+        record.hlc.deviceId,
+        jsonEncode(<Object?>[for (final line in record.lines) line.toJson()]),
+      ],
+    );
+  }
+
   void _insertStockMovement(StockMovementRecord record) {
     _db.execute(
       '''
@@ -622,7 +650,30 @@ FROM projection_stock_unpacks
     );
     final added = unpackRows.first['added'] as num;
     final removed = unpackRows.first['removed'] as num;
-    return (_initialStock[stockUnitId] ?? 0) + delta + added - removed;
+    return (_initialStock[stockUnitId] ?? 0) +
+        delta +
+        added -
+        removed +
+        _purchasedQtyFor(stockUnitId);
+  }
+
+  num _purchasedQtyFor(String stockUnitId) {
+    num total = 0;
+    final rows = _db.select('SELECT lines_json FROM projection_purchases');
+    for (final row in rows) {
+      final decoded = jsonDecode(row['lines_json'] as String);
+      if (decoded is! List) {
+        continue;
+      }
+      for (final line in decoded) {
+        if (line is Map &&
+            line['stock_unit_id'] == stockUnitId &&
+            line['qty'] is num) {
+          total += line['qty'] as num;
+        }
+      }
+    }
+    return total;
   }
 
   /// 全部库存单位的当前投影库存。
@@ -645,6 +696,24 @@ FROM projection_stock_unpacks
       final target = row['target_stock_unit_id'] as String;
       levels[source] = (levels[source] ?? 0) - 1;
       levels[target] = (levels[target] ?? 0) + (row['actual_qty'] as num);
+    }
+    final purchaseRows = _db.select(
+      'SELECT lines_json FROM projection_purchases',
+    );
+    for (final row in purchaseRows) {
+      final decoded = jsonDecode(row['lines_json'] as String);
+      if (decoded is! List) {
+        continue;
+      }
+      for (final line in decoded) {
+        if (line is Map) {
+          final stockUnitId = line['stock_unit_id'];
+          final qty = line['qty'];
+          if (stockUnitId is String && qty is num) {
+            levels[stockUnitId] = (levels[stockUnitId] ?? 0) + qty;
+          }
+        }
+      }
     }
     return levels;
   }
@@ -729,6 +798,25 @@ ORDER BY occurred_at_ms ASC, unpack_id ASC
     return rows
         .map((row) => Map<String, Object?>.from(row))
         .toList(growable: false);
+  }
+
+  /// 全部进货单投影行，按发生时间升序。
+  List<Map<String, Object?>> purchaseRows() {
+    final rows = _db.select(
+      'SELECT * FROM projection_purchases ORDER BY occurred_at_ms ASC, purchase_id ASC',
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 单张进货单投影行；不存在返回 null。
+  Map<String, Object?>? purchaseRow(String purchaseId) {
+    final rows = _db.select(
+      'SELECT * FROM projection_purchases WHERE purchase_id = ?',
+      <Object?>[purchaseId],
+    );
+    return rows.isEmpty ? null : Map<String, Object?>.from(rows.first);
   }
 
   /// 商品投影行；不存在返回 null。
@@ -857,6 +945,7 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value
     'projection_stock_units',
     'projection_stock_unit_pairs',
     'projection_stock_unpacks',
+    'projection_purchases',
     'projection_stock_movements',
     'projection_sales',
     'projection_returns',
@@ -961,6 +1050,22 @@ CREATE TABLE IF NOT EXISTS projection_stock_unpacks (
 ''',
     'CREATE INDEX IF NOT EXISTS idx_projection_stock_unpacks_source ON projection_stock_unpacks (source_stock_unit_id)',
     'CREATE INDEX IF NOT EXISTS idx_projection_stock_unpacks_target ON projection_stock_unpacks (target_stock_unit_id)',
+    '''
+CREATE TABLE IF NOT EXISTS projection_purchases (
+  purchase_id TEXT NOT NULL PRIMARY KEY,
+  total_paid_cents INTEGER,
+  note TEXT NOT NULL,
+  operator_id TEXT NOT NULL,
+  authorized_by TEXT NOT NULL,
+  occurred_at_ms INTEGER NOT NULL,
+  event_id TEXT NOT NULL,
+  hlc_physical INTEGER NOT NULL,
+  hlc_logical INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL,
+  lines_json TEXT NOT NULL
+) WITHOUT ROWID
+''',
+    'CREATE INDEX IF NOT EXISTS idx_projection_purchases_occurred ON projection_purchases (occurred_at_ms)',
     '''
 CREATE TABLE IF NOT EXISTS projection_stock_movements (
   event_id TEXT NOT NULL PRIMARY KEY,

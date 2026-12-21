@@ -21,6 +21,7 @@ enum LedgerEventType {
   returnCommitted('return.committed', 1),
   stockMoved('stock.moved', 1),
   stockUnpacked('stock.unpacked', 1),
+  purchaseReceived('purchase.received', 1),
   stockUnitCreated('stock.unit.created', 1),
   stockUnitUpdated('stock.unit.updated', 1),
   stockUnitDeactivated('stock.unit.deactivated', 1),
@@ -350,6 +351,26 @@ abstract final class EventSchemaRegistry {
         'operator_id': PayloadField(PayloadFieldKind.string),
         'authorized_by': PayloadField(PayloadFieldKind.string),
         'note': PayloadField(PayloadFieldKind.string, required: false),
+      },
+    ),
+    LedgerEventType.purchaseReceived: EventPayloadSchema(
+      eventType: LedgerEventType.purchaseReceived,
+      fields: <String, PayloadField>{
+        'purchase_id': PayloadField(PayloadFieldKind.string),
+        'lines': PayloadField(
+          PayloadFieldKind.list,
+          listElementFields: <String, PayloadFieldKind>{
+            'stock_unit_id': PayloadFieldKind.string,
+            'qty': PayloadFieldKind.integer,
+          },
+        ),
+        'total_paid_cents': PayloadField(
+          PayloadFieldKind.integer,
+          required: false,
+        ),
+        'note': PayloadField(PayloadFieldKind.string, required: false),
+        'operator_id': PayloadField(PayloadFieldKind.string),
+        'authorized_by': PayloadField(PayloadFieldKind.string),
       },
     ),
     LedgerEventType.stockUnitCreated: EventPayloadSchema(

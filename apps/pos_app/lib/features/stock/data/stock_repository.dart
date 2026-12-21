@@ -68,6 +68,36 @@ class StockItem {
   final num quantity;
 }
 
+/// 成本核算可选模块的只读汇总。
+class CostAccountingSummary {
+  const CostAccountingSummary({
+    required this.totalPaidCents,
+    required this.rows,
+  });
+
+  final int totalPaidCents;
+  final List<StockUnitCostAverage> rows;
+}
+
+/// 单个库存单位的成本简单平均（只读展示，不写回商品档案）。
+class StockUnitCostAverage {
+  const StockUnitCostAverage({
+    required this.stockUnitId,
+    required this.productName,
+    required this.unit,
+    required this.totalQty,
+    required this.totalPaidCents,
+    required this.averageCents,
+  });
+
+  final String stockUnitId;
+  final String productName;
+  final String unit;
+  final int totalQty;
+  final double totalPaidCents;
+  final double averageCents;
+}
+
 /// 库存出入库与盘点仓储。
 ///
 /// 库存按库存单位（条码 + 单位）计数：所有库存变更只追加 `stock.moved`
@@ -623,6 +653,147 @@ class StockRepository {
         .lastWhere(
           (StockMovementRecord record) => record.movementId == movementId,
         );
+  }
+
+  /// 全店进货单，按发生时间（HLC）升序。
+  List<PurchaseRecord> listPurchases() {
+    final List<PurchaseRecord> sorted =
+        _ledger().purchases.allPurchases.toList()
+          ..sort((PurchaseRecord a, PurchaseRecord b) {
+            final int byHlc = a.hlc.compareTo(b.hlc);
+            return byHlc != 0 ? byHlc : a.eventId.compareTo(b.eventId);
+          });
+    return List<PurchaseRecord>.unmodifiable(sorted);
+  }
+
+  /// 记录进货单：追加 `purchase.received` 事件。
+  ///
+  /// 只记实付总额 [totalPaidCents]（可选，缺省 null），不设任何单价格 /
+  /// 成本字段；apply 后每行库存单位 +qty（进货入库）。
+  PurchaseRecord recordPurchase({
+    required List<PurchaseLine> lines,
+    int? totalPaidCents,
+    String? note,
+    required String operatorId,
+    required String authorizedBy,
+  }) {
+    if (lines.isEmpty) {
+      throw ArgumentError('进货单至少需要一行');
+    }
+    if (totalPaidCents != null && totalPaidCents < 0) {
+      throw ArgumentError('实付总额不能为负数');
+    }
+    final LedgerProjection ledger = _ledger();
+    for (final PurchaseLine line in lines) {
+      if (line.qty <= 0) {
+        throw ArgumentError('进货数量必须大于 0');
+      }
+      if (ledger.stockUnits.stockUnit(line.stockUnitId) == null) {
+        throw ArgumentError('库存单位不存在: ${line.stockUnitId}');
+      }
+    }
+    final String normalizedOperator = operatorId.trim();
+    if (normalizedOperator.isEmpty) {
+      throw ArgumentError('操作人不能为空');
+    }
+    final String normalizedAuthorizer = authorizedBy.trim();
+    if (normalizedAuthorizer.isEmpty) {
+      throw ArgumentError('授权人不能为空');
+    }
+    final String purchaseId = newEventId();
+    _eventStore.appendNew(
+      storeId: _storeId,
+      deviceId: _deviceId,
+      type: LedgerEventType.purchaseReceived.wireName,
+      payload: <String, Object?>{
+        'purchase_id': purchaseId,
+        'lines': <Object?>[
+          for (final PurchaseLine line in lines)
+            <String, Object?>{
+              'stock_unit_id': line.stockUnitId,
+              'qty': line.qty,
+            },
+        ],
+        'total_paid_cents': totalPaidCents,
+        'note': (note ?? '').trim(),
+        'operator_id': normalizedOperator,
+        'authorized_by': normalizedAuthorizer,
+      },
+      now: _clock(),
+    );
+    return _ledger().purchases.purchase(purchaseId)!;
+  }
+
+  /// 成本核算可选模块开关：`store.settings_updated` 的
+  /// `cost_accounting_enabled`，默认 false。
+  bool get costAccountingEnabled => _ledger().settings.costAccountingEnabled;
+
+  /// 设置成本核算可选模块开关（`store.settings_updated` 事件）。
+  void setCostAccountingEnabled(bool enabled, {String operatorId = '店长'}) {
+    _eventStore.appendNew(
+      storeId: _storeId,
+      deviceId: _deviceId,
+      type: LedgerEventType.storeSettingsUpdated.wireName,
+      payload: <String, Object?>{
+        'key': StoreSettingsProjection.costAccountingEnabledKey,
+        'value': enabled,
+        'operator_id': operatorId.trim(),
+      },
+      now: _clock(),
+    );
+  }
+
+  /// 成本核算只读汇总：total_paid_cents 累计与按库存单位的简单平均。
+  CostAccountingSummary costAccountingSummary() {
+    final LedgerProjection ledger = _ledger();
+    var totalPaidCents = 0;
+    final Map<String, int> qtyByStockUnit = <String, int>{};
+    final Map<String, double> paidByStockUnit = <String, double>{};
+    for (final PurchaseRecord purchase in ledger.purchases.allPurchases) {
+      final int? paid = purchase.totalPaidCents;
+      if (paid == null) {
+        continue;
+      }
+      totalPaidCents += paid;
+      var totalQty = 0;
+      for (final PurchaseLine line in purchase.lines) {
+        totalQty += line.qty;
+      }
+      if (totalQty <= 0) {
+        continue;
+      }
+      for (final PurchaseLine line in purchase.lines) {
+        qtyByStockUnit[line.stockUnitId] =
+            (qtyByStockUnit[line.stockUnitId] ?? 0) + line.qty;
+        paidByStockUnit[line.stockUnitId] =
+            (paidByStockUnit[line.stockUnitId] ?? 0) +
+            paid * line.qty / totalQty;
+      }
+    }
+    final List<StockUnitCostAverage> rows = <StockUnitCostAverage>[];
+    for (final MapEntry<String, int> entry in qtyByStockUnit.entries) {
+      final StockUnitRecord? stockUnit = ledger.stockUnits.stockUnit(entry.key);
+      final ProductRecord? product = stockUnit == null
+          ? null
+          : ledger.products.product(stockUnit.productId);
+      rows.add(
+        StockUnitCostAverage(
+          stockUnitId: entry.key,
+          productName: product?.name ?? '',
+          unit: stockUnit?.unit ?? '',
+          totalQty: entry.value,
+          totalPaidCents: paidByStockUnit[entry.key] ?? 0.0,
+          averageCents: (paidByStockUnit[entry.key] ?? 0.0) / entry.value,
+        ),
+      );
+    }
+    rows.sort((StockUnitCostAverage a, StockUnitCostAverage b) {
+      return a.productName.compareTo(b.productName);
+    });
+    return CostAccountingSummary(
+      totalPaidCents: totalPaidCents,
+      rows: List<StockUnitCostAverage>.unmodifiable(rows),
+    );
   }
 
   LedgerProjection _ledger() {

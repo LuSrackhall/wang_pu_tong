@@ -135,11 +135,53 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     ref.invalidate(stockUnitPairsProvider);
     return record;
   }
+
+  Future<PurchaseRecord> recordPurchase({
+    required List<PurchaseLine> lines,
+    int? totalPaidCents,
+    String? note,
+    required String operatorId,
+    required String authorizedBy,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.recordPurchase(
+      lines: lines,
+      totalPaidCents: totalPaidCents,
+      note: note,
+      operatorId: operatorId,
+      authorizedBy: authorizedBy,
+    );
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
+    return record;
+  }
+
+  Future<void> setCostAccountingEnabled(bool enabled) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    repository.setCostAccountingEnabled(enabled);
+    ref.invalidate(costAccountingEnabledProvider);
+    ref.invalidate(costAccountingSummaryProvider);
+  }
 }
 
 final stockProvider = AsyncNotifierProvider<StockController, List<StockItem>>(
   StockController.new,
 );
+
+/// 成本核算可选模块是否启用（`cost_accounting_enabled`，默认 false）。
+final costAccountingEnabledProvider = FutureProvider<bool>((Ref ref) async {
+  ref.watch(stockProvider);
+  final repository = await ref.watch(stockRepositoryProvider.future);
+  return repository.costAccountingEnabled;
+});
+
+/// 成本核算可选模块的只读汇总。
+final costAccountingSummaryProvider = FutureProvider<CostAccountingSummary>((
+  Ref ref,
+) async {
+  ref.watch(stockProvider);
+  final repository = await ref.watch(stockRepositoryProvider.future);
+  return repository.costAccountingSummary();
+});
 
 /// 单个库存单位的库存视图；库存列表变化时自动重读投影。
 final stockItemProvider = FutureProvider.family<StockItem?, String>((

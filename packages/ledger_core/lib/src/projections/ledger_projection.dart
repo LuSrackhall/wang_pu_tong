@@ -5,9 +5,11 @@ import 'inventory_projection.dart';
 import 'product_projection.dart';
 import 'projection_snapshot.dart';
 import 'projection_support.dart';
+import 'purchase_projection.dart';
 import 'sales_projection.dart';
 import 'shift_projection.dart';
 import 'stock_unit_projection.dart';
+import 'store_settings_projection.dart';
 
 /// 班结视图：班次自身信息 + 销售汇总 + 按现金支付计算的应有现金。
 final class ShiftReport {
@@ -35,7 +37,9 @@ final class LedgerProjection {
       stockUnits = StockUnitProjection(),
       inventory = InventoryProjection(initialStock: initialStock),
       sales = SalesProjection(),
-      shifts = ShiftProjection();
+      shifts = ShiftProjection(),
+      purchases = PurchaseProjection(),
+      settings = StoreSettingsProjection();
 
   LedgerProjection._({
     required this.products,
@@ -43,6 +47,8 @@ final class LedgerProjection {
     required this.inventory,
     required this.sales,
     required this.shifts,
+    required this.purchases,
+    required this.settings,
   });
 
   final ProductProjection products;
@@ -50,6 +56,8 @@ final class LedgerProjection {
   final InventoryProjection inventory;
   final SalesProjection sales;
   final ShiftProjection shifts;
+  final PurchaseProjection purchases;
+  final StoreSettingsProjection settings;
 
   final Set<String> _appliedEventIds = <String>{};
   final Map<String, int> _vector = <String, int>{};
@@ -98,6 +106,8 @@ final class LedgerProjection {
     inventory.apply(event);
     sales.apply(event);
     shifts.apply(event);
+    purchases.apply(event);
+    settings.apply(event);
     final currentWatermark = _watermark;
     if (currentWatermark == null || event.hlc.compareTo(currentWatermark) > 0) {
       _watermark = event.hlc;
@@ -143,6 +153,8 @@ final class LedgerProjection {
       'inventory': inventory.toJson(),
       'sales': sales.toJson(),
       'shifts': shifts.toJson(),
+      'purchases': purchases.toJson(),
+      'settings': settings.toJson(),
     },
   );
 
@@ -161,6 +173,8 @@ final class LedgerProjection {
       inventory: InventoryProjection.fromJson(section('inventory')),
       sales: SalesProjection.fromJson(section('sales')),
       shifts: ShiftProjection.fromJson(section('shifts')),
+      purchases: PurchaseProjection.fromJson(section('purchases')),
+      settings: StoreSettingsProjection.fromJson(section('settings')),
     );
     projection._watermark = snapshot.watermark;
     projection._vector.addAll(snapshot.vector);

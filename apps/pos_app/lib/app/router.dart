@@ -15,6 +15,7 @@ import '../features/pairing/pairing_scan_page.dart';
 import '../features/products/products_page.dart';
 import '../features/reports/reports_page.dart';
 import '../features/settings/device_info_page.dart';
+import '../features/settings/cost_accounting_page.dart';
 import '../features/settings/hardware_page.dart';
 import '../features/settings/hub_role_page.dart';
 import '../features/settings/settings_page.dart';
@@ -153,6 +154,12 @@ GoRouter createAppRouter({String initialLocation = '/'}) {
                     name: 'hardware',
                     builder: (BuildContext context, GoRouterState state) =>
                         const HardwarePage(),
+                  ),
+                  GoRoute(
+                    path: 'cost-accounting',
+                    name: 'costAccounting',
+                    builder: (BuildContext context, GoRouterState state) =>
+                        const CostAccountingPage(),
                   ),
                   GoRoute(
                     path: 'feedback',

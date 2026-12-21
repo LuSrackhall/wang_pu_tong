@@ -137,6 +137,7 @@ final class InventoryProjection {
       <String, List<StockMovementRecord>>{};
   final Map<String, num> _stock = <String, num>{};
   final List<Map<String, Object?>> _unpackEffects = <Map<String, Object?>>[];
+  final List<Map<String, Object?>> _purchaseEffects = <Map<String, Object?>>[];
   final List<InventoryConflictRecord> _conflicts = <InventoryConflictRecord>[];
 
   Map<String, num> get initialStock =>
@@ -170,6 +171,8 @@ final class InventoryProjection {
         _applyStockMoved(event);
       case 'stock.unpacked':
         _applyStockUnpacked(event);
+      case 'purchase.received':
+        _applyPurchaseReceived(event);
     }
   }
 
@@ -254,6 +257,33 @@ final class InventoryProjection {
     });
   }
 
+  void _applyPurchaseReceived(DomainEvent event) {
+    final payload = event.payload;
+    final purchaseId = projectionString(payload, 'purchase_id');
+    final lines = projectionMapList(payload, 'lines');
+    if (lines.isEmpty) {
+      throw const FormatException('purchase.received lines must not be empty');
+    }
+    for (final line in lines) {
+      final stockUnitId = projectionString(line, 'stock_unit_id');
+      final rawQty = line['qty'];
+      if (rawQty is! int) {
+        throw const FormatException(
+          'purchase.received line qty must be an integer',
+        );
+      }
+      if (rawQty <= 0) {
+        throw const FormatException('purchase.received line qty must be > 0');
+      }
+      _stock[stockUnitId] = stockFor(stockUnitId) + rawQty;
+      _purchaseEffects.add(<String, Object?>{
+        'purchase_id': purchaseId,
+        'stock_unit_id': stockUnitId,
+        'qty': rawQty,
+      });
+    }
+  }
+
   Map<String, Object?> toJson() => <String, Object?>{
     'initial_stock': <String, Object?>{
       for (final entry in _initialStock.entries) entry.key: entry.value,
@@ -263,6 +293,9 @@ final class InventoryProjection {
         for (final record in list) record.toJson(),
     ],
     'stock_unpacks': <Object?>[for (final effect in _unpackEffects) effect],
+    'purchase_receipts': <Object?>[
+      for (final effect in _purchaseEffects) effect,
+    ],
     'conflicts': <Object?>[
       for (final conflict in _conflicts) conflict.toJson(),
     ],
@@ -310,6 +343,22 @@ final class InventoryProjection {
           projection._unpackEffects.add(effect);
           projection._stock[source] = projection.stockFor(source) - 1;
           projection._stock[target] = projection.stockFor(target) + actualQty;
+        }
+      }
+    }
+    final purchaseReceiptsJson = json['purchase_receipts'];
+    if (purchaseReceiptsJson is List) {
+      for (final raw in purchaseReceiptsJson) {
+        if (raw is! Map) {
+          continue;
+        }
+        final effect = Map<String, Object?>.from(raw);
+        final stockUnitId = effect['stock_unit_id'];
+        final qty = effect['qty'];
+        if (stockUnitId is String && qty is num) {
+          projection._purchaseEffects.add(effect);
+          projection._stock[stockUnitId] =
+              projection.stockFor(stockUnitId) + qty;
         }
       }
     }

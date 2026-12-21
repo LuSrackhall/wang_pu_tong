@@ -813,4 +813,87 @@ void main() {
       expect(stockA.listStockUnpacks(), hasLength(1));
     });
   });
+
+  group('StockRepository 进货单与成本核算', () {
+    test('recordPurchase 写 purchase.received 并让每行库存单位 +qty', () {
+      final product = createProduct();
+      final unit = stockUnitOf(product);
+      final record = stock.recordPurchase(
+        lines: <PurchaseLine>[
+          PurchaseLine(stockUnitId: unit.stockUnitId, qty: 12),
+        ],
+        totalPaidCents: 12000,
+        note: '首批进货',
+        operatorId: '店员',
+        authorizedBy: '店长',
+      );
+
+      expect(record.purchaseId, isNotEmpty);
+      expect(record.totalPaidCents, 12000);
+      expect(record.note, '首批进货');
+      expect(stock.stockItem(unit.stockUnitId)!.quantity, 12);
+      final events = store.eventsForDevice('device-test');
+      expect(events.last.type, 'purchase.received');
+      expect(events.last.payload['total_paid_cents'], 12000);
+      expect(events.last.payload['lines'], <Object?>[
+        <String, Object?>{'stock_unit_id': unit.stockUnitId, 'qty': 12},
+      ]);
+      expect(stock.listPurchases(), hasLength(1));
+    });
+
+    test('recordPurchase 的 total_paid_cents 可选（缺省 null）', () {
+      final product = createProduct();
+      final unit = stockUnitOf(product);
+      final record = stock.recordPurchase(
+        lines: <PurchaseLine>[
+          PurchaseLine(stockUnitId: unit.stockUnitId, qty: 5),
+        ],
+        operatorId: '店员',
+        authorizedBy: '店长',
+      );
+
+      expect(record.totalPaidCents, isNull);
+      expect(stock.stockItem(unit.stockUnitId)!.quantity, 5);
+    });
+
+    test('cost_accounting_enabled 默认 false，store.settings_updated 控制开关', () {
+      expect(stock.costAccountingEnabled, isFalse);
+      stock.setCostAccountingEnabled(true);
+      expect(stock.costAccountingEnabled, isTrue);
+      final event = store.eventsForDevice('device-test').last;
+      expect(event.type, 'store.settings_updated');
+      expect(event.payload['key'], 'cost_accounting_enabled');
+      expect(event.payload['value'], isTrue);
+      stock.setCostAccountingEnabled(false);
+      expect(stock.costAccountingEnabled, isFalse);
+    });
+
+    test('costAccountingSummary 只读汇总 total_paid_cents 与按库存单位简单平均', () {
+      final product = createProduct();
+      final unit = stockUnitOf(product);
+      stock.recordPurchase(
+        lines: <PurchaseLine>[
+          PurchaseLine(stockUnitId: unit.stockUnitId, qty: 10),
+        ],
+        totalPaidCents: 10000,
+        operatorId: '店员',
+        authorizedBy: '店长',
+      );
+      stock.recordPurchase(
+        lines: <PurchaseLine>[
+          PurchaseLine(stockUnitId: unit.stockUnitId, qty: 20),
+        ],
+        totalPaidCents: 20000,
+        operatorId: '店员',
+        authorizedBy: '店长',
+      );
+
+      final summary = stock.costAccountingSummary();
+      expect(summary.totalPaidCents, 30000);
+      expect(summary.rows, hasLength(1));
+      expect(summary.rows.single.totalQty, 30);
+      expect(summary.rows.single.averageCents, 1000.0);
+      expect(stock.stockItem(unit.stockUnitId)!.quantity, 30);
+    });
+  });
 }

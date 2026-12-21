@@ -434,6 +434,16 @@ const Map<String, Map<String, Object?>> _validPayloads =
         'authorized_by': 'manager-1',
         'note': '',
       },
+      'purchase.received': <String, Object?>{
+        'purchase_id': 'purchase-1',
+        'lines': <Object?>[
+          <String, Object?>{'stock_unit_id': 'stock-unit-1', 'qty': 12},
+        ],
+        'total_paid_cents': 12345,
+        'note': '进货单',
+        'operator_id': 'operator-1',
+        'authorized_by': 'manager-1',
+      },
       'stock.unit.created': <String, Object?>{
         'stock_unit_id': 'stock-unit-1',
         'product_id': 'product-1',
