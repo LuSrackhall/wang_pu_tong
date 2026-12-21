@@ -95,12 +95,24 @@ class CheckoutRepository {
     return matches.isEmpty ? null : matches.first;
   }
 
+  /// 按条码精确查找库存单位；条码命中多个库存单位时显式列候选，不静默。
+  List<StockUnitRecord> findStockUnitsByBarcode(String barcode) {
+    final normalized = barcode.trim();
+    if (normalized.isEmpty) {
+      return const <StockUnitRecord>[];
+    }
+    return _productRepository.findStockUnitsByBarcode(normalized);
+  }
+
   /// 全部商品，供手动选择商品等场景使用。
   List<ProductRecord> listProducts() => _productRepository.listProducts();
 
-  /// 指定商品当前投影库存。
-  num stockForProduct(String productId) =>
-      _productRepository.stockForProduct(productId);
+  /// 全部库存单位。
+  List<StockUnitRecord> listStockUnits() => _productRepository.listStockUnits();
+
+  /// 指定库存单位当前投影库存。
+  num stockForStockUnit(String stockUnitId) =>
+      _productRepository.stockForStockUnit(stockUnitId);
 
   /// 当前购物车草稿；不存在时新建一个空草稿。
   CartDraft loadOrCreateActiveDraft() {
@@ -280,6 +292,7 @@ class CheckoutRepository {
           <String, Object?>{
             'line_id': line.lineId ?? newEventId(),
             'product_id': line.productId,
+            if (line.stockUnitId.isNotEmpty) 'stock_unit_id': line.stockUnitId,
             'sku': line.sku,
             'name': line.name,
             'qty': line.qty,
@@ -327,7 +340,7 @@ class CheckoutRepository {
           type: LedgerEventType.stockMoved.wireName,
           payload: <String, Object?>{
             'movement_id': newEventId(),
-            'product_id': line.productId,
+            'stock_unit_id': line.stockUnitId,
             'direction': 'out',
             'qty': line.qty,
             'delta': -line.qty,

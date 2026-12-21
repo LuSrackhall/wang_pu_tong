@@ -9,7 +9,7 @@ import 'projection_support.dart';
 final class StockMovementRecord {
   const StockMovementRecord({
     required this.movementId,
-    required this.productId,
+    required this.stockUnitId,
     required this.direction,
     required this.qty,
     required this.delta,
@@ -21,7 +21,7 @@ final class StockMovementRecord {
   });
 
   final String movementId;
-  final String productId;
+  final String stockUnitId;
 
   /// 事件中的方向：`in`、`out` 或 `adjust`。
   final String direction;
@@ -40,7 +40,7 @@ final class StockMovementRecord {
 
   Map<String, Object?> toJson() => <String, Object?>{
     'movement_id': movementId,
-    'product_id': productId,
+    'stock_unit_id': stockUnitId,
     'direction': direction,
     'qty': qty,
     'delta': delta,
@@ -58,7 +58,7 @@ final class StockMovementRecord {
     }
     return StockMovementRecord(
       movementId: projectionString(json, 'movement_id'),
-      productId: projectionString(json, 'product_id'),
+      stockUnitId: projectionString(json, 'stock_unit_id'),
       direction: projectionString(json, 'direction'),
       qty: projectionNumber(json, 'qty'),
       delta: projectionNumber(json, 'delta'),
@@ -72,6 +72,9 @@ final class StockMovementRecord {
 }
 
 /// 库存流水与当前库存投影。
+///
+/// 库存按库存单位（条码 + 单位）计数：`_stock` 的键是 `stock_unit_id`，
+/// 不再有 product 级共享池，也不做任何固定换算。
 ///
 /// 不存在可变的库存字段：当前库存始终等于
 /// `初始库存 + Σ(入库 − 出库 + 盘点差额)`，可从库存流水完整重建。
@@ -97,13 +100,13 @@ final class InventoryProjection {
 
   Map<String, num> get stockLevels => Map<String, num>.unmodifiable(_stock);
 
-  num initialStockFor(String productId) => _initialStock[productId] ?? 0;
+  num initialStockFor(String stockUnitId) => _initialStock[stockUnitId] ?? 0;
 
-  num stockFor(String productId) => _stock[productId] ?? 0;
+  num stockFor(String stockUnitId) => _stock[stockUnitId] ?? 0;
 
-  List<StockMovementRecord> movementsFor(String productId) =>
+  List<StockMovementRecord> movementsFor(String stockUnitId) =>
       List<StockMovementRecord>.unmodifiable(
-        _movements[productId] ?? const <StockMovementRecord>[],
+        _movements[stockUnitId] ?? const <StockMovementRecord>[],
       );
 
   List<StockMovementRecord> get allMovements =>
@@ -116,10 +119,10 @@ final class InventoryProjection {
       return;
     }
     final payload = event.payload;
-    final productId = projectionString(payload, 'product_id');
+    final stockUnitId = projectionString(payload, 'stock_unit_id');
     final direction = projectionString(payload, 'direction');
     final qty = projectionNumber(payload, 'qty');
-    final current = stockFor(productId);
+    final current = stockFor(stockUnitId);
     final payloadDelta = payload['delta'];
     final num delta;
     if (payloadDelta is num) {
@@ -138,7 +141,7 @@ final class InventoryProjection {
     }
     final record = StockMovementRecord(
       movementId: projectionString(payload, 'movement_id'),
-      productId: productId,
+      stockUnitId: stockUnitId,
       direction: direction,
       qty: qty,
       delta: delta,
@@ -149,9 +152,9 @@ final class InventoryProjection {
       occurredAt: event.occurredAt,
     );
     _movements
-        .putIfAbsent(productId, () => <StockMovementRecord>[])
+        .putIfAbsent(stockUnitId, () => <StockMovementRecord>[])
         .add(record);
-    _stock[productId] = current + delta;
+    _stock[stockUnitId] = current + delta;
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -186,10 +189,10 @@ final class InventoryProjection {
           Map<String, Object?>.from(raw),
         );
         projection._movements
-            .putIfAbsent(record.productId, () => <StockMovementRecord>[])
+            .putIfAbsent(record.stockUnitId, () => <StockMovementRecord>[])
             .add(record);
-        projection._stock[record.productId] =
-            projection.stockFor(record.productId) + record.delta;
+        projection._stock[record.stockUnitId] =
+            projection.stockFor(record.stockUnitId) + record.delta;
       }
     }
     return projection;

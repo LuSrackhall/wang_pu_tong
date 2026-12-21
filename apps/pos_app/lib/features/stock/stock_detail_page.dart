@@ -5,20 +5,23 @@ import 'package:ledger_core/ledger_core.dart';
 
 import 'application/stock_controller.dart';
 import 'data/stock_repository.dart';
+import '../products/product_formatters.dart';
 import 'stock_formatters.dart';
 import 'stock_movement_page.dart';
 
-/// 商品库存详情页：当前投影库存、负库存提示与完整库存流水。
+/// 库存单位详情页：当前投影库存、负库存提示与完整库存流水。
 class StockDetailPage extends ConsumerWidget {
-  const StockDetailPage({super.key, required this.productId});
+  const StockDetailPage({super.key, required this.stockUnitId});
 
-  final String productId;
+  final String stockUnitId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AsyncValue<StockItem?> item = ref.watch(stockItemProvider(productId));
+    final AsyncValue<StockItem?> item = ref.watch(
+      stockItemProvider(stockUnitId),
+    );
     final AsyncValue<List<StockMovementRecord>> movements = ref.watch(
-      stockMovementsProvider(productId),
+      stockMovementsProvider(stockUnitId),
     );
 
     return Scaffold(
@@ -32,7 +35,7 @@ class StockDetailPage extends ConsumerWidget {
           ),
         ),
         data: (StockItem? value) => value == null
-            ? const Center(child: Text('商品不存在或已被移除'))
+            ? const Center(child: Text('库存单位不存在或已被移除'))
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: <Widget>[
@@ -105,7 +108,7 @@ class StockDetailPage extends ConsumerWidget {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => StockMovementPage(
-          productId: productId,
+          stockUnitId: stockUnitId,
           initialDirection: direction,
         ),
       ),
@@ -122,6 +125,7 @@ class _StockSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme colors = Theme.of(context).colorScheme;
     final ProductRecord product = item.product;
+    final StockUnitRecord stockUnit = item.stockUnit;
     final bool negative = item.isNegative;
     return Card(
       color: negative ? colors.errorContainer : null,
@@ -136,8 +140,9 @@ class _StockSummaryCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'SKU ${product.sku}'
-              '${product.category.isEmpty ? '' : ' · ${product.category}'}',
+              '条码 ${stockUnit.barcode} · 单位 ${stockUnit.unit}'
+              ' · 售价 ${formatMoney(stockUnit.price)}',
+              key: const ValueKey<String>('stock-detail-barcode'),
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 16),
@@ -147,7 +152,7 @@ class _StockSummaryCard extends StatelessWidget {
                 Text('当前库存：', style: Theme.of(context).textTheme.titleMedium),
                 Text(
                   '${formatQuantity(item.quantity)}'
-                  '${product.unit.isEmpty ? '' : ' ${product.unit}'}',
+                  '${stockUnit.unit.isEmpty ? '' : ' ${stockUnit.unit}'}',
                   key: const ValueKey<String>('stock-detail-quantity'),
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                     color: negative ? colors.error : null,

@@ -13,6 +13,8 @@ import '../scanner/barcode_scan_capability.dart';
 import '../scanner/barcode_scan_dialog.dart';
 import '../scanner/barcode_scan_formats.dart';
 import '../scanner/barcode_scan_subscription.dart';
+import '../stock/application/stock_controller.dart';
+import '../stock/stock_unit_page.dart';
 import 'application/product_catalog_controller.dart';
 import 'data/product_repository.dart';
 import 'data/product_repository_provider.dart';
@@ -237,6 +239,30 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
+            if (_isEditing) ...<Widget>[
+              const SizedBox(height: 24),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      '库存单位',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  TextButton(
+                    key: const ValueKey<String>('product-stock-units-manage'),
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            StockUnitPage(productId: widget.product!.productId),
+                      ),
+                    ),
+                    child: const Text('管理库存单位'),
+                  ),
+                ],
+              ),
+              _EditorStockUnitList(productId: widget.product!.productId),
+            ],
             const SizedBox(height: 24),
             FilledButton(
               key: const ValueKey<String>('product-save-button'),
@@ -448,5 +474,40 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
       return yuan.toInt().toString();
     }
     return yuan.toString();
+  }
+}
+
+class _EditorStockUnitList extends ConsumerWidget {
+  const _EditorStockUnitList({required this.productId});
+
+  final String productId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<List<StockUnitRecord>> units = ref.watch(
+      stockUnitsProvider(productId),
+    );
+    return units.when(
+      loading: () => const Padding(
+        padding: EdgeInsets.all(8),
+        child: LinearProgressIndicator(),
+      ),
+      error: (Object error, StackTrace stackTrace) => Text('库存单位加载失败：$error'),
+      data: (List<StockUnitRecord> list) => list.isEmpty
+          ? const Text('暂无库存单位')
+          : Column(
+              children: <Widget>[
+                for (final StockUnitRecord unit in list)
+                  ListTile(
+                    key: ValueKey<String>(
+                      'product-stock-unit-${unit.stockUnitId}',
+                    ),
+                    title: Text('条码 ${unit.barcode} · ${unit.unit}'),
+                    subtitle: Text('售价 ${formatMoney(unit.price)}'),
+                    trailing: Text(unit.active ? '启用' : '已停用'),
+                  ),
+              ],
+            ),
+    );
   }
 }

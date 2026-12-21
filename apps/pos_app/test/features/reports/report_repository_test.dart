@@ -60,7 +60,7 @@ void main() {
         type: 'stock.moved',
         payload: <String, Object?>{
           'movement_id': 'movement-$seq',
-          'product_id': 'product-1',
+          'stock_unit_id': 'product-1',
           'direction': 'in',
           'qty': 1,
           'reason': 'test',

@@ -8,9 +8,9 @@ import 'stock_formatters.dart';
 
 /// 库存变动录入页：入库、出库或盘点。
 class StockMovementPage extends ConsumerStatefulWidget {
-  const StockMovementPage({super.key, this.productId, this.initialDirection});
+  const StockMovementPage({super.key, this.stockUnitId, this.initialDirection});
 
-  final String? productId;
+  final String? stockUnitId;
   final StockDirection? initialDirection;
 
   @override
@@ -27,14 +27,14 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
   );
   final TextEditingController _authorizerController = TextEditingController();
   final TextEditingController _pinController = TextEditingController();
-  String? _productId;
+  String? _stockUnitId;
   late StockDirection _direction;
   bool _submitting = false;
 
   @override
   void initState() {
     super.initState();
-    _productId = widget.productId;
+    _stockUnitId = widget.stockUnitId;
     _direction = widget.initialDirection ?? StockDirection.inbound;
   }
 
@@ -60,14 +60,14 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
         error: (Object error, StackTrace stackTrace) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text('商品数据加载失败：$error', textAlign: TextAlign.center),
+            child: Text('库存单位数据加载失败：$error', textAlign: TextAlign.center),
           ),
         ),
         data: (List<StockItem> list) => list.isEmpty
             ? const Center(
                 child: Padding(
                   padding: EdgeInsets.all(24),
-                  child: Text('暂无商品，请先在“商品”页建档。'),
+                  child: Text('暂无库存单位，请先在商品详情页的“库存单位”中建档。'),
                 ),
               )
             : _buildForm(context, list),
@@ -98,15 +98,16 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
   }
 
   Widget _buildForm(BuildContext context, List<StockItem> items) {
-    final String? selectedProductId =
-        _productId ??
-        (items.length == 1 ? items.first.product.productId : null);
-    _productId = selectedProductId;
-    final StockItem? selectedItem = selectedProductId == null
+    final String? selectedStockUnitId =
+        _stockUnitId ??
+        (items.length == 1 ? items.first.stockUnit.stockUnitId : null);
+    _stockUnitId = selectedStockUnitId;
+    final StockItem? selectedItem = selectedStockUnitId == null
         ? null
         : items
               .where(
-                (StockItem item) => item.product.productId == selectedProductId,
+                (StockItem item) =>
+                    item.stockUnit.stockUnitId == selectedStockUnitId,
               )
               .firstOrNull;
 
@@ -117,24 +118,24 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
         children: <Widget>[
           DropdownButtonFormField<String>(
             key: const ValueKey<String>('stock-product-field'),
-            initialValue: selectedProductId,
+            initialValue: selectedStockUnitId,
             decoration: const InputDecoration(
-              labelText: '商品',
+              labelText: '库存单位',
               border: OutlineInputBorder(),
             ),
-            hint: const Text('选择商品'),
+            hint: const Text('选择库存单位'),
             items: <DropdownMenuItem<String>>[
               for (final StockItem item in items)
                 DropdownMenuItem<String>(
-                  value: item.product.productId,
+                  value: item.stockUnit.stockUnitId,
                   child: Text(
-                    '${item.product.name}（SKU ${item.product.sku}）',
+                    '${item.product.name}（条码 ${item.stockUnit.barcode} · ${item.stockUnit.unit}）',
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
             ],
-            validator: (String? value) => value == null ? '请选择商品' : null,
-            onChanged: (String? value) => setState(() => _productId = value),
+            validator: (String? value) => value == null ? '请选择库存单位' : null,
+            onChanged: (String? value) => setState(() => _stockUnitId = value),
           ),
           const SizedBox(height: 16),
           Text('类型', style: Theme.of(context).textTheme.titleSmall),
@@ -157,7 +158,7 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
             const SizedBox(height: 12),
             Text(
               '当前库存：${formatQuantity(selectedItem.quantity)}'
-              '${selectedItem.product.unit.isEmpty ? '' : ' ${selectedItem.product.unit}'}',
+              '${selectedItem.stockUnit.unit.isEmpty ? '' : ' ${selectedItem.stockUnit.unit}'}',
               key: const ValueKey<String>('stock-current-quantity'),
               style: Theme.of(context).textTheme.bodyMedium,
             ),
@@ -274,8 +275,8 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
     if (!_formKey.currentState!.validate()) {
       return;
     }
-    final String? productId = _productId;
-    if (productId == null) {
+    final String? stockUnitId = _stockUnitId;
+    if (stockUnitId == null) {
       return;
     }
     setState(() => _submitting = true);
@@ -283,7 +284,7 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
       await ref
           .read(stockProvider.notifier)
           .recordMovement(
-            productId: productId,
+            stockUnitId: stockUnitId,
             direction: _direction,
             qty: num.parse(_qtyController.text.trim()),
             operatorId: _operatorController.text,

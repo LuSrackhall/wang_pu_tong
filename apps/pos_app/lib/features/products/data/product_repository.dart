@@ -93,9 +93,31 @@ class ProductRepository {
     return List<ProductRecord>.unmodifiable(products);
   }
 
-  /// 指定商品当前投影库存；负库存照常返回。
-  num stockForProduct(String productId) =>
-      _ledger().inventory.stockFor(productId);
+  /// 指定库存单位当前投影库存；负库存照常返回。
+  num stockForStockUnit(String stockUnitId) =>
+      _ledger().inventory.stockFor(stockUnitId);
+
+  /// 全部库存单位，按商品、条码与单位排序。
+  List<StockUnitRecord> listStockUnits() {
+    final units = _ledger().stockUnits.stockUnits.values.toList()
+      ..sort((a, b) {
+        final byProduct = a.productId.compareTo(b.productId);
+        if (byProduct != 0) {
+          return byProduct;
+        }
+        final byBarcode = a.barcode.compareTo(b.barcode);
+        return byBarcode != 0 ? byBarcode : a.unit.compareTo(b.unit);
+      });
+    return List<StockUnitRecord>.unmodifiable(units);
+  }
+
+  /// 按条码精确查找库存单位候选。
+  List<StockUnitRecord> findStockUnitsByBarcode(String barcode) {
+    return _ledger().stockUnits.unitsForBarcode(barcode.trim());
+  }
+
+  StockUnitRecord? stockUnit(String stockUnitId) =>
+      _ledger().stockUnits.stockUnit(stockUnitId);
 
   /// 按 SKU 精确查询商品（只读）；编辑时可用 [excludeProductId] 排除自身。
   List<ProductRecord> listProductsBySku(
@@ -142,6 +164,7 @@ class ProductRepository {
   }) {
     final normalizedSku = _requiredText(sku, 'SKU');
     final normalizedName = _requiredText(name, '商品名称');
+    final normalizedUnit = unit.trim();
     if (initialPrice.isNegative) {
       throw ArgumentError('初始售价不能为负数');
     }
@@ -157,13 +180,14 @@ class ProductRepository {
         'sku': normalizedSku,
         'name': normalizedName,
         'category': category.trim(),
-        'unit': unit.trim(),
+        'unit': normalizedUnit,
         'initial_price': initialPrice.toYuan(),
         'initial_price_cents': initialPrice.cents,
         if (operatorId != null && operatorId.trim().isNotEmpty)
           'operator_id': operatorId.trim(),
       },
     );
+    final String stockUnitId = productId;
     if (initialStock > 0) {
       _eventStore.appendNew(
         storeId: _storeId,
@@ -171,7 +195,7 @@ class ProductRepository {
         type: LedgerEventType.stockMoved.wireName,
         payload: <String, Object?>{
           'movement_id': newEventId(),
-          'product_id': productId,
+          'stock_unit_id': stockUnitId,
           'direction': 'in',
           'qty': initialStock,
           'delta': initialStock,

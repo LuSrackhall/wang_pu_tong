@@ -419,11 +419,40 @@ const Map<String, Map<String, Object?>> _validPayloads =
       },
       'stock.moved': <String, Object?>{
         'movement_id': 'movement-1',
-        'product_id': 'product-1',
+        'stock_unit_id': 'product-1',
         'direction': 'in',
         'qty': 24,
         'reason': 'restock',
         'reference': 'po-1',
+      },
+      'stock.unit.created': <String, Object?>{
+        'stock_unit_id': 'stock-unit-1',
+        'product_id': 'product-1',
+        'barcode': '6901234567890',
+        'unit': '瓶',
+        'price_cents': 550,
+        'operator_id': 'operator-1',
+      },
+      'stock.unit.updated': <String, Object?>{
+        'stock_unit_id': 'stock-unit-1',
+        'changed_fields': <Object?>[
+          <String, Object?>{'price_cents': 600},
+        ],
+        'old_values': <String, Object?>{'price_cents': 550},
+      },
+      'stock.unit.deactivated': <String, Object?>{
+        'stock_unit_id': 'stock-unit-1',
+        'reason': '不再销售',
+      },
+      'stock.unit.pair.created': <String, Object?>{
+        'pair_id': 'pair-1',
+        'source_stock_unit_id': 'stock-unit-1',
+        'target_stock_unit_id': 'stock-unit-2',
+        'operator_id': 'operator-1',
+      },
+      'stock.unit.pair.removed': <String, Object?>{
+        'pair_id': 'pair-1',
+        'reason': '取消配对',
       },
       'product.created': <String, Object?>{
         'product_id': 'product-1',

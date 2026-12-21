@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
+import '../stock/application/stock_controller.dart';
+import '../stock/stock_unit_page.dart';
 import 'application/product_catalog_controller.dart';
 import 'data/product_repository.dart';
 import 'product_editor_page.dart';
@@ -119,6 +121,27 @@ class _ProductDetailBody extends ConsumerWidget {
             ),
           ],
         ),
+        const SizedBox(height: 24),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                '库存单位',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            TextButton(
+              key: const ValueKey<String>('product-stock-units-manage'),
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => StockUnitPage(productId: product.productId),
+                ),
+              ),
+              child: const Text('管理库存单位'),
+            ),
+          ],
+        ),
+        _StockUnitSummary(productId: product.productId),
         const SizedBox(height: 24),
         Text('价格历史', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 4),
@@ -254,6 +277,43 @@ class _InfoRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _StockUnitSummary extends ConsumerWidget {
+  const _StockUnitSummary({required this.productId});
+
+  final String productId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<List<StockUnitRecord>> units = ref.watch(
+      stockUnitsProvider(productId),
+    );
+    return units.when(
+      loading: () => const Padding(
+        padding: EdgeInsets.all(8),
+        child: LinearProgressIndicator(),
+      ),
+      error: (Object error, StackTrace stackTrace) => Text('库存单位加载失败：$error'),
+      data: (List<StockUnitRecord> list) => list.isEmpty
+          ? const Padding(padding: EdgeInsets.all(8), child: Text('暂无库存单位'))
+          : Column(
+              children: <Widget>[
+                for (final StockUnitRecord unit in list)
+                  Card(
+                    key: ValueKey<String>(
+                      'product-stock-unit-${unit.stockUnitId}',
+                    ),
+                    child: ListTile(
+                      title: Text('条码 ${unit.barcode} · ${unit.unit}'),
+                      subtitle: Text('售价 ${formatMoney(unit.price)}'),
+                      trailing: Chip(label: Text(unit.active ? '启用' : '已停用')),
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 }

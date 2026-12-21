@@ -1,6 +1,10 @@
 import 'package:sqlite3/sqlite3.dart';
 
 /// 账本数据库当前 schema 版本，存储在 SQLite 的 `user_version` pragma 中。
+///
+/// v5：库存模型重构新基线——W1–W4 包装形态回退后的新 schema（含
+/// projection_stock_units / projection_stock_unit_pairs 投影表），
+/// 无迁移，新库从零建。
 const int ledgerSchemaVersion = 5;
 
 const List<String> _migrationV1 = <String>[

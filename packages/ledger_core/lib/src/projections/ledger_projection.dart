@@ -7,6 +7,7 @@ import 'projection_snapshot.dart';
 import 'projection_support.dart';
 import 'sales_projection.dart';
 import 'shift_projection.dart';
+import 'stock_unit_projection.dart';
 
 /// 班结视图：班次自身信息 + 销售汇总 + 按现金支付计算的应有现金。
 final class ShiftReport {
@@ -31,18 +32,21 @@ final class ShiftReport {
 final class LedgerProjection {
   LedgerProjection({Map<String, num> initialStock = const <String, num>{}})
     : products = ProductProjection(),
+      stockUnits = StockUnitProjection(),
       inventory = InventoryProjection(initialStock: initialStock),
       sales = SalesProjection(),
       shifts = ShiftProjection();
 
   LedgerProjection._({
     required this.products,
+    required this.stockUnits,
     required this.inventory,
     required this.sales,
     required this.shifts,
   });
 
   final ProductProjection products;
+  final StockUnitProjection stockUnits;
   final InventoryProjection inventory;
   final SalesProjection sales;
   final ShiftProjection shifts;
@@ -90,6 +94,7 @@ final class LedgerProjection {
       return;
     }
     products.apply(event);
+    stockUnits.apply(event);
     inventory.apply(event);
     sales.apply(event);
     shifts.apply(event);
@@ -134,6 +139,7 @@ final class LedgerProjection {
     appliedEventCount: _appliedEventCount,
     state: <String, Object?>{
       'products': products.toJson(),
+      'stock_units': stockUnits.toJson(),
       'inventory': inventory.toJson(),
       'sales': sales.toJson(),
       'shifts': shifts.toJson(),
@@ -151,6 +157,7 @@ final class LedgerProjection {
 
     final projection = LedgerProjection._(
       products: ProductProjection.fromJson(section('products')),
+      stockUnits: StockUnitProjection.fromJson(section('stock_units')),
       inventory: InventoryProjection.fromJson(section('inventory')),
       sales: SalesProjection.fromJson(section('sales')),
       shifts: ShiftProjection.fromJson(section('shifts')),

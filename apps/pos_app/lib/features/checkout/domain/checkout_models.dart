@@ -34,6 +34,7 @@ final class CheckoutLine {
   const CheckoutLine({
     this.lineId,
     required this.productId,
+    this.stockUnitId = '',
     required this.sku,
     required this.name,
     required this.qty,
@@ -47,6 +48,7 @@ final class CheckoutLine {
     return CheckoutLine(
       lineId: newEventId(),
       productId: product.productId,
+      stockUnitId: product.productId,
       sku: product.sku,
       name: product.name,
       qty: qty,
@@ -54,13 +56,31 @@ final class CheckoutLine {
     );
   }
 
+  factory CheckoutLine.fromStockUnit(
+    StockUnitRecord stockUnit,
+    ProductRecord product, {
+    num qty = 1,
+  }) {
+    return CheckoutLine(
+      lineId: newEventId(),
+      productId: product.productId,
+      stockUnitId: stockUnit.stockUnitId,
+      sku: product.sku,
+      name: product.name,
+      qty: qty,
+      unitPrice: stockUnit.price,
+    );
+  }
+
   factory CheckoutLine.fromJson(Map<String, Object?> json) {
     final originalPrice = json['original_price'];
     final overriddenBy = json['price_overridden_by'];
     final rawLineId = json['line_id'];
+    final rawStockUnitId = json['stock_unit_id'];
     return CheckoutLine(
       lineId: rawLineId is String && rawLineId.isNotEmpty ? rawLineId : null,
       productId: _requireString(json, 'product_id'),
+      stockUnitId: rawStockUnitId is String ? rawStockUnitId : '',
       sku: _requireString(json, 'sku'),
       name: _requireString(json, 'name'),
       qty: _requireNumber(json, 'qty'),
@@ -81,6 +101,9 @@ final class CheckoutLine {
   final String? lineId;
 
   final String productId;
+
+  /// 库存单位 ID：收银按条码扫描命中 stock_unit 后记录。
+  final String stockUnitId;
   final String sku;
   final String name;
   final num qty;
@@ -102,6 +125,7 @@ final class CheckoutLine {
     return CheckoutLine(
       lineId: lineId,
       productId: productId,
+      stockUnitId: stockUnitId,
       sku: sku,
       name: name,
       qty: value,
@@ -119,6 +143,7 @@ final class CheckoutLine {
     return CheckoutLine(
       lineId: lineId,
       productId: productId,
+      stockUnitId: stockUnitId,
       sku: sku,
       name: name,
       qty: qty,
@@ -132,6 +157,7 @@ final class CheckoutLine {
   Map<String, Object?> toJson() => <String, Object?>{
     if (lineId != null) 'line_id': lineId,
     'product_id': productId,
+    if (stockUnitId.isNotEmpty) 'stock_unit_id': stockUnitId,
     'sku': sku,
     'name': name,
     'qty': qty,

@@ -43,13 +43,26 @@ void main() {
     );
   }
 
-  Future<void> pumpDetailPage(WidgetTester tester, String productId) async {
+  StockUnitRecord stockUnitOf(ProductRecord product) {
+    final units = stock.listStockUnits(productId: product.productId);
+    if (units.isNotEmpty) {
+      return units.first;
+    }
+    return stock.createStockUnit(
+      productId: product.productId,
+      barcode: product.sku,
+      unit: product.unit,
+      priceCents: product.currentPrice.cents,
+    );
+  }
+
+  Future<void> pumpDetailPage(WidgetTester tester, String stockUnitId) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
         ],
-        child: MaterialApp(home: StockDetailPage(productId: productId)),
+        child: MaterialApp(home: StockDetailPage(stockUnitId: stockUnitId)),
       ),
     );
     await tester.pumpAndSettle();
@@ -58,7 +71,7 @@ void main() {
   testWidgets('库存详情展示负库存提示与完整流水', (WidgetTester tester) async {
     final product = createProduct();
     stock.recordMovement(
-      productId: product.productId,
+      stockUnitId: stockUnitOf(product).stockUnitId,
       direction: StockDirection.inbound,
       qty: 2,
       reason: '进货',
@@ -68,7 +81,7 @@ void main() {
       authorizationCode: '8888',
     );
     stock.recordMovement(
-      productId: product.productId,
+      stockUnitId: stockUnitOf(product).stockUnitId,
       direction: StockDirection.outbound,
       qty: 5,
       reason: '销售出库',
@@ -79,7 +92,7 @@ void main() {
       authorizationCode: '8888',
     );
 
-    await pumpDetailPage(tester, product.productId);
+    await pumpDetailPage(tester, stockUnitOf(product).stockUnitId);
 
     expect(
       tester
@@ -104,7 +117,7 @@ void main() {
   testWidgets('详情页入库操作刷新当前库存与流水', (WidgetTester tester) async {
     final product = createProduct();
     stock.recordMovement(
-      productId: product.productId,
+      stockUnitId: stockUnitOf(product).stockUnitId,
       direction: StockDirection.outbound,
       qty: 3,
 
@@ -113,7 +126,7 @@ void main() {
       authorizationCode: '8888',
     );
 
-    await pumpDetailPage(tester, product.productId);
+    await pumpDetailPage(tester, stockUnitOf(product).stockUnitId);
     expect(
       tester
           .widget<Text>(
@@ -149,7 +162,7 @@ void main() {
   testWidgets('详情页盘点操作按实盘数量调整库存', (WidgetTester tester) async {
     final product = createProduct();
     stock.recordMovement(
-      productId: product.productId,
+      stockUnitId: stockUnitOf(product).stockUnitId,
       direction: StockDirection.inbound,
       qty: 5,
 
@@ -158,7 +171,7 @@ void main() {
       authorizationCode: '8888',
     );
 
-    await pumpDetailPage(tester, product.productId);
+    await pumpDetailPage(tester, stockUnitOf(product).stockUnitId);
     await tester.tap(find.byKey(const ValueKey<String>('stock-adjust-button')));
     await tester.pumpAndSettle();
     await tester.enterText(

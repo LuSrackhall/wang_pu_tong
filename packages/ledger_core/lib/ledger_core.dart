@@ -23,6 +23,7 @@ export 'src/projections/product_projection.dart';
 export 'src/projections/projection_snapshot.dart';
 export 'src/projections/sales_projection.dart';
 export 'src/projections/shift_projection.dart';
+export 'src/projections/stock_unit_projection.dart';
 export 'src/simulation/deterministic_random.dart';
 export 'src/simulation/event_id_generator.dart';
 export 'src/simulation/network.dart';

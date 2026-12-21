@@ -308,6 +308,12 @@ class SqliteProjectionStore {
       for (final record in projection.products.allProductUpdates) {
         _insertProductUpdate(record);
       }
+      for (final record in projection.stockUnits.stockUnits.values) {
+        _insertStockUnit(record);
+      }
+      for (final record in projection.stockUnits.pairs.values) {
+        _insertStockUnitPair(record);
+      }
       for (final record in projection.inventory.allMovements) {
         _insertStockMovement(record);
       }
@@ -403,18 +409,66 @@ INSERT INTO projection_product_updates (
     );
   }
 
+  void _insertStockUnit(StockUnitRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_stock_units (
+  stock_unit_id, product_id, barcode, unit, price_cents, active,
+  created_event_id, created_at_ms, field_versions_json,
+  last_hlc_physical, last_hlc_logical, last_hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.stockUnitId,
+        record.productId,
+        record.barcode,
+        record.unit,
+        record.priceCents,
+        record.active ? 1 : 0,
+        record.createdEventId,
+        record.createdAt.millisecondsSinceEpoch,
+        jsonEncode(<String, Object?>{
+          for (final entry in record.fieldVersions.entries)
+            entry.key: entry.value.toJson(),
+        }),
+        record.lastHlc?.physical,
+        record.lastHlc?.logical,
+        record.lastHlc?.deviceId,
+      ],
+    );
+  }
+
+  void _insertStockUnitPair(StockUnitPairRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_stock_unit_pairs (
+  pair_id, source_stock_unit_id, target_stock_unit_id, active,
+  created_event_id, created_at_ms
+) VALUES (?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.pairId,
+        record.sourceStockUnitId,
+        record.targetStockUnitId,
+        record.active ? 1 : 0,
+        record.createdEventId,
+        record.createdAt.millisecondsSinceEpoch,
+      ],
+    );
+  }
+
   void _insertStockMovement(StockMovementRecord record) {
     _db.execute(
       '''
 INSERT INTO projection_stock_movements (
-  event_id, movement_id, product_id, direction, qty, delta, reason, reference,
+  event_id, movement_id, stock_unit_id, direction, qty, delta, reason, reference,
   occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ''',
       <Object?>[
         record.eventId,
         record.movementId,
-        record.productId,
+        record.stockUnitId,
         record.direction,
         record.qty,
         record.delta,
@@ -509,33 +563,90 @@ INSERT INTO projection_shifts (
     );
   }
 
-  /// 查询单个商品当前投影库存。
+  /// 查询单个库存单位当前投影库存。
   ///
   /// 库存永远由投影流水求和得到：初始库存 + Σ(入库 − 出库 + 盘点差额)。
-  num stockFor(String productId) {
+  num stockFor(String stockUnitId) {
     final rows = _db.select(
       '''
 SELECT COALESCE(SUM(delta), 0) AS total
-FROM projection_stock_movements WHERE product_id = ?
+FROM projection_stock_movements WHERE stock_unit_id = ?
 ''',
-      <Object?>[productId],
+      <Object?>[stockUnitId],
     );
     final delta = rows.first['total'] as num;
-    return (_initialStock[productId] ?? 0) + delta;
+    return (_initialStock[stockUnitId] ?? 0) + delta;
   }
 
-  /// 全部商品的当前投影库存。
+  /// 全部库存单位的当前投影库存。
   Map<String, num> stockLevels() {
     final levels = Map<String, num>.from(_initialStock);
     final rows = _db.select('''
-SELECT product_id, COALESCE(SUM(delta), 0) AS total
-FROM projection_stock_movements GROUP BY product_id
+SELECT stock_unit_id, COALESCE(SUM(delta), 0) AS total
+FROM projection_stock_movements GROUP BY stock_unit_id
 ''');
     for (final row in rows) {
-      final productId = row['product_id'] as String;
-      levels[productId] = (levels[productId] ?? 0) + (row['total'] as num);
+      final stockUnitId = row['stock_unit_id'] as String;
+      levels[stockUnitId] = (levels[stockUnitId] ?? 0) + (row['total'] as num);
     }
     return levels;
+  }
+
+  /// 库存单位投影行；不存在返回 null。
+  Map<String, Object?>? stockUnitRow(String stockUnitId) {
+    final rows = _db.select(
+      'SELECT * FROM projection_stock_units WHERE stock_unit_id = ?',
+      <Object?>[stockUnitId],
+    );
+    return rows.isEmpty ? null : Map<String, Object?>.from(rows.first);
+  }
+
+  /// 全部库存单位投影行。
+  List<Map<String, Object?>> stockUnitRows() {
+    final rows = _db.select(
+      'SELECT * FROM projection_stock_units ORDER BY product_id, stock_unit_id',
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 指定商品下的全部库存单位投影行。
+  List<Map<String, Object?>> stockUnitsForProduct(String productId) {
+    final rows = _db.select(
+      '''
+SELECT * FROM projection_stock_units WHERE product_id = ?
+ORDER BY stock_unit_id ASC
+''',
+      <Object?>[productId],
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 条码命中的全部库存单位投影行。
+  List<Map<String, Object?>> stockUnitsByBarcode(String barcode) {
+    final rows = _db.select(
+      '''
+SELECT * FROM projection_stock_units WHERE barcode = ?
+ORDER BY stock_unit_id ASC
+''',
+      <Object?>[barcode.trim()],
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
+  /// 全部可拆配对投影行。
+  List<Map<String, Object?>> stockUnitPairs() {
+    final rows = _db.select(
+      'SELECT * FROM projection_stock_unit_pairs ORDER BY pair_id ASC',
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
   }
 
   /// 商品投影行；不存在返回 null。
@@ -562,13 +673,13 @@ ORDER BY hlc_physical ASC, hlc_logical ASC, hlc_device_id ASC
   }
 
   /// 库存流水，按 HLC 升序。
-  List<Map<String, Object?>> stockMovements(String productId) {
+  List<Map<String, Object?>> stockMovements(String stockUnitId) {
     final rows = _db.select(
       '''
-SELECT * FROM projection_stock_movements WHERE product_id = ?
+SELECT * FROM projection_stock_movements WHERE stock_unit_id = ?
 ORDER BY hlc_physical ASC, hlc_logical ASC, hlc_device_id ASC
 ''',
-      <Object?>[productId],
+      <Object?>[stockUnitId],
     );
     return rows
         .map((row) => Map<String, Object?>.from(row))
@@ -661,6 +772,8 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value
     'projection_products',
     'projection_price_history',
     'projection_product_updates',
+    'projection_stock_units',
+    'projection_stock_unit_pairs',
     'projection_stock_movements',
     'projection_sales',
     'projection_returns',
@@ -719,10 +832,39 @@ CREATE TABLE IF NOT EXISTS projection_product_updates (
 ) WITHOUT ROWID
 ''',
     '''
+CREATE TABLE IF NOT EXISTS projection_stock_units (
+  stock_unit_id TEXT NOT NULL PRIMARY KEY,
+  product_id TEXT NOT NULL,
+  barcode TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  price_cents INTEGER NOT NULL,
+  active INTEGER NOT NULL,
+  created_event_id TEXT NOT NULL,
+  created_at_ms INTEGER NOT NULL,
+  field_versions_json TEXT NOT NULL,
+  last_hlc_physical INTEGER,
+  last_hlc_logical INTEGER,
+  last_hlc_device_id TEXT,
+  UNIQUE (barcode, unit)
+) WITHOUT ROWID
+''',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_product ON projection_stock_units (product_id)',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_barcode ON projection_stock_units (barcode)',
+    '''
+CREATE TABLE IF NOT EXISTS projection_stock_unit_pairs (
+  pair_id TEXT NOT NULL PRIMARY KEY,
+  source_stock_unit_id TEXT NOT NULL,
+  target_stock_unit_id TEXT NOT NULL,
+  active INTEGER NOT NULL,
+  created_event_id TEXT NOT NULL,
+  created_at_ms INTEGER NOT NULL
+) WITHOUT ROWID
+''',
+    '''
 CREATE TABLE IF NOT EXISTS projection_stock_movements (
   event_id TEXT NOT NULL PRIMARY KEY,
   movement_id TEXT NOT NULL,
-  product_id TEXT NOT NULL,
+  stock_unit_id TEXT NOT NULL,
   direction TEXT NOT NULL,
   qty REAL NOT NULL,
   delta REAL NOT NULL,
@@ -734,7 +876,7 @@ CREATE TABLE IF NOT EXISTS projection_stock_movements (
   hlc_device_id TEXT NOT NULL
 ) WITHOUT ROWID
 ''',
-    'CREATE INDEX IF NOT EXISTS idx_projection_stock_movements_product ON projection_stock_movements (product_id, hlc_physical, hlc_logical, hlc_device_id)',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_movements_stock_unit ON projection_stock_movements (stock_unit_id, hlc_physical, hlc_logical, hlc_device_id)',
     '''
 CREATE TABLE IF NOT EXISTS projection_sales (
   event_id TEXT NOT NULL PRIMARY KEY,

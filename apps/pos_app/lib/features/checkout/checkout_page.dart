@@ -332,10 +332,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
                         '库存不足：当前库存 '
-                        '${formatQuantity(state.stockByProduct[line.productId]!)} 件，'
+                        '${formatQuantity(state.stockByStockUnit[line.stockUnitId] ?? 0)} 件，'
                         '本单 ${formatQuantity(line.qty)} 件',
                         key: ValueKey<String>(
-                          'checkout-stock-warning-${line.productId}',
+                          'checkout-stock-warning-${line.stockUnitId}',
                         ),
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,

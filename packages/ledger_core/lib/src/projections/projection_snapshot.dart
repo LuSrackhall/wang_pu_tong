@@ -26,7 +26,8 @@ final class LedgerProjectionSnapshot {
   /// v2：库存盘点差额语义修复（adjust 增量路径改为全量重建），旧快照
   /// 可能固化了错误库存值，升级后必须失效重算。
   /// v4：库存模型重构回退 W1–W4 包装形态投影后的新基线。
-  static const int currentSchemaVersion = 4;
+  /// v5：库存模型重构库存单位核心模型（StockUnitProjection 快照节）。
+  static const int currentSchemaVersion = 5;
 
   final int schemaVersion;
   final Hlc? watermark;
