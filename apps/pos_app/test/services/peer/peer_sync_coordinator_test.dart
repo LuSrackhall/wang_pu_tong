@@ -114,7 +114,7 @@ void _appendStockEvents(
       type: 'stock.moved',
       payload: <String, Object?>{
         'movement_id': '$deviceId-$seq',
-        'product_id': 'p1',
+        'stock_unit_id': 'p1',
         'direction': 'in',
         'qty': 1,
         'delta': 1,

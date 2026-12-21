@@ -37,35 +37,17 @@ enum StockDirection {
   }
 }
 
-/// 库存作业的一个包装形态录入行：按某包装形态的件数录入。
-final class StockMovementLine {
-  const StockMovementLine({required this.formId, required this.qty});
-
-  final String formId;
-  final num qty;
-}
-
-/// 库存列表项：商品当前资料与投影库存。
+/// 库存列表项：库存单位（条码 + 单位）与投影库存。
 class StockItem {
   const StockItem({
+    required this.stockUnit,
     required this.product,
     required this.quantity,
-    this.breakdown = const <PackagingQtyBreakdown>[],
-    this.forms = const <PackagingFormRecord>[],
-    this.leafQtyByForm = const <String, int>{},
   });
 
+  final StockUnitRecord stockUnit;
   final ProductRecord product;
   final num quantity;
-
-  /// 按包装树自顶向下取整的混合展示（如 3 条 1 盒 15 支）。
-  final List<PackagingQtyBreakdown> breakdown;
-
-  /// 该货品的包装形态（旧数据为合成的旧单形态）。
-  final List<PackagingFormRecord> forms;
-
-  /// form_id → 1 个该形态等于多少个叶件（结构异常时缺省）。
-  final Map<String, int> leafQtyByForm;
 
   /// 负库存允许存在（以货架物理现实兜底），但界面必须标红提示。
   bool get isNegative => quantity < 0;
@@ -73,7 +55,8 @@ class StockItem {
 
 /// 库存出入库与盘点仓储。
 ///
-/// 所有库存变更只追加 `stock.moved` 事件，当前库存永远由
+/// 库存按库存单位（条码 + 单位）计数：所有库存变更只追加 `stock.moved`
+/// 事件（必填 `stock_unit_id`），当前库存永远由
 /// `初始库存 + Σ(入库 − 出库 + 盘点差额)` 投影计算，不存可变库存字段。
 class StockRepository {
   StockRepository({
@@ -115,65 +98,61 @@ class StockRepository {
   /// 当前店铺 ID。
   String get storeId => _storeId;
 
-  /// 全部商品的库存视图，按商品名称与 SKU 排序。
+  /// 全部库存单位的库存视图，按商品名称、条码与单位排序。
   List<StockItem> listStockItems() {
     final LedgerProjection ledger = _ledger();
-    final List<StockItem> items =
-        <StockItem>[
-          for (final ProductRecord product in ledger.products.products.values)
-            _stockItemFor(ledger, product),
-        ]..sort((StockItem a, StockItem b) {
-          final int byName = a.product.name.compareTo(b.product.name);
-          return byName != 0 ? byName : a.product.sku.compareTo(b.product.sku);
-        });
+    final List<StockItem> items = <StockItem>[];
+    for (final StockUnitRecord stockUnit
+        in ledger.stockUnits.stockUnits.values) {
+      final ProductRecord? product = ledger.products.product(
+        stockUnit.productId,
+      );
+      if (product == null) {
+        continue;
+      }
+      items.add(
+        StockItem(
+          stockUnit: stockUnit,
+          product: product,
+          quantity: ledger.inventory.stockFor(stockUnit.stockUnitId),
+        ),
+      );
+    }
+    items.sort((StockItem a, StockItem b) {
+      final int byName = a.product.name.compareTo(b.product.name);
+      if (byName != 0) {
+        return byName;
+      }
+      final int byBarcode = a.stockUnit.barcode.compareTo(b.stockUnit.barcode);
+      return byBarcode != 0
+          ? byBarcode
+          : a.stockUnit.unit.compareTo(b.stockUnit.unit);
+    });
     return List<StockItem>.unmodifiable(items);
   }
 
-  /// 单个商品的库存视图；商品不存在返回 null。
-  StockItem? stockItem(String productId) {
+  /// 单个库存单位的库存视图；不存在返回 null。
+  StockItem? stockItem(String stockUnitId) {
     final LedgerProjection ledger = _ledger();
-    final ProductRecord? product = ledger.products.product(productId);
+    final StockUnitRecord? stockUnit = ledger.stockUnits.stockUnit(stockUnitId);
+    if (stockUnit == null) {
+      return null;
+    }
+    final ProductRecord? product = ledger.products.product(stockUnit.productId);
     if (product == null) {
       return null;
     }
-    return _stockItemFor(ledger, product);
-  }
-
-  StockItem _stockItemFor(LedgerProjection ledger, ProductRecord product) {
-    final num quantity = ledger.inventory.stockFor(product.productId);
-    final forms = ledger.products.formsForProduct(product.productId);
-    final leafQtyByForm = <String, int>{};
-    for (final form in forms) {
-      final leaf = ledger.products.leafQtyOf(form.formId);
-      if (leaf != null) {
-        leafQtyByForm[form.formId] = leaf;
-      }
-    }
     return StockItem(
+      stockUnit: stockUnit,
       product: product,
-      quantity: quantity,
-      breakdown: quantity < 0
-          ? const <PackagingQtyBreakdown>[]
-          : ledger.products.breakdownLeafQty(product.productId, quantity),
-      forms: forms,
-      leafQtyByForm: leafQtyByForm,
+      quantity: ledger.inventory.stockFor(stockUnitId),
     );
   }
 
-  /// 某货品的全部包装形态（旧数据为合成的旧单形态）。
-  List<PackagingFormRecord> packagingForms(String productId) =>
-      _ledger().products.formsForProduct(productId);
-
-  /// 1 个该形态等于多少个叶件；结构有阻断级 issue 时返回 null。
-  int? leafQtyOf(String formId) => _ledger().products.leafQtyOf(formId);
-
-  /// 根 → 该形态的形态名数组（如 [条, 盒, 支]）。
-  List<String> formPath(String formId) => _ledger().products.pathOf(formId);
-
-  /// 指定商品的库存流水，按发生顺序（HLC）升序。
-  List<StockMovementRecord> movementsFor(String productId) {
+  /// 指定库存单位的库存流水，按发生顺序（HLC）升序。
+  List<StockMovementRecord> movementsFor(String stockUnitId) {
     final List<StockMovementRecord> sorted =
-        _ledger().inventory.movementsFor(productId).toList()
+        _ledger().inventory.movementsFor(stockUnitId).toList()
           ..sort((StockMovementRecord a, StockMovementRecord b) {
             final int byHlc = a.hlc.compareTo(b.hlc);
             return byHlc != 0 ? byHlc : a.eventId.compareTo(b.eventId);
@@ -181,27 +160,382 @@ class StockRepository {
     return List<StockMovementRecord>.unmodifiable(sorted);
   }
 
+  /// 指定商品下的全部库存单位。
+  List<StockUnitRecord> listStockUnits({String? productId}) {
+    final LedgerProjection ledger = _ledger();
+    if (productId == null) {
+      return List<StockUnitRecord>.unmodifiable(
+        ledger.stockUnits.stockUnits.values,
+      );
+    }
+    return ledger.stockUnits.unitsForProduct(productId);
+  }
+
+  /// 按条码查找库存单位候选（条码可对应多个候选，需显式选择）。
+  List<StockUnitRecord> findStockUnitsByBarcode(String barcode) {
+    return _ledger().stockUnits.unitsForBarcode(barcode);
+  }
+
+  /// 新建库存单位：追加 `stock.unit.created` 事件。
+  ///
+  /// 同一 (barcode, unit) 全店唯一：重复创建显式抛 [StockUnitConflictException]。
+  StockUnitRecord createStockUnit({
+    required String productId,
+    required String barcode,
+    required String unit,
+    required int priceCents,
+    String? operatorId,
+  }) {
+    final LedgerProjection ledger = _ledger();
+    if (ledger.products.product(productId) == null) {
+      throw ArgumentError('商品不存在: $productId');
+    }
+    final normalizedBarcode = barcode.trim();
+    final normalizedUnit = unit.trim();
+    if (normalizedBarcode.isEmpty) {
+      throw ArgumentError('条码不能为空');
+    }
+    if (normalizedUnit.isEmpty) {
+      throw ArgumentError('单位不能为空');
+    }
+    if (priceCents < 0) {
+      throw ArgumentError('售价不能为负数');
+    }
+    if (ledger.stockUnits.stockUnitByBarcodeAndUnit(
+          normalizedBarcode,
+          normalizedUnit,
+        ) !=
+        null) {
+      throw StockUnitConflictException(
+        '库存单位已存在：$normalizedBarcode / $normalizedUnit',
+      );
+    }
+    final String stockUnitId = newEventId();
+    _eventStore.appendNew(
+      storeId: _storeId,
+      deviceId: _deviceId,
+      type: LedgerEventType.stockUnitCreated.wireName,
+      payload: <String, Object?>{
+        'stock_unit_id': stockUnitId,
+        'product_id': productId,
+        'barcode': normalizedBarcode,
+        'unit': normalizedUnit,
+        'price_cents': priceCents,
+        'operator_id': operatorId?.trim() ?? '',
+      },
+      now: _clock(),
+    );
+    return _ledger().stockUnits.stockUnit(stockUnitId)!;
+  }
+
+  /// 修改库存单位：追加 `stock.unit.updated` 事件。
+  StockUnitRecord updateStockUnit({
+    required String stockUnitId,
+    String? barcode,
+    String? unit,
+    int? priceCents,
+  }) {
+    final StockUnitRecord current = _requireStockUnit(stockUnitId);
+    final Map<String, Object?> changes = <String, Object?>{};
+    if (barcode != null && barcode.trim() != current.barcode) {
+      changes['barcode'] = barcode.trim();
+    }
+    if (unit != null && unit.trim() != current.unit) {
+      changes['unit'] = unit.trim();
+    }
+    if (priceCents != null && priceCents != current.priceCents) {
+      if (priceCents < 0) {
+        throw ArgumentError('售价不能为负数');
+      }
+      changes['price_cents'] = priceCents;
+    }
+    if (changes.isEmpty) {
+      return current;
+    }
+    final String? newBarcode = changes['barcode'] as String?;
+    final String? newUnit = changes['unit'] as String?;
+    if (newBarcode != null || newUnit != null) {
+      final existing = _ledger().stockUnits.stockUnitByBarcodeAndUnit(
+        newBarcode ?? current.barcode,
+        newUnit ?? current.unit,
+      );
+      if (existing != null && existing.stockUnitId != stockUnitId) {
+        throw StockUnitConflictException(
+          '库存单位已存在：${newBarcode ?? current.barcode} / '
+          '${newUnit ?? current.unit}',
+        );
+      }
+    }
+    final Map<String, Object?> oldValues = <String, Object?>{
+      for (final field in changes.keys)
+        field: switch (field) {
+          'barcode' => current.barcode,
+          'unit' => current.unit,
+          'price_cents' => current.priceCents,
+          _ => null,
+        },
+    };
+    _eventStore.appendNew(
+      storeId: _storeId,
+      deviceId: _deviceId,
+      type: LedgerEventType.stockUnitUpdated.wireName,
+      payload: <String, Object?>{
+        'stock_unit_id': stockUnitId,
+        'changed_fields': <Object?>[
+          for (final entry in changes.entries)
+            <String, Object?>{entry.key: entry.value},
+        ],
+        'old_values': oldValues,
+      },
+      now: _clock(),
+    );
+    return _requireStockUnit(stockUnitId);
+  }
+
+  /// 停用库存单位：追加 `stock.unit.deactivated` 事件。
+  StockUnitRecord deactivateStockUnit(String stockUnitId, {String? reason}) {
+    _requireStockUnit(stockUnitId);
+    _eventStore.appendNew(
+      storeId: _storeId,
+      deviceId: _deviceId,
+      type: LedgerEventType.stockUnitDeactivated.wireName,
+      payload: <String, Object?>{
+        'stock_unit_id': stockUnitId,
+        'reason': (reason ?? '').trim(),
+      },
+      now: _clock(),
+    );
+    return _requireStockUnit(stockUnitId);
+  }
+
+  /// 指定商品下的全部可拆配对；不传 productId 返回全店配对。
+  List<StockUnitPairRecord> listStockUnitPairs({String? productId}) {
+    final LedgerProjection ledger = _ledger();
+    final List<StockUnitPairRecord> pairs = ledger.stockUnits.pairs.values
+        .where((StockUnitPairRecord pair) {
+          if (productId == null) {
+            return true;
+          }
+          return ledger.stockUnits
+                  .stockUnit(pair.sourceStockUnitId)
+                  ?.productId ==
+              productId;
+        })
+        .toList();
+    pairs.sort((StockUnitPairRecord a, StockUnitPairRecord b) {
+      return a.pairId.compareTo(b.pairId);
+    });
+    return List<StockUnitPairRecord>.unmodifiable(pairs);
+  }
+
+  /// source → target 的 active 可拆配对是否存在：只有配对存在才允许 stock.unpacked。
+  bool hasActiveStockUnitPair(
+    String sourceStockUnitId,
+    String targetStockUnitId,
+  ) {
+    return _ledger().stockUnits.hasActivePair(
+      sourceStockUnitId,
+      targetStockUnitId,
+    );
+  }
+
+  /// 建立可拆配对：追加 `stock.unit.pair.created` 事件。
+  ///
+  /// 可拆配对只能同 product（OQ-018）：跨商品显式抛 [StockUnitPairException]。
+  StockUnitPairRecord createStockUnitPair({
+    required String sourceStockUnitId,
+    required String targetStockUnitId,
+    String? operatorId,
+  }) {
+    final LedgerProjection ledger = _ledger();
+    final StockUnitRecord? source = ledger.stockUnits.stockUnit(
+      sourceStockUnitId,
+    );
+    final StockUnitRecord? target = ledger.stockUnits.stockUnit(
+      targetStockUnitId,
+    );
+    if (source == null) {
+      throw ArgumentError('源库存单位不存在: $sourceStockUnitId');
+    }
+    if (target == null) {
+      throw ArgumentError('目标库存单位不存在: $targetStockUnitId');
+    }
+    if (source.stockUnitId == target.stockUnitId) {
+      throw const StockUnitPairException('可拆配对的源库存单位与目标库存单位不能相同');
+    }
+    if (source.productId != target.productId) {
+      throw const StockUnitPairException('可拆配对仅限同一商品，跨商品不允许');
+    }
+    if (ledger.stockUnits.hasActivePair(sourceStockUnitId, targetStockUnitId)) {
+      throw const StockUnitPairException('可拆配对已存在');
+    }
+    final String pairId = newEventId();
+    _eventStore.appendNew(
+      storeId: _storeId,
+      deviceId: _deviceId,
+      type: LedgerEventType.stockUnitPairCreated.wireName,
+      payload: <String, Object?>{
+        'pair_id': pairId,
+        'source_stock_unit_id': sourceStockUnitId,
+        'target_stock_unit_id': targetStockUnitId,
+        'operator_id': operatorId?.trim() ?? '',
+      },
+      now: _clock(),
+    );
+    return _ledger().stockUnits.pair(pairId)!;
+  }
+
+  /// 移除可拆配对：追加 `stock.unit.pair.removed` 事件（active 置 false）。
+  StockUnitPairRecord removeStockUnitPair({
+    required String pairId,
+    String? reason,
+  }) {
+    final StockUnitPairRecord? current = _ledger().stockUnits.pair(pairId);
+    if (current == null) {
+      throw ArgumentError('可拆配对不存在: $pairId');
+    }
+    if (!current.active) {
+      return current;
+    }
+    _eventStore.appendNew(
+      storeId: _storeId,
+      deviceId: _deviceId,
+      type: LedgerEventType.stockUnitPairRemoved.wireName,
+      payload: <String, Object?>{
+        'pair_id': pairId,
+        'reason': (reason ?? '').trim(),
+      },
+      now: _clock(),
+    );
+    return _ledger().stockUnits.pair(pairId)!;
+  }
+
+  /// 指定库存单位相关的拆箱单（作为源或目标），按发生时间（HLC）升序。
+  List<StockUnpackRecord> stockUnpacksFor(String stockUnitId) {
+    final List<StockUnpackRecord> sorted =
+        _ledger().stockUnits.unpacksFor(stockUnitId).toList()
+          ..sort((StockUnpackRecord a, StockUnpackRecord b) {
+            final int byHlc = a.hlc.compareTo(b.hlc);
+            return byHlc != 0 ? byHlc : a.eventId.compareTo(b.eventId);
+          });
+    return List<StockUnpackRecord>.unmodifiable(sorted);
+  }
+
+  /// 全店拆箱单，按发生时间（HLC）升序。
+  List<StockUnpackRecord> listStockUnpacks() {
+    final List<StockUnpackRecord> sorted =
+        _ledger().stockUnits.allUnpacks.toList()
+          ..sort((StockUnpackRecord a, StockUnpackRecord b) {
+            final int byHlc = a.hlc.compareTo(b.hlc);
+            return byHlc != 0 ? byHlc : a.eventId.compareTo(b.eventId);
+          });
+    return List<StockUnpackRecord>.unmodifiable(sorted);
+  }
+
+  /// 记录拆箱单：追加一条 `stock.unpacked` 原子事件。
+  ///
+  /// 一条事件原子生效：源库存单位 −1、目标库存单位 +actual_qty（不另写
+  /// stock.moved）。前置 active 的 source → target 可拆配对存在、源库存
+  /// ≥1；实点 N 为 integer ≥0（0 表示空箱/全损，必填 note）；授权必填。
+  StockUnpackRecord recordStockUnpack({
+    required String sourceStockUnitId,
+    required String targetStockUnitId,
+    required int actualQty,
+    required String operatorId,
+    required String authorizedBy,
+    String authorizationCode = '',
+    String? note,
+  }) {
+    final LedgerProjection ledger = _ledger();
+    final StockUnitRecord? source = ledger.stockUnits.stockUnit(
+      sourceStockUnitId,
+    );
+    if (source == null) {
+      throw ArgumentError('源库存单位不存在: $sourceStockUnitId');
+    }
+    final StockUnitRecord? target = ledger.stockUnits.stockUnit(
+      targetStockUnitId,
+    );
+    if (target == null) {
+      throw ArgumentError('目标库存单位不存在: $targetStockUnitId');
+    }
+    if (sourceStockUnitId == targetStockUnitId) {
+      throw ArgumentError('拆箱单的源库存单位与目标库存单位不能相同');
+    }
+    if (!ledger.stockUnits.hasActivePair(
+      sourceStockUnitId,
+      targetStockUnitId,
+    )) {
+      throw const StockUnitPairException('只有 active 的可拆配对存在才允许 stock.unpacked');
+    }
+    if (actualQty < 0) {
+      throw ArgumentError('实点数量不能为负数');
+    }
+    final String normalizedNote = (note ?? '').trim();
+    if (actualQty == 0 && normalizedNote.isEmpty) {
+      throw ArgumentError('实点数量为 0 时必须填写备注');
+    }
+    final String normalizedOperator = operatorId.trim();
+    if (normalizedOperator.isEmpty) {
+      throw ArgumentError('操作人不能为空');
+    }
+    final String normalizedAuthorizer = authorizedBy.trim();
+    if (normalizedAuthorizer.isEmpty) {
+      throw ArgumentError('拆箱必须填写授权人');
+    }
+    if (!_permissions.canPerformSensitiveOperations) {
+      throw StockPermissionException('当前员工角色无拆箱权限，请切换老板角色');
+    }
+    if (!_permissions.verifyManagerPin(authorizationCode)) {
+      throw StockPermissionException('管理授权码不正确，操作未生效');
+    }
+    final database = _eventStore.database;
+    database.execute('BEGIN IMMEDIATE');
+    late final String unpackId;
+    try {
+      if (ledger.inventory.stockFor(sourceStockUnitId) < 1) {
+        throw ArgumentError('库存不足：源库存单位库存必须 ≥1，请先拆箱');
+      }
+      unpackId = newEventId();
+      _eventStore.appendNew(
+        storeId: _storeId,
+        deviceId: _deviceId,
+        type: LedgerEventType.stockUnpacked.wireName,
+        payload: <String, Object?>{
+          'unpack_id': unpackId,
+          'source_stock_unit_id': sourceStockUnitId,
+          'target_stock_unit_id': targetStockUnitId,
+          'actual_qty': actualQty,
+          'operator_id': normalizedOperator,
+          'authorized_by': normalizedAuthorizer,
+          'note': normalizedNote,
+        },
+        now: _clock(),
+      );
+      database.execute('COMMIT');
+    } catch (_) {
+      database.execute('ROLLBACK');
+      rethrow;
+    }
+    return _ledger().stockUnits.unpack(unpackId)!;
+  }
+
   /// 录入一条库存变动，追加 `stock.moved` 事件。
   ///
   /// 入库/出库数量必须大于 0；盘点数量是实盘数量，可为 0。
   /// 盘点属敏感操作，必须校验管理授权码并记录授权人；入库/出库只需
   /// 记录操作人。
-  ///
-  /// [formId] 是录入的包装形态：qty 是该形态的件数，按 leaf_qty_snapshot
-  /// 折算为叶件数（leaf_qty = qty × leaf_qty_snapshot），delta 用叶件数。
-  /// 未传 formId 时仅在商品只有一个包装形态（含旧单形态）时自动取它。
   StockMovementRecord recordMovement({
-    required String productId,
+    required String stockUnitId,
     required StockDirection direction,
     required num qty,
-    String? formId,
     required String operatorId,
     required String authorizedBy,
     String authorizationCode = '',
     String? reason,
     String reference = '',
   }) {
-    _requireProduct(productId);
+    _requireStockUnit(stockUnitId);
     _validateQuantity(direction, qty);
     final String normalizedOperator = operatorId.trim();
     if (normalizedOperator.isEmpty) {
@@ -219,21 +553,13 @@ class StockRepository {
         !_permissions.verifyManagerPin(authorizationCode)) {
       throw StockPermissionException('管理授权码不正确，操作未生效');
     }
-    final PackagingFormRecord? form = _resolveMovementForm(productId, formId);
-    final int? leafQtySnapshot = form == null
-        ? null
-        : _ledger().products.leafQtyOf(form.formId);
-    if (form != null && leafQtySnapshot == null) {
-      throw ArgumentError('商品包装结构异常，无法折算');
-    }
-    final num leafQty = leafQtySnapshot == null ? qty : qty * leafQtySnapshot;
     final String movementId = newEventId();
     final String trimmedReason = reason?.trim() ?? '';
-    final num currentStock = _ledger().inventory.stockFor(productId);
+    final num currentStock = _ledger().inventory.stockFor(stockUnitId);
     final num delta = switch (direction) {
-      StockDirection.inbound => leafQty,
-      StockDirection.outbound => -leafQty,
-      StockDirection.stocktake => leafQty - currentStock,
+      StockDirection.inbound => qty,
+      StockDirection.outbound => -qty,
+      StockDirection.stocktake => qty - currentStock,
     };
     _eventStore.appendNew(
       storeId: _storeId,
@@ -241,7 +567,7 @@ class StockRepository {
       type: LedgerEventType.stockMoved.wireName,
       payload: <String, Object?>{
         'movement_id': movementId,
-        'product_id': productId,
+        'stock_unit_id': stockUnitId,
         'direction': direction.wireName,
         'qty': qty,
         'delta': delta,
@@ -249,136 +575,14 @@ class StockRepository {
         'reference': reference.trim(),
         'operator_id': normalizedOperator,
         'authorized_by': normalizedAuthorizer,
-        if (form != null) ...<String, Object?>{
-          'form_id': form.formId,
-          'form_name_snapshot': form.name,
-          'form_path_snapshot': _ledger().products.pathOf(form.formId),
-          'leaf_qty_snapshot': leafQtySnapshot,
-          'leaf_qty': leafQty,
-        },
       },
       now: _clock(),
     );
     return _ledger().inventory
-        .movementsFor(productId)
+        .movementsFor(stockUnitId)
         .lastWhere(
           (StockMovementRecord record) => record.movementId == movementId,
         );
-  }
-
-  /// 混合多形态盘点：按多个包装形态的实盘数量合计折算叶件数。
-  ///
-  /// 单形态盘点走 recordMovement(stocktake, formId)（带 form 快照五字段）；
-  /// 多形态混合盘点没有单一 form：只写 leaf_qty = 实盘叶件数合计。
-  StockMovementRecord recordStocktake({
-    required String productId,
-    required List<StockMovementLine> entries,
-    required String operatorId,
-    required String authorizedBy,
-    required String authorizationCode,
-    String? reason,
-    String reference = '',
-  }) {
-    _requireProduct(productId);
-    if (entries.isEmpty) {
-      throw ArgumentError('请至少录入一个包装形态的实盘数量');
-    }
-    final String normalizedOperator = operatorId.trim();
-    if (normalizedOperator.isEmpty) {
-      throw ArgumentError('操作人不能为空');
-    }
-    final String normalizedAuthorizer = authorizedBy.trim();
-    if (normalizedAuthorizer.isEmpty) {
-      throw ArgumentError('盘点必须填写授权人');
-    }
-    if (!_permissions.canPerformSensitiveOperations) {
-      throw StockPermissionException('当前员工角色无盘点权限，请切换老板角色');
-    }
-    if (!_permissions.verifyManagerPin(authorizationCode)) {
-      throw StockPermissionException('管理授权码不正确，操作未生效');
-    }
-    if (entries.length == 1) {
-      return recordMovement(
-        productId: productId,
-        direction: StockDirection.stocktake,
-        qty: entries.single.qty,
-        formId: entries.single.formId,
-        operatorId: operatorId,
-        authorizedBy: authorizedBy,
-        authorizationCode: authorizationCode,
-        reason: reason,
-        reference: reference,
-      );
-    }
-    final products = _ledger().products;
-    num totalLeaf = 0;
-    for (final entry in entries) {
-      if (entry.qty < 0) {
-        throw ArgumentError('盘点数量不能为负数');
-      }
-      final form = products.form(entry.formId);
-      if (form == null) {
-        throw ArgumentError('包装形态不存在: ${entry.formId}');
-      }
-      if (form.productId != productId) {
-        throw ArgumentError('包装形态不属于该商品');
-      }
-      final leaf = products.leafQtyOf(entry.formId);
-      if (leaf == null) {
-        throw ArgumentError('商品包装结构异常，无法折算');
-      }
-      totalLeaf += entry.qty * leaf;
-    }
-    final String movementId = newEventId();
-    final String trimmedReason = reason?.trim() ?? '';
-    final num currentStock = _ledger().inventory.stockFor(productId);
-    _eventStore.appendNew(
-      storeId: _storeId,
-      deviceId: _deviceId,
-      type: LedgerEventType.stockMoved.wireName,
-      payload: <String, Object?>{
-        'movement_id': movementId,
-        'product_id': productId,
-        'direction': StockDirection.stocktake.wireName,
-        'qty': totalLeaf,
-        'delta': totalLeaf - currentStock,
-        'reason': trimmedReason.isEmpty
-            ? StockDirection.stocktake.label
-            : trimmedReason,
-        'reference': reference.trim(),
-        'operator_id': normalizedOperator,
-        'authorized_by': normalizedAuthorizer,
-        'leaf_qty': totalLeaf,
-      },
-      now: _clock(),
-    );
-    return _ledger().inventory
-        .movementsFor(productId)
-        .lastWhere(
-          (StockMovementRecord record) => record.movementId == movementId,
-        );
-  }
-
-  PackagingFormRecord? _resolveMovementForm(String productId, String? formId) {
-    final products = _ledger().products;
-    if (formId != null) {
-      final form = products.form(formId);
-      if (form == null) {
-        throw ArgumentError('包装形态不存在: $formId');
-      }
-      if (form.productId != productId) {
-        throw ArgumentError('包装形态不属于该商品');
-      }
-      return form;
-    }
-    final forms = products.formsForProduct(productId);
-    if (forms.length == 1) {
-      return forms.single;
-    }
-    if (forms.length > 1) {
-      throw ArgumentError('该商品有多个包装形态，请选择包装形态');
-    }
-    return null;
   }
 
   LedgerProjection _ledger() {
@@ -388,12 +592,12 @@ class StockRepository {
     return _projectionStore.refresh();
   }
 
-  ProductRecord _requireProduct(String productId) {
-    final ProductRecord? product = _ledger().products.product(productId);
-    if (product == null) {
-      throw ArgumentError('商品不存在: $productId');
+  StockUnitRecord _requireStockUnit(String stockUnitId) {
+    final StockUnitRecord? record = _ledger().stockUnits.stockUnit(stockUnitId);
+    if (record == null) {
+      throw ArgumentError('库存单位不存在: $stockUnitId');
     }
-    return product;
+    return record;
   }
 
   static void _validateQuantity(StockDirection direction, num qty) {

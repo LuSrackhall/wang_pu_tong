@@ -280,18 +280,6 @@ final class SaleReturnView {
   }
 }
 
-/// 销售行的展示名：新形态「货品名·形态名」（如「中华·条」）；旧单形态保持货品名。
-String saleLineDisplayName(SaleLine line) {
-  final String formName = line.formNameSnapshot?.trim() ?? '';
-  if (formName.isEmpty) {
-    return line.name;
-  }
-  if (line.formId != null && line.formId!.startsWith('legacy:form:')) {
-    return line.name;
-  }
-  return '${line.name}·$formName';
-}
-
 List<SaleLine> _parseLines(Object? raw) {
   if (raw is! List) {
     return const <SaleLine>[];

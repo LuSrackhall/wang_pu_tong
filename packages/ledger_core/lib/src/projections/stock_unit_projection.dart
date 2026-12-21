@@ -1,0 +1,649 @@
+import '../event.dart';
+import '../hlc.dart';
+import '../money.dart';
+import 'projection_support.dart';
+
+/// 同一 (barcode, unit) 的库存单位全店唯一；重复创建显式报错，不静默。
+final class StockUnitConflictException implements Exception {
+  const StockUnitConflictException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 可拆配对不合法：跨商品、不存在的库存单位或重复配对等。
+final class StockUnitPairException implements Exception {
+  const StockUnitPairException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 库存单位投影记录：库存单位 = 条码 + 单位。
+final class StockUnitRecord {
+  StockUnitRecord._({
+    required this.stockUnitId,
+    required String productId,
+    required String barcode,
+    required String unit,
+    required int priceCents,
+    required bool active,
+    required String createdEventId,
+    required DateTime createdAt,
+    required bool hasCreation,
+    required Map<String, Hlc> fieldVersions,
+    required Hlc? lastHlc,
+  }) : _productId = productId,
+       _barcode = barcode,
+       _unit = unit,
+       _priceCents = priceCents,
+       _active = active,
+       _createdEventId = createdEventId,
+       _createdAt = createdAt,
+       _hasCreation = hasCreation,
+       _fieldVersions = Map<String, Hlc>.from(fieldVersions),
+       _lastHlc = lastHlc;
+
+  final String stockUnitId;
+  String _productId;
+  String _barcode;
+  String _unit;
+  int _priceCents;
+  bool _active;
+  String _createdEventId;
+  DateTime _createdAt;
+  bool _hasCreation;
+  final Map<String, Hlc> _fieldVersions;
+  Hlc? _lastHlc;
+
+  String get productId => _productId;
+  String get barcode => _barcode;
+  String get unit => _unit;
+  int get priceCents => _priceCents;
+  Money get price => Money.cents(_priceCents);
+  bool get active => _active;
+  String get createdEventId => _createdEventId;
+  DateTime get createdAt => _createdAt;
+  bool get hasCreation => _hasCreation;
+  Map<String, Hlc> get fieldVersions =>
+      Map<String, Hlc>.unmodifiable(_fieldVersions);
+  Hlc? get lastHlc => _lastHlc;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'stock_unit_id': stockUnitId,
+    'product_id': _productId,
+    'barcode': _barcode,
+    'unit': _unit,
+    'price_cents': _priceCents,
+    'active': _active,
+    'created_event_id': _createdEventId,
+    'created_at': _createdAt.toUtc().toIso8601String(),
+    'has_creation': _hasCreation,
+    'field_versions': <String, Object?>{
+      for (final entry in _fieldVersions.entries)
+        entry.key: entry.value.toJson(),
+    },
+    'last_hlc': _lastHlc?.toJson(),
+  };
+
+  factory StockUnitRecord.fromJson(Map<String, Object?> json) {
+    final fieldVersionsJson = json['field_versions'];
+    final fieldVersions = <String, Hlc>{};
+    if (fieldVersionsJson is Map) {
+      for (final entry in fieldVersionsJson.entries) {
+        final value = entry.value;
+        if (value is Map) {
+          fieldVersions[entry.key.toString()] = Hlc.fromJson(
+            Map<String, Object?>.from(value),
+          );
+        }
+      }
+    }
+    final lastHlcJson = json['last_hlc'];
+    return StockUnitRecord._(
+      stockUnitId: projectionString(json, 'stock_unit_id'),
+      productId: projectionString(json, 'product_id'),
+      barcode: projectionString(json, 'barcode'),
+      unit: projectionString(json, 'unit'),
+      priceCents: (json['price_cents'] as num?)?.toInt() ?? 0,
+      active: json['active'] == true,
+      createdEventId: projectionString(json, 'created_event_id'),
+      createdAt: DateTime.parse(projectionString(json, 'created_at')).toUtc(),
+      hasCreation: json['has_creation'] == true,
+      fieldVersions: fieldVersions,
+      lastHlc: lastHlcJson is Map
+          ? Hlc.fromJson(Map<String, Object?>.from(lastHlcJson))
+          : null,
+    );
+  }
+
+  bool _wins(String field, Hlc hlc) {
+    final existing = _fieldVersions[field];
+    if (existing != null && hlc.compareTo(existing) <= 0) {
+      return false;
+    }
+    _fieldVersions[field] = hlc;
+    return true;
+  }
+
+  void _setStringField(String field, String value, Hlc hlc) {
+    if (!_wins(field, hlc)) {
+      return;
+    }
+    switch (field) {
+      case 'product_id':
+        _productId = value;
+      case 'barcode':
+        _barcode = value;
+      case 'unit':
+        _unit = value;
+    }
+  }
+
+  void _setPriceCents(int cents, Hlc hlc) {
+    if (!_wins('price_cents', hlc)) {
+      return;
+    }
+    _priceCents = cents;
+  }
+
+  void _setActive(bool value, Hlc hlc) {
+    if (!_wins('active', hlc)) {
+      return;
+    }
+    _active = value;
+  }
+
+  void _markCreated(String eventId, DateTime at) {
+    if (_hasCreation) {
+      return;
+    }
+    _hasCreation = true;
+    _createdEventId = eventId;
+    _createdAt = at;
+  }
+
+  void _observe(Hlc hlc) {
+    final current = _lastHlc;
+    if (current == null || hlc.compareTo(current) > 0) {
+      _lastHlc = hlc;
+    }
+  }
+}
+
+/// 可拆配对投影记录：源库存单位 → 目标库存单位。
+final class StockUnitPairRecord {
+  StockUnitPairRecord._({
+    required this.pairId,
+    required this.sourceStockUnitId,
+    required this.targetStockUnitId,
+    required bool active,
+    required this.createdEventId,
+    required this.createdAt,
+  }) : _active = active;
+
+  final String pairId;
+  final String sourceStockUnitId;
+  final String targetStockUnitId;
+  bool _active;
+  final String createdEventId;
+  final DateTime createdAt;
+
+  bool get active => _active;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'pair_id': pairId,
+    'source_stock_unit_id': sourceStockUnitId,
+    'target_stock_unit_id': targetStockUnitId,
+    'active': _active,
+    'created_event_id': createdEventId,
+    'created_at': createdAt.toUtc().toIso8601String(),
+  };
+
+  factory StockUnitPairRecord.fromJson(Map<String, Object?> json) {
+    return StockUnitPairRecord._(
+      pairId: projectionString(json, 'pair_id'),
+      sourceStockUnitId: projectionString(json, 'source_stock_unit_id'),
+      targetStockUnitId: projectionString(json, 'target_stock_unit_id'),
+      active: json['active'] == true,
+      createdEventId: projectionString(json, 'created_event_id'),
+      createdAt: DateTime.parse(projectionString(json, 'created_at')).toUtc(),
+    );
+  }
+}
+
+/// 拆箱单投影记录：一条 `stock.unpacked` 原子事件。
+final class StockUnpackRecord {
+  const StockUnpackRecord({
+    required this.unpackId,
+    required this.sourceStockUnitId,
+    required this.targetStockUnitId,
+    required this.actualQty,
+    required this.operatorId,
+    required this.authorizedBy,
+    required this.note,
+    required this.occurredAt,
+    required this.eventId,
+    required this.hlc,
+  });
+
+  final String unpackId;
+  final String sourceStockUnitId;
+  final String targetStockUnitId;
+  final int actualQty;
+  final String operatorId;
+  final String authorizedBy;
+  final String note;
+  final DateTime occurredAt;
+  final String eventId;
+  final Hlc hlc;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'unpack_id': unpackId,
+    'source_stock_unit_id': sourceStockUnitId,
+    'target_stock_unit_id': targetStockUnitId,
+    'actual_qty': actualQty,
+    'operator_id': operatorId,
+    'authorized_by': authorizedBy,
+    'note': note,
+    'occurred_at': occurredAt.toUtc().toIso8601String(),
+    'event_id': eventId,
+    'hlc': hlc.toJson(),
+  };
+
+  factory StockUnpackRecord.fromJson(Map<String, Object?> json) {
+    final hlcJson = json['hlc'];
+    if (hlcJson is! Map) {
+      throw const FormatException('stock unpack hlc must be a map');
+    }
+    return StockUnpackRecord(
+      unpackId: projectionString(json, 'unpack_id'),
+      sourceStockUnitId: projectionString(json, 'source_stock_unit_id'),
+      targetStockUnitId: projectionString(json, 'target_stock_unit_id'),
+      actualQty: (json['actual_qty'] as num?)?.toInt() ?? 0,
+      operatorId: projectionString(json, 'operator_id'),
+      authorizedBy: projectionString(json, 'authorized_by'),
+      note: projectionString(json, 'note'),
+      occurredAt: DateTime.parse(projectionString(json, 'occurred_at')).toUtc(),
+      eventId: projectionString(json, 'event_id'),
+      hlc: Hlc.fromJson(Map<String, Object?>.from(hlcJson)),
+    );
+  }
+}
+
+/// 库存单位（条码 + 单位）与可拆配对投影。
+///
+/// `stock.unit.created` 建立库存单位并做 (barcode, unit) 全店唯一校验：
+/// 重复创建抛出 [StockUnitConflictException]，不静默覆盖。
+final class StockUnitProjection {
+  StockUnitProjection();
+
+  final Map<String, StockUnitRecord> _stockUnits = <String, StockUnitRecord>{};
+  final Map<String, StockUnitPairRecord> _pairs =
+      <String, StockUnitPairRecord>{};
+  final Map<String, StockUnpackRecord> _unpacks = <String, StockUnpackRecord>{};
+
+  Map<String, StockUnitRecord> get stockUnits =>
+      Map<String, StockUnitRecord>.unmodifiable(_stockUnits);
+
+  Map<String, StockUnitPairRecord> get pairs =>
+      Map<String, StockUnitPairRecord>.unmodifiable(_pairs);
+
+  Map<String, StockUnpackRecord> get unpacks =>
+      Map<String, StockUnpackRecord>.unmodifiable(_unpacks);
+
+  List<StockUnpackRecord> get allUnpacks =>
+      List<StockUnpackRecord>.unmodifiable(_unpacks.values);
+
+  StockUnitRecord? stockUnit(String stockUnitId) => _stockUnits[stockUnitId];
+
+  StockUnitPairRecord? pair(String pairId) => _pairs[pairId];
+
+  StockUnpackRecord? unpack(String unpackId) => _unpacks[unpackId];
+
+  /// 该库存单位相关的全部拆箱单（作为源或目标）。
+  List<StockUnpackRecord> unpacksFor(String stockUnitId) {
+    final matches = _unpacks.values
+        .where(
+          (StockUnpackRecord record) =>
+              record.sourceStockUnitId == stockUnitId ||
+              record.targetStockUnitId == stockUnitId,
+        )
+        .toList(growable: false);
+    return List<StockUnpackRecord>.unmodifiable(matches);
+  }
+
+  /// 指定商品下的全部可拆配对（同 product 约束下按源库存单位归属）。
+  List<StockUnitPairRecord> pairsForProduct(String productId) {
+    final matches = _pairs.values
+        .where(
+          (StockUnitPairRecord record) =>
+              _stockUnits[record.sourceStockUnitId]?.productId == productId,
+        )
+        .toList(growable: false);
+    return List<StockUnitPairRecord>.unmodifiable(matches);
+  }
+
+  /// 源库存单位的全部 active 可拆配对（source → target）。
+  List<StockUnitPairRecord> activePairsForSource(String sourceStockUnitId) {
+    final matches = _pairs.values
+        .where(
+          (StockUnitPairRecord record) =>
+              record.active && record.sourceStockUnitId == sourceStockUnitId,
+        )
+        .toList(growable: false);
+    return List<StockUnitPairRecord>.unmodifiable(matches);
+  }
+
+  /// source → target 的 active 可拆配对；不存在返回 null。
+  StockUnitPairRecord? activePairFor(
+    String sourceStockUnitId,
+    String targetStockUnitId,
+  ) {
+    for (final record in _pairs.values) {
+      if (record.active &&
+          record.sourceStockUnitId == sourceStockUnitId &&
+          record.targetStockUnitId == targetStockUnitId) {
+        return record;
+      }
+    }
+    return null;
+  }
+
+  /// 只有 active 的可拆配对存在，才允许 stock.unpacked。
+  bool hasActivePair(String sourceStockUnitId, String targetStockUnitId) =>
+      activePairFor(sourceStockUnitId, targetStockUnitId) != null;
+
+  /// 指定商品下的全部库存单位（一货多码：同一商品可有多条库存单位）。
+  List<StockUnitRecord> unitsForProduct(String productId) {
+    final matches = _stockUnits.values
+        .where((StockUnitRecord record) => record.productId == productId)
+        .toList(growable: false);
+    return List<StockUnitRecord>.unmodifiable(matches);
+  }
+
+  /// 条码命中的全部库存单位（可能多个候选项）。
+  List<StockUnitRecord> unitsForBarcode(String barcode) {
+    final normalized = barcode.trim();
+    final matches = _stockUnits.values
+        .where((StockUnitRecord record) => record.barcode == normalized)
+        .toList(growable: false);
+    return List<StockUnitRecord>.unmodifiable(matches);
+  }
+
+  StockUnitRecord? stockUnitByBarcodeAndUnit(String barcode, String unit) {
+    for (final record in _stockUnits.values) {
+      if (record.barcode == barcode && record.unit == unit) {
+        return record;
+      }
+    }
+    return null;
+  }
+
+  void apply(DomainEvent event) {
+    switch (event.type) {
+      case 'stock.unit.created':
+        _applyCreated(event);
+      case 'stock.unit.updated':
+        _applyUpdated(event);
+      case 'stock.unit.deactivated':
+        _applyDeactivated(event);
+      case 'stock.unit.pair.created':
+        _applyPairCreated(event);
+      case 'stock.unit.pair.removed':
+        _applyPairRemoved(event);
+      case 'stock.unpacked':
+        _applyUnpacked(event);
+    }
+  }
+
+  void _applyCreated(DomainEvent event) {
+    final payload = event.payload;
+    final stockUnitId = projectionString(payload, 'stock_unit_id');
+    final productId = projectionString(payload, 'product_id');
+    final barcode = projectionString(payload, 'barcode').trim();
+    final unit = projectionString(payload, 'unit').trim();
+    if (barcode.isEmpty) {
+      throw const FormatException('stock unit barcode must not be empty');
+    }
+    if (unit.isEmpty) {
+      throw const FormatException('stock unit unit must not be empty');
+    }
+    final rawPriceCents = payload['price_cents'];
+    if (rawPriceCents is! int) {
+      throw const FormatException('stock unit price_cents must be an integer');
+    }
+    if (rawPriceCents < 0) {
+      throw const FormatException('stock unit price_cents must be >= 0');
+    }
+    for (final existing in _stockUnits.values) {
+      if (existing.barcode == barcode && existing.unit == unit) {
+        throw StockUnitConflictException('库存单位已存在：$barcode / $unit');
+      }
+    }
+    final record = StockUnitRecord._(
+      stockUnitId: stockUnitId,
+      productId: productId,
+      barcode: barcode,
+      unit: unit,
+      priceCents: rawPriceCents,
+      active: true,
+      createdEventId: '',
+      createdAt: event.occurredAt,
+      hasCreation: false,
+      fieldVersions: <String, Hlc>{},
+      lastHlc: null,
+    );
+    record._markCreated(event.eventId, event.occurredAt);
+    record._setStringField('product_id', productId, event.hlc);
+    record._setStringField('barcode', barcode, event.hlc);
+    record._setStringField('unit', unit, event.hlc);
+    record._setPriceCents(rawPriceCents, event.hlc);
+    record._setActive(true, event.hlc);
+    record._observe(event.hlc);
+    _stockUnits[stockUnitId] = record;
+  }
+
+  void _applyUpdated(DomainEvent event) {
+    final payload = event.payload;
+    final stockUnitId = projectionString(payload, 'stock_unit_id');
+    final record = _stockUnits[stockUnitId];
+    if (record == null) {
+      return;
+    }
+    final changedFields = projectionList(payload, 'changed_fields');
+    final newValues = <String, Object?>{};
+    final rawNewValues = payload['new_values'];
+    if (rawNewValues is Map) {
+      newValues.addAll(Map<String, Object?>.from(rawNewValues));
+    }
+    for (final entry in changedFields) {
+      if (entry is Map) {
+        final map = Map<String, Object?>.from(entry);
+        if (map.length == 1) {
+          newValues.putIfAbsent(map.keys.first, () => map.values.first);
+        } else {
+          final field = map['field'];
+          final value = map.containsKey('value')
+              ? map['value']
+              : map['new_value'];
+          if (field is String) {
+            newValues[field] = value;
+          }
+        }
+      } else if (entry is String) {
+        // changed_fields 只列名时不能确定新值，忽略。
+      }
+    }
+    for (final entry in newValues.entries) {
+      final value = entry.value;
+      switch (entry.key) {
+        case 'barcode' || 'unit' || 'product_id':
+          if (value is String) {
+            record._setStringField(entry.key, value, event.hlc);
+          }
+        case 'price_cents':
+          if (value is int) {
+            record._setPriceCents(value, event.hlc);
+          }
+        case 'active':
+          if (value is bool) {
+            record._setActive(value, event.hlc);
+          }
+      }
+    }
+    record._observe(event.hlc);
+  }
+
+  void _applyDeactivated(DomainEvent event) {
+    final payload = event.payload;
+    final stockUnitId = projectionString(payload, 'stock_unit_id');
+    final record = _stockUnits[stockUnitId];
+    if (record == null) {
+      return;
+    }
+    record._setActive(false, event.hlc);
+    record._observe(event.hlc);
+  }
+
+  void _applyPairCreated(DomainEvent event) {
+    final payload = event.payload;
+    final pairId = projectionString(payload, 'pair_id');
+    final sourceStockUnitId = projectionString(payload, 'source_stock_unit_id');
+    final targetStockUnitId = projectionString(payload, 'target_stock_unit_id');
+    if (pairId.isEmpty) {
+      throw const FormatException('stock unit pair_id must not be empty');
+    }
+    if (sourceStockUnitId == targetStockUnitId) {
+      throw const StockUnitPairException('可拆配对的源库存单位与目标库存单位不能相同');
+    }
+    final source = _stockUnits[sourceStockUnitId];
+    final target = _stockUnits[targetStockUnitId];
+    if (source == null || target == null) {
+      throw const StockUnitPairException('可拆配对的库存单位不存在');
+    }
+    if (source.productId != target.productId) {
+      throw const StockUnitPairException('可拆配对仅限同一商品，跨商品不允许');
+    }
+    for (final existing in _pairs.values) {
+      if (existing.active &&
+          existing.sourceStockUnitId == sourceStockUnitId &&
+          existing.targetStockUnitId == targetStockUnitId) {
+        throw const StockUnitPairException('可拆配对已存在');
+      }
+    }
+    _pairs[pairId] = StockUnitPairRecord._(
+      pairId: pairId,
+      sourceStockUnitId: sourceStockUnitId,
+      targetStockUnitId: targetStockUnitId,
+      active: true,
+      createdEventId: event.eventId,
+      createdAt: event.occurredAt,
+    );
+  }
+
+  void _applyPairRemoved(DomainEvent event) {
+    final payload = event.payload;
+    final pairId = projectionString(payload, 'pair_id');
+    final record = _pairs[pairId];
+    if (record != null) {
+      record._active = false;
+    }
+  }
+
+  void _applyUnpacked(DomainEvent event) {
+    final payload = event.payload;
+    final unpackId = projectionString(payload, 'unpack_id');
+    final sourceStockUnitId = projectionString(payload, 'source_stock_unit_id');
+    final targetStockUnitId = projectionString(payload, 'target_stock_unit_id');
+    final rawActualQty = payload['actual_qty'];
+    if (rawActualQty is! int) {
+      throw const FormatException(
+        'stock.unpacked actual_qty must be an integer',
+      );
+    }
+    if (rawActualQty < 0) {
+      throw const FormatException('stock.unpacked actual_qty must be >= 0');
+    }
+    final rawNote = payload['note'];
+    final note = rawNote is String ? rawNote.trim() : '';
+    if (rawActualQty == 0 && note.isEmpty) {
+      throw const FormatException('stock.unpacked actual_qty 0 requires note');
+    }
+    if (sourceStockUnitId == targetStockUnitId) {
+      throw const FormatException(
+        'stock.unpacked source and target stock unit must differ',
+      );
+    }
+    if (!hasActivePair(sourceStockUnitId, targetStockUnitId)) {
+      throw const StockUnitPairException('只有 active 的可拆配对存在才允许 stock.unpacked');
+    }
+    _unpacks[unpackId] = StockUnpackRecord(
+      unpackId: unpackId,
+      sourceStockUnitId: sourceStockUnitId,
+      targetStockUnitId: targetStockUnitId,
+      actualQty: rawActualQty,
+      operatorId: projectionString(payload, 'operator_id'),
+      authorizedBy: projectionString(payload, 'authorized_by'),
+      note: note,
+      occurredAt: event.occurredAt,
+      eventId: event.eventId,
+      hlc: event.hlc,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'stock_units': <Object?>[
+      for (final record in _stockUnits.values) record.toJson(),
+    ],
+    'stock_unit_pairs': <Object?>[
+      for (final record in _pairs.values) record.toJson(),
+    ],
+    'stock_unpacks': <Object?>[
+      for (final record in _unpacks.values) record.toJson(),
+    ],
+  };
+
+  factory StockUnitProjection.fromJson(Map<String, Object?> json) {
+    final projection = StockUnitProjection();
+    final unitsJson = json['stock_units'];
+    if (unitsJson is List) {
+      for (final raw in unitsJson) {
+        if (raw is! Map) {
+          continue;
+        }
+        final record = StockUnitRecord.fromJson(Map<String, Object?>.from(raw));
+        projection._stockUnits[record.stockUnitId] = record;
+      }
+    }
+    final pairsJson = json['stock_unit_pairs'];
+    if (pairsJson is List) {
+      for (final raw in pairsJson) {
+        if (raw is! Map) {
+          continue;
+        }
+        final record = StockUnitPairRecord.fromJson(
+          Map<String, Object?>.from(raw),
+        );
+        projection._pairs[record.pairId] = record;
+      }
+    }
+    final unpacksJson = json['stock_unpacks'];
+    if (unpacksJson is List) {
+      for (final raw in unpacksJson) {
+        if (raw is! Map) {
+          continue;
+        }
+        final record = StockUnpackRecord.fromJson(
+          Map<String, Object?>.from(raw),
+        );
+        projection._unpacks[record.unpackId] = record;
+      }
+    }
+    return projection;
+  }
+}

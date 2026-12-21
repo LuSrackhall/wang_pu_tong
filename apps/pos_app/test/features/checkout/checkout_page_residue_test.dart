@@ -180,24 +180,9 @@ void main() {
       '新商品',
     );
     await tester.enterText(
-      find.byKey(const ValueKey<String>('packaging-form-name-0')),
-      '瓶',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('packaging-form-price-0')),
+      find.byKey(const ValueKey<String>('product-price-field')),
       '5',
     );
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey<String>('product-save-button')),
-      200,
-      scrollable: find
-          .descendant(
-            of: find.byType(ProductEditorPage),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
