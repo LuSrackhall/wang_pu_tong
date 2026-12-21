@@ -25,6 +25,9 @@ class ReportExporter {
       'payments.csv': _paymentsCsv(bundle),
       'discrepancies.csv': _discrepanciesCsv(bundle),
       'sync_discrepancies.csv': _syncDiscrepanciesCsv(bundle),
+      'packaging_sales.csv': _packagingSalesCsv(bundle),
+      'packaging_sales_totals.csv': _packagingSalesTotalsCsv(bundle),
+      'inventory_summary.csv': _inventorySummaryCsv(bundle),
     };
   }
 
@@ -208,6 +211,102 @@ class ReportExporter {
           entry.startSeq,
           entry.endSeq,
           entry.missingCount,
+        ],
+    ]);
+  }
+
+  String _packagingSalesCsv(ReportBundle bundle) {
+    return _renderCsv(<List<Object?>>[
+      const <Object?>[
+        'product_id',
+        'product_name',
+        'form_id',
+        'form_path',
+        'form_name',
+        'sale_qty',
+        'sale_leaf_qty',
+        'sale_amount',
+        'return_qty',
+        'return_leaf_qty',
+        'return_amount',
+        'void_qty',
+        'void_leaf_qty',
+        'void_amount',
+        'net_qty',
+        'net_leaf_qty',
+        'net_amount',
+      ],
+      for (final PackagingSalesRow row in bundle.packagingSales)
+        <Object?>[
+          row.productId,
+          row.productName,
+          row.formId,
+          row.formPathText,
+          row.formName,
+          row.saleQty,
+          row.saleLeafQty,
+          _money(row.saleAmount),
+          row.returnQty,
+          row.returnLeafQty,
+          _money(row.returnAmount),
+          row.voidQty,
+          row.voidLeafQty,
+          _money(row.voidAmount),
+          row.netQty,
+          row.netLeafQty,
+          _money(row.netAmount),
+        ],
+    ]);
+  }
+
+  String _packagingSalesTotalsCsv(ReportBundle bundle) {
+    final PackagingSalesTotals totals = bundle.packagingSalesTotals;
+    return _renderCsv(<List<Object?>>[
+      const <Object?>[
+        'scope',
+        'sale_leaf_qty',
+        'sale_amount',
+        'return_leaf_qty',
+        'return_amount',
+        'void_leaf_qty',
+        'void_amount',
+        'net_leaf_qty',
+        'net_amount',
+      ],
+      <Object?>[
+        'overall',
+        totals.saleLeafQty,
+        _money(totals.saleAmount),
+        totals.returnLeafQty,
+        _money(totals.returnAmount),
+        totals.voidLeafQty,
+        _money(totals.voidAmount),
+        totals.netLeafQty,
+        _money(totals.netAmount),
+      ],
+    ]);
+  }
+
+  String _inventorySummaryCsv(ReportBundle bundle) {
+    return _renderCsv(<List<Object?>>[
+      const <Object?>[
+        'product_id',
+        'product_name',
+        'sku',
+        'leaf_qty',
+        'leaf_form_name',
+        'breakdown_text',
+        'is_negative',
+      ],
+      for (final PackagingInventoryRow row in bundle.inventorySummary)
+        <Object?>[
+          row.productId,
+          row.productName,
+          row.sku,
+          row.leafQty,
+          row.leafFormName,
+          row.breakdownText,
+          row.isNegative,
         ],
     ]);
   }

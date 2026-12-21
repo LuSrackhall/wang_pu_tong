@@ -39,7 +39,7 @@ void main() {
       expect(bundle.discrepancies, hasLength(1));
 
       final Map<String, String> csvFiles = repository.exportCsvFiles();
-      expect(csvFiles, hasLength(7));
+      expect(csvFiles, hasLength(10));
       expect(csvFiles['totals.csv'], contains('overall,115.00,10.00'));
       expect(
         repository.exportJson(),

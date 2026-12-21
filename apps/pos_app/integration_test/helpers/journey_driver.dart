@@ -11,7 +11,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:ledger_core/ledger_core.dart';
+import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'e2e_harness.dart';
@@ -248,6 +248,309 @@ Future<void> createProductWithPackagingViaUi(
   }
   await tapByKey(tester, 'product-save-button');
   await pumpUntilVisible(tester, find.text(name));
+}
+
+/// 读取真实账本 SQLite 里的全部事件（按 HLC 升序），供 E2E 断言事件快照。
+Future<List<LedgerEvent>> readLedgerEvents() async {
+  final Directory directory = await getApplicationSupportDirectory();
+  final database = openLedgerDatabase(
+    '${directory.path}/$ledgerDatabaseFileName',
+  );
+  try {
+    final SqliteEventStore store = SqliteEventStore(database);
+    return store.eventsByHlc(limit: 5000);
+  } finally {
+    database.dispose();
+  }
+}
+
+/// 按商品名称找 product.created 的 product_id。
+String productIdByName(List<LedgerEvent> events, String name) {
+  for (final LedgerEvent event in events) {
+    if (event.type == 'product.created' && event.payload['name'] == name) {
+      return event.payload['product_id']! as String;
+    }
+  }
+  throw StateError('未找到商品：$name');
+}
+
+/// 按商品找 packaging.form.created 的「形态名 → form_id」映射。
+Map<String, String> formIdsByName(
+  List<LedgerEvent> events,
+  String productId,
+) {
+  return <String, String>{
+    for (final LedgerEvent event in events)
+      if (event.type == 'packaging.form.created' &&
+          event.payload['product_id'] == productId)
+        event.payload['name']! as String: event.payload['form_id']! as String,
+  };
+}
+
+/// 某商品的 packaging.edge.created 事件 payload 列表（原始创建记录，不随改含量改写）。
+List<Map<String, Object?>> packagingEdgePayloads(
+  List<LedgerEvent> events,
+  String productId,
+) {
+  final Set<String> formIds = formIdsByName(events, productId).values.toSet();
+  return <Map<String, Object?>>[
+    for (final LedgerEvent event in events)
+      if (event.type == 'packaging.edge.created' &&
+          formIds.contains(event.payload['parent_form_id']) &&
+          formIds.contains(event.payload['child_form_id']))
+        event.payload,
+  ];
+}
+
+/// 某商品的 barcode.binding.created 事件 payload 列表。
+List<Map<String, Object?>> barcodeBindingPayloads(
+  List<LedgerEvent> events,
+  String productId,
+) {
+  final Set<String> formIds = formIdsByName(events, productId).values.toSet();
+  return <Map<String, Object?>>[
+    for (final LedgerEvent event in events)
+      if (event.type == 'barcode.binding.created' &&
+          formIds.contains(event.payload['form_id']))
+        event.payload,
+  ];
+}
+
+/// 某商品全部 sale.committed 事件里的行 payload（按事件顺序展开）。
+List<Map<String, Object?>> saleLinePayloads(List<LedgerEvent> events) {
+  return <Map<String, Object?>>[
+    for (final LedgerEvent event in events)
+      if (event.type == 'sale.committed')
+        for (final Object? line in event.payload['lines']! as List<Object?>)
+          Map<String, Object?>.from(line! as Map),
+  ];
+}
+
+/// 某商品全部 stock.moved 事件 payload（按事件顺序）。
+List<Map<String, Object?>> stockMovedPayloads(
+  List<LedgerEvent> events,
+  String productId,
+) {
+  return <Map<String, Object?>>[
+    for (final LedgerEvent event in events)
+      if (event.type == 'stock.moved' &&
+          event.payload['product_id'] == productId)
+        event.payload,
+  ];
+}
+
+/// 某商品最近一条 stock.moved 事件 payload。
+Map<String, Object?> latestStockMoved(
+  List<LedgerEvent> events,
+  String productId,
+) {
+  final List<Map<String, Object?>> moved = stockMovedPayloads(
+    events,
+    productId,
+  );
+  expect(moved, isNotEmpty, reason: '没有找到 stock.moved 事件');
+  return moved.last;
+}
+
+/// 最近一笔 sale.committed 的第一行 payload。
+Map<String, Object?> latestSaleLine(List<LedgerEvent> events) {
+  final List<Map<String, Object?>> lines = saleLinePayloads(events);
+  expect(lines, isNotEmpty, reason: '没有找到 sale.committed 行');
+  return lines.last;
+}
+
+/// 收银：现金结账并等待成功提示，然后关闭成功面板。
+Future<void> payCashViaUi(
+  WidgetTester tester,
+  String expectedTotalText,
+) async {
+  await tapByKey(tester, 'checkout-pay');
+  await pumpUntilVisible(tester, find.text('结账收款'));
+  await tapByKey(tester, 'checkout-payment-confirm');
+  await pumpUntilVisible(tester, find.text('结账成功：$expectedTotalText'));
+  final Finder dismiss = find.byKey(
+    const ValueKey<String>('checkout-success-dismiss'),
+  );
+  if (dismiss.evaluate().isNotEmpty) {
+    await tapByKey(tester, 'checkout-success-dismiss');
+  }
+}
+
+/// 打开库存变动录入页（从底部库存 Tab 的 FAB 进入）。
+Future<void> openStockMovementPage(WidgetTester tester) async {
+  await tapByKey(tester, 'nav-inventory');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('stock-movement-fab')),
+  );
+  await tapByKey(tester, 'stock-movement-fab');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('stock-qty-field')),
+  );
+}
+
+/// 库存变动页选择商品（仅多商品时需手选；单商品会自动选中）。
+Future<void> selectStockProductIfNeeded(
+  WidgetTester tester,
+  String productName,
+) async {
+  final Finder field = find.byKey(
+    const ValueKey<String>('stock-product-field'),
+  );
+  await revealFinder(tester, field);
+  if (find.textContaining(productName).evaluate().isNotEmpty) {
+    return;
+  }
+  await tapByKey(tester, 'stock-product-field');
+  await tester.tap(find.textContaining(productName).last);
+  await tester.pumpAndSettle();
+}
+
+/// 库存变动页选择包装形态（多形态时才会出现形态下拉）。
+Future<void> selectStockForm(WidgetTester tester, String formName) async {
+  final Finder field = find.byKey(const ValueKey<String>('stock-form-field'));
+  await revealFinder(tester, field);
+  await tapByKey(tester, 'stock-form-field');
+  await tester.tap(find.text(formName).last);
+  await tester.pumpAndSettle();
+}
+
+/// 入库：按指定包装形态录入数量并提交。
+Future<void> recordStockInboundViaUi(
+  WidgetTester tester, {
+  required String productName,
+  required String formName,
+  required String qty,
+}) async {
+  await openStockMovementPage(tester);
+  await selectStockProductIfNeeded(tester, productName);
+  await selectStockForm(tester, formName);
+  await tapByKey(tester, 'stock-direction-in');
+  await enterTextByKey(tester, 'stock-qty-field', qty);
+  await enterTextByKey(tester, 'stock-operator-field', '店员');
+  await tapByKey(tester, 'stock-submit-button');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('stock-movement-fab')),
+  );
+}
+
+/// 盘点：多形态混合盘点按「form_id → 实盘数量文本」逐形态录入并提交。
+Future<void> recordStocktakeViaUi(
+  WidgetTester tester, {
+  required String productName,
+  required Map<String, String> formIdToQty,
+  required String authorizer,
+  required String pin,
+}) async {
+  await openStockMovementPage(tester);
+  await selectStockProductIfNeeded(tester, productName);
+  await tapByKey(tester, 'stock-direction-adjust');
+  await pumpUntilVisible(
+    tester,
+    findKeyStartingWith('stock-stocktake-qty-'),
+  );
+  for (final MapEntry<String, String> entry in formIdToQty.entries) {
+    await enterTextByKey(
+      tester,
+      'stock-stocktake-qty-${entry.key}',
+      entry.value,
+    );
+  }
+  await enterTextByKey(tester, 'stock-authorizer-field', authorizer);
+  await enterTextByKey(tester, 'stock-pin-field', pin);
+  await tapByKey(tester, 'stock-submit-button');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('stock-movement-fab')),
+  );
+}
+
+/// 断言库存页某商品的当前库存文本（如「1865 支」）。
+Future<void> expectStockQuantity(
+  WidgetTester tester,
+  String productId,
+  String expected,
+) async {
+  final Finder finder = find.byKey(
+    ValueKey<String>('stock-quantity-$productId'),
+  );
+  await revealFinder(tester, finder);
+  expect(tester.widget<Text>(finder).data, expected);
+}
+
+/// 断言库存页某商品的混合展示文本（如「9 条 3 盒 5 支」）。
+Future<void> expectStockBreakdown(
+  WidgetTester tester,
+  String productId,
+  String expected,
+) async {
+  final Finder finder = find.byKey(
+    ValueKey<String>('stock-breakdown-$productId'),
+  );
+  await revealFinder(tester, finder);
+  expect(tester.widget<Text>(finder).data, expected);
+}
+
+/// 在商品详情 → 包装形态树里修改指定层级边的含量，并断言更新后的摘要。
+Future<void> changeEdgeQtyViaUi(
+  WidgetTester tester, {
+  required String productName,
+  required String edgeId,
+  required String newQty,
+  required String expectedSummary,
+}) async {
+  await tapByKey(tester, 'nav-products');
+  await pumpUntilVisible(tester, find.text(productName));
+  await tapByText(tester, productName);
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('packaging-tree-manage')),
+  );
+  await tapByKey(tester, 'packaging-tree-manage');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(ValueKey<String>('packaging-edge-edit-$edgeId')),
+  );
+  await tapByKey(tester, 'packaging-edge-edit-$edgeId');
+  await pumpUntilVisible(
+    tester,
+    find.byKey(const ValueKey<String>('packaging-dialog-input')),
+  );
+  await enterTextByKey(tester, 'packaging-dialog-input', newQty);
+  await tapByKey(tester, 'packaging-dialog-confirm');
+  await pumpUntilVisible(tester, find.text(expectedSummary));
+  expect(find.text(expectedSummary), findsOneWidget);
+  await tester.pageBack();
+  await tester.pumpAndSettle();
+  await tester.pageBack();
+  await tester.pumpAndSettle();
+}
+
+/// 打开报表页的「包装形态」标签。
+Future<void> openReportsPackagingTab(WidgetTester tester) async {
+  await tapByKey(tester, 'nav-reports');
+  await pumpUntilVisible(tester, find.text('日结'));
+  await tapByKey(tester, 'reports-packaging-tab');
+  await pumpUntilVisible(
+    tester,
+    find.text('按包装形态销售汇总（数量按叶件汇总）'),
+  );
+}
+
+/// 断言报表「包装形态」标签里的叶件数汇总卡片值。
+void expectPackagingLeafQtyMetric(
+  WidgetTester tester,
+  String metricKey,
+  String expected,
+) {
+  final Finder tile = find.byKey(ValueKey<String>(metricKey));
+  expect(tile, findsOneWidget);
+  expect(
+    find.descendant(of: tile, matching: find.text(expected)),
+    findsOneWidget,
+  );
 }
 
 /// 收银前开班：在收银页顶部班次条点「开班」并提交。
