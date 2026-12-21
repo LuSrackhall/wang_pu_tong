@@ -313,7 +313,7 @@ void main() {
       final Finder warning = find.byKey(
         ValueKey<String>('checkout-stock-warning-$productId'),
       );
-      await pumpUntilVisible(tester, warning);
+      await revealFinder(tester, warning);
       expect(tester.widget<Text>(warning).data, '库存不足：当前库存 0 件，本单 1 件');
       await payCashViaUi(tester, '¥1.00');
       final afterNegative = await readLedgerEvents();
@@ -344,12 +344,12 @@ void main() {
 
     await driver.step('报表包装形态：按形态明细、叶件汇总与库存汇总', () async {
       await openReportsPackagingTab(tester);
-      expectPackagingLeafQtyMetric(
+      await expectPackagingLeafQtyMetric(
         tester,
         'report-packaging-total-sale-leaf-qty',
         '86',
       );
-      expectPackagingLeafQtyMetric(
+      await expectPackagingLeafQtyMetric(
         tester,
         'report-packaging-total-net-leaf-qty',
         '86',

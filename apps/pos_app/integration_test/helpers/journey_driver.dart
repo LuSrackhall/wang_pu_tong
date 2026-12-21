@@ -495,24 +495,16 @@ Future<void> changeEdgeQtyViaUi(
   await tapByKey(tester, 'nav-products');
   await pumpUntilVisible(tester, find.text(productName));
   await tapByText(tester, productName);
-  await pumpUntilVisible(
-    tester,
-    find.byKey(const ValueKey<String>('packaging-tree-manage')),
-  );
+  await revealByKey(tester, 'packaging-tree-manage');
   await tapByKey(tester, 'packaging-tree-manage');
-  await pumpUntilVisible(
-    tester,
-    find.byKey(ValueKey<String>('packaging-edge-edit-$edgeId')),
-  );
+  await revealByKey(tester, 'packaging-edge-edit-$edgeId');
   await tapByKey(tester, 'packaging-edge-edit-$edgeId');
-  await pumpUntilVisible(
-    tester,
-    find.byKey(const ValueKey<String>('packaging-dialog-input')),
-  );
+  await revealByKey(tester, 'packaging-dialog-input');
   await enterTextByKey(tester, 'packaging-dialog-input', newQty);
   await tapByKey(tester, 'packaging-dialog-confirm');
-  await pumpUntilVisible(tester, find.text(expectedSummary));
-  expect(find.text(expectedSummary), findsOneWidget);
+  final Finder summary = find.text(expectedSummary);
+  await revealFinder(tester, summary);
+  expect(summary, findsOneWidget);
   await tester.pageBack();
   await tester.pumpAndSettle();
   await tester.pageBack();
@@ -524,16 +516,17 @@ Future<void> openReportsPackagingTab(WidgetTester tester) async {
   await tapByKey(tester, 'nav-reports');
   await pumpUntilVisible(tester, find.text('日结'));
   await tapByKey(tester, 'reports-packaging-tab');
-  await pumpUntilVisible(tester, find.text('按包装形态销售汇总（数量按叶件汇总）'));
+  await revealFinder(tester, find.text('按包装形态销售汇总（数量按叶件汇总）'));
 }
 
 /// 断言报表「包装形态」标签里的叶件数汇总卡片值。
-void expectPackagingLeafQtyMetric(
+Future<void> expectPackagingLeafQtyMetric(
   WidgetTester tester,
   String metricKey,
   String expected,
-) {
+) async {
   final Finder tile = find.byKey(ValueKey<String>(metricKey));
+  await revealFinder(tester, tile);
   expect(tile, findsOneWidget);
   expect(
     find.descendant(of: tile, matching: find.text(expected)),
