@@ -39,7 +39,7 @@ void main() {
       expect(bundle.discrepancies, hasLength(1));
 
       final Map<String, String> csvFiles = repository.exportCsvFiles();
-      expect(csvFiles, hasLength(10));
+      expect(csvFiles, hasLength(7));
       expect(csvFiles['totals.csv'], contains('overall,115.00,10.00'));
       expect(
         repository.exportJson(),
@@ -60,7 +60,7 @@ void main() {
         type: 'stock.moved',
         payload: <String, Object?>{
           'movement_id': 'movement-$seq',
-          'product_id': 'product-1',
+          'stock_unit_id': 'product-1',
           'direction': 'in',
           'qty': 1,
           'reason': 'test',

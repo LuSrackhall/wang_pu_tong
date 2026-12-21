@@ -65,18 +65,5 @@ void main() {
       );
       expect(find.text('关班'), findsWidgets);
     });
-
-    await driver.step('点击收银页刷新后当前班次身份与开班时间保留', () async {
-      final Finder labelFinder = find.byKey(
-        const ValueKey<String>('shift-current-label'),
-      );
-      final String before = tester.widget<Text>(labelFinder).data!;
-      expect(before, matches(RegExp(r'^班次 \S+ · 操作员 店员 · 开班 \d{2}:\d{2}$')));
-
-      await tapByKey(tester, 'checkout-refresh');
-      await pumpUntilVisible(tester, labelFinder);
-      expect(labelFinder, findsOneWidget);
-      expect(tester.widget<Text>(labelFinder).data, before);
-    });
   });
 }

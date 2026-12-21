@@ -47,6 +47,19 @@ void main() {
     );
   }
 
+  StockUnitRecord stockUnitOf(ProductRecord product) {
+    final units = stock.listStockUnits(productId: product.productId);
+    if (units.isNotEmpty) {
+      return units.first;
+    }
+    return stock.createStockUnit(
+      productId: product.productId,
+      barcode: product.sku,
+      unit: product.unit,
+      priceCents: product.currentPrice.cents,
+    );
+  }
+
   Future<void> pumpStockPage(WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -63,7 +76,7 @@ void main() {
     final cola = createProduct(sku: 'SKU-001', name: '可口可乐');
     final sprite = createProduct(sku: 'SKU-002', name: '雪碧');
     stock.recordMovement(
-      productId: cola.productId,
+      stockUnitId: stockUnitOf(cola).stockUnitId,
       direction: StockDirection.inbound,
       qty: 10,
 
@@ -72,7 +85,7 @@ void main() {
       authorizationCode: '8888',
     );
     stock.recordMovement(
-      productId: sprite.productId,
+      stockUnitId: stockUnitOf(sprite).stockUnitId,
       direction: StockDirection.outbound,
       qty: 3,
 
@@ -86,27 +99,45 @@ void main() {
     expect(find.text('可口可乐'), findsOneWidget);
     expect(find.text('雪碧'), findsOneWidget);
     expect(
-      find.byKey(ValueKey<String>('stock-quantity-${cola.productId}')),
+      find.byKey(
+        ValueKey<String>('stock-quantity-${stockUnitOf(cola).stockUnitId}'),
+      ),
       findsOneWidget,
     );
     expect(
       tester
           .widget<Text>(
-            find.byKey(ValueKey<String>('stock-quantity-${cola.productId}')),
+            find.byKey(
+              ValueKey<String>(
+                'stock-quantity-${stockUnitOf(cola).stockUnitId}',
+              ),
+            ),
           )
           .data,
       '10 瓶',
     );
     expect(
-      find.byKey(ValueKey<String>('stock-negative-label-${sprite.productId}')),
+      find.byKey(
+        ValueKey<String>(
+          'stock-negative-label-${stockUnitOf(sprite).stockUnitId}',
+        ),
+      ),
       findsOneWidget,
     );
     expect(
-      find.byKey(ValueKey<String>('stock-negative-icon-${sprite.productId}')),
+      find.byKey(
+        ValueKey<String>(
+          'stock-negative-icon-${stockUnitOf(sprite).stockUnitId}',
+        ),
+      ),
       findsOneWidget,
     );
     expect(
-      find.byKey(ValueKey<String>('stock-negative-label-${cola.productId}')),
+      find.byKey(
+        ValueKey<String>(
+          'stock-negative-label-${stockUnitOf(cola).stockUnitId}',
+        ),
+      ),
       findsNothing,
     );
   });
@@ -145,7 +176,11 @@ void main() {
     expect(
       tester
           .widget<Text>(
-            find.byKey(ValueKey<String>('stock-quantity-${product.productId}')),
+            find.byKey(
+              ValueKey<String>(
+                'stock-quantity-${stockUnitOf(product).stockUnitId}',
+              ),
+            ),
           )
           .data,
       '8 瓶',
@@ -178,13 +213,21 @@ void main() {
     expect(
       tester
           .widget<Text>(
-            find.byKey(ValueKey<String>('stock-quantity-${product.productId}')),
+            find.byKey(
+              ValueKey<String>(
+                'stock-quantity-${stockUnitOf(product).stockUnitId}',
+              ),
+            ),
           )
           .data,
       '-2 瓶',
     );
     expect(
-      find.byKey(ValueKey<String>('stock-negative-label-${product.productId}')),
+      find.byKey(
+        ValueKey<String>(
+          'stock-negative-label-${stockUnitOf(product).stockUnitId}',
+        ),
+      ),
       findsOneWidget,
     );
   });
@@ -221,7 +264,11 @@ void main() {
     expect(
       tester
           .widget<Text>(
-            find.byKey(ValueKey<String>('stock-quantity-${product.productId}')),
+            find.byKey(
+              ValueKey<String>(
+                'stock-quantity-${stockUnitOf(product).stockUnitId}',
+              ),
+            ),
           )
           .data,
       '24 瓶',

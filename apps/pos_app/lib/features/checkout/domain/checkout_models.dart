@@ -34,6 +34,7 @@ final class CheckoutLine {
   const CheckoutLine({
     this.lineId,
     required this.productId,
+    this.stockUnitId = '',
     required this.sku,
     required this.name,
     required this.qty,
@@ -41,52 +42,33 @@ final class CheckoutLine {
     this.discount = Money.zero,
     this.originalPrice,
     this.priceOverriddenBy,
-    this.formId,
-    this.formNameSnapshot,
-    this.formPathSnapshot,
-    this.leafQtySnapshot,
-    this.leafQty,
   });
 
   factory CheckoutLine.fromProduct(ProductRecord product, {num qty = 1}) {
-    final String legacyName = product.unit.trim().isEmpty
-        ? '件'
-        : product.unit.trim();
     return CheckoutLine(
       lineId: newEventId(),
       productId: product.productId,
+      stockUnitId: product.productId,
       sku: product.sku,
       name: product.name,
       qty: qty,
       unitPrice: product.currentPrice,
-      formId: 'legacy:form:${product.productId}',
-      formNameSnapshot: legacyName,
-      formPathSnapshot: <String>[legacyName],
-      leafQtySnapshot: 1,
-      leafQty: qty,
     );
   }
 
-  /// 按包装形态加入购物车的一行（新模型：一货多形态，同货品不同形态分行）。
-  factory CheckoutLine.fromForm(
-    ProductRecord product,
-    PackagingFormRecord form, {
+  factory CheckoutLine.fromStockUnit(
+    StockUnitRecord stockUnit,
+    ProductRecord product, {
     num qty = 1,
-    required int leafQtySnapshot,
-    required List<String> formPathSnapshot,
   }) {
     return CheckoutLine(
       lineId: newEventId(),
       productId: product.productId,
+      stockUnitId: stockUnit.stockUnitId,
       sku: product.sku,
       name: product.name,
       qty: qty,
-      unitPrice: form.price,
-      formId: form.formId,
-      formNameSnapshot: form.name,
-      formPathSnapshot: List<String>.unmodifiable(formPathSnapshot),
-      leafQtySnapshot: leafQtySnapshot,
-      leafQty: qty * leafQtySnapshot,
+      unitPrice: stockUnit.price,
     );
   }
 
@@ -94,12 +76,11 @@ final class CheckoutLine {
     final originalPrice = json['original_price'];
     final overriddenBy = json['price_overridden_by'];
     final rawLineId = json['line_id'];
-    final rawFormPath = json['form_path_snapshot'];
-    final rawLeafQtySnapshot = json['leaf_qty_snapshot'];
-    final rawLeafQty = json['leaf_qty'];
+    final rawStockUnitId = json['stock_unit_id'];
     return CheckoutLine(
       lineId: rawLineId is String && rawLineId.isNotEmpty ? rawLineId : null,
       productId: _requireString(json, 'product_id'),
+      stockUnitId: rawStockUnitId is String ? rawStockUnitId : '',
       sku: _requireString(json, 'sku'),
       name: _requireString(json, 'name'),
       qty: _requireNumber(json, 'qty'),
@@ -113,19 +94,6 @@ final class CheckoutLine {
       priceOverriddenBy: overriddenBy == null
           ? null
           : _asString(overriddenBy, 'price_overridden_by'),
-      formId: json['form_id'] is String ? json['form_id']! as String : null,
-      formNameSnapshot: json['form_name_snapshot'] is String
-          ? json['form_name_snapshot']! as String
-          : null,
-      formPathSnapshot:
-          rawFormPath is List &&
-              rawFormPath.every((element) => element is String)
-          ? rawFormPath
-                .map((element) => element as String)
-                .toList(growable: false)
-          : null,
-      leafQtySnapshot: rawLeafQtySnapshot is int ? rawLeafQtySnapshot : null,
-      leafQty: rawLeafQty is num ? rawLeafQty : null,
     );
   }
 
@@ -133,6 +101,9 @@ final class CheckoutLine {
   final String? lineId;
 
   final String productId;
+
+  /// 库存单位 ID：收银按条码扫描命中 stock_unit 后记录。
+  final String stockUnitId;
   final String sku;
   final String name;
   final num qty;
@@ -145,25 +116,7 @@ final class CheckoutLine {
   /// 本单优惠价的授权人；未改价时为 null。
   final String? priceOverriddenBy;
 
-  /// 包装形态快照五字段（旧单形态行按旧单形态合成）。
-  final String? formId;
-  final String? formNameSnapshot;
-  final List<String>? formPathSnapshot;
-  final int? leafQtySnapshot;
-  final num? leafQty;
-
   bool get priceOverridden => originalPrice != null;
-
-  /// 行文案：新形态为「货品名·形态名」（如「中华·条」）；旧单形态保持货品名。
-  String get displayName {
-    final String formName = formNameSnapshot?.trim() ?? '';
-    if (formName.isEmpty) return name;
-    if (formId != null && formId!.startsWith('legacy:form:')) return name;
-    return '$name·$formName';
-  }
-
-  /// 本行叶件总量（旧单形态回退为 qty）。
-  num get effectiveLeafQty => leafQty ?? qty;
 
   /// 行金额 = 数量 × 单价 − 折扣。
   Money get total => unitPrice * qty - discount;
@@ -172,6 +125,7 @@ final class CheckoutLine {
     return CheckoutLine(
       lineId: lineId,
       productId: productId,
+      stockUnitId: stockUnitId,
       sku: sku,
       name: name,
       qty: value,
@@ -179,35 +133,6 @@ final class CheckoutLine {
       discount: discount,
       originalPrice: originalPrice,
       priceOverriddenBy: priceOverriddenBy,
-      formId: formId,
-      formNameSnapshot: formNameSnapshot,
-      formPathSnapshot: formPathSnapshot,
-      leafQtySnapshot: leafQtySnapshot,
-      leafQty: leafQtySnapshot == null ? leafQty : value * leafQtySnapshot!,
-    );
-  }
-
-  CheckoutLine withFormSnapshot({
-    required String formId,
-    required String formNameSnapshot,
-    required List<String> formPathSnapshot,
-    required int leafQtySnapshot,
-  }) {
-    return CheckoutLine(
-      lineId: lineId,
-      productId: productId,
-      sku: sku,
-      name: name,
-      qty: qty,
-      unitPrice: unitPrice,
-      discount: discount,
-      originalPrice: originalPrice,
-      priceOverriddenBy: priceOverriddenBy,
-      formId: formId,
-      formNameSnapshot: formNameSnapshot,
-      formPathSnapshot: List<String>.unmodifiable(formPathSnapshot),
-      leafQtySnapshot: leafQtySnapshot,
-      leafQty: qty * leafQtySnapshot,
     );
   }
 
@@ -218,6 +143,7 @@ final class CheckoutLine {
     return CheckoutLine(
       lineId: lineId,
       productId: productId,
+      stockUnitId: stockUnitId,
       sku: sku,
       name: name,
       qty: qty,
@@ -225,17 +151,13 @@ final class CheckoutLine {
       discount: discount,
       originalPrice: originalPrice ?? unitPrice,
       priceOverriddenBy: authorizedBy,
-      formId: formId,
-      formNameSnapshot: formNameSnapshot,
-      formPathSnapshot: formPathSnapshot,
-      leafQtySnapshot: leafQtySnapshot,
-      leafQty: leafQty,
     );
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
     if (lineId != null) 'line_id': lineId,
     'product_id': productId,
+    if (stockUnitId.isNotEmpty) 'stock_unit_id': stockUnitId,
     'sku': sku,
     'name': name,
     'qty': qty,
@@ -246,11 +168,6 @@ final class CheckoutLine {
     if (originalPrice != null) 'original_price': originalPrice!.toYuan(),
     if (originalPrice != null) 'original_price_cents': originalPrice!.cents,
     if (priceOverriddenBy != null) 'price_overridden_by': priceOverriddenBy,
-    if (formId != null) 'form_id': formId,
-    if (formNameSnapshot != null) 'form_name_snapshot': formNameSnapshot,
-    if (formPathSnapshot != null) 'form_path_snapshot': formPathSnapshot,
-    if (leafQtySnapshot != null) 'leaf_qty_snapshot': leafQtySnapshot,
-    if (leafQty != null) 'leaf_qty': leafQty,
   };
 }
 
@@ -298,16 +215,13 @@ final class CartDraft {
   Money get total =>
       lines.fold<Money>(Money.zero, (sum, line) => sum + line.total);
 
-  /// 全部行的叶件总量（跨形态不能直接 sum qty，按 leaf_qty 统计）。
-  num get totalQty =>
-      lines.fold<num>(0, (sum, line) => sum + line.effectiveLeafQty);
+  num get totalQty => lines.fold<num>(0, (sum, line) => sum + line.qty);
 
   bool get isEmpty => lines.isEmpty;
 
-  CheckoutLine? lineFor(String productId, [String? formId]) {
+  CheckoutLine? lineFor(String productId) {
     for (final line in lines) {
-      if (line.productId == productId &&
-          (formId == null || line.formId == formId)) {
+      if (line.productId == productId) {
         return line;
       }
     }

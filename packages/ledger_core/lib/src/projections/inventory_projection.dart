@@ -9,7 +9,7 @@ import 'projection_support.dart';
 final class StockMovementRecord {
   const StockMovementRecord({
     required this.movementId,
-    required this.productId,
+    required this.stockUnitId,
     required this.direction,
     required this.qty,
     required this.delta,
@@ -18,15 +18,10 @@ final class StockMovementRecord {
     required this.eventId,
     required this.hlc,
     required this.occurredAt,
-    this.formId,
-    this.formNameSnapshot,
-    this.formPathSnapshot,
-    this.leafQtySnapshot,
-    this.leafQty,
   });
 
   final String movementId;
-  final String productId;
+  final String stockUnitId;
 
   /// 事件中的方向：`in`、`out` 或 `adjust`。
   final String direction;
@@ -43,16 +38,9 @@ final class StockMovementRecord {
   final Hlc hlc;
   final DateTime occurredAt;
 
-  /// 包装形态快照五字段（旧事件无快照时为 null）。
-  final String? formId;
-  final String? formNameSnapshot;
-  final List<String>? formPathSnapshot;
-  final int? leafQtySnapshot;
-  final num? leafQty;
-
   Map<String, Object?> toJson() => <String, Object?>{
     'movement_id': movementId,
-    'product_id': productId,
+    'stock_unit_id': stockUnitId,
     'direction': direction,
     'qty': qty,
     'delta': delta,
@@ -61,11 +49,6 @@ final class StockMovementRecord {
     'event_id': eventId,
     'hlc': hlc.toJson(),
     'occurred_at': occurredAt.toUtc().toIso8601String(),
-    if (formId != null) 'form_id': formId,
-    if (formNameSnapshot != null) 'form_name_snapshot': formNameSnapshot,
-    if (formPathSnapshot != null) 'form_path_snapshot': formPathSnapshot,
-    if (leafQtySnapshot != null) 'leaf_qty_snapshot': leafQtySnapshot,
-    if (leafQty != null) 'leaf_qty': leafQty,
   };
 
   factory StockMovementRecord.fromJson(Map<String, Object?> json) {
@@ -73,14 +56,9 @@ final class StockMovementRecord {
     if (hlcJson is! Map) {
       throw const FormatException('stock movement hlc must be a map');
     }
-    final rawFormId = json['form_id'];
-    final rawFormName = json['form_name_snapshot'];
-    final rawFormPath = json['form_path_snapshot'];
-    final rawLeafQtySnapshot = json['leaf_qty_snapshot'];
-    final rawLeafQty = json['leaf_qty'];
     return StockMovementRecord(
       movementId: projectionString(json, 'movement_id'),
-      productId: projectionString(json, 'product_id'),
+      stockUnitId: projectionString(json, 'stock_unit_id'),
       direction: projectionString(json, 'direction'),
       qty: projectionNumber(json, 'qty'),
       delta: projectionNumber(json, 'delta'),
@@ -89,22 +67,14 @@ final class StockMovementRecord {
       eventId: projectionString(json, 'event_id'),
       hlc: Hlc.fromJson(Map<String, Object?>.from(hlcJson)),
       occurredAt: DateTime.parse(projectionString(json, 'occurred_at')).toUtc(),
-      formId: rawFormId is String ? rawFormId : null,
-      formNameSnapshot: rawFormName is String ? rawFormName : null,
-      formPathSnapshot:
-          rawFormPath is List &&
-              rawFormPath.every((element) => element is String)
-          ? rawFormPath
-                .map((element) => element as String)
-                .toList(growable: false)
-          : null,
-      leafQtySnapshot: rawLeafQtySnapshot is int ? rawLeafQtySnapshot : null,
-      leafQty: rawLeafQty is num ? rawLeafQty : null,
     );
   }
 }
 
 /// 库存流水与当前库存投影。
+///
+/// 库存按库存单位（条码 + 单位）计数：`_stock` 的键是 `stock_unit_id`，
+/// 不再有 product 级共享池，也不做任何固定换算。
 ///
 /// 不存在可变的库存字段：当前库存始终等于
 /// `初始库存 + Σ(入库 − 出库 + 盘点差额)`，可从库存流水完整重建。
@@ -130,13 +100,13 @@ final class InventoryProjection {
 
   Map<String, num> get stockLevels => Map<String, num>.unmodifiable(_stock);
 
-  num initialStockFor(String productId) => _initialStock[productId] ?? 0;
+  num initialStockFor(String stockUnitId) => _initialStock[stockUnitId] ?? 0;
 
-  num stockFor(String productId) => _stock[productId] ?? 0;
+  num stockFor(String stockUnitId) => _stock[stockUnitId] ?? 0;
 
-  List<StockMovementRecord> movementsFor(String productId) =>
+  List<StockMovementRecord> movementsFor(String stockUnitId) =>
       List<StockMovementRecord>.unmodifiable(
-        _movements[productId] ?? const <StockMovementRecord>[],
+        _movements[stockUnitId] ?? const <StockMovementRecord>[],
       );
 
   List<StockMovementRecord> get allMovements =>
@@ -149,10 +119,10 @@ final class InventoryProjection {
       return;
     }
     final payload = event.payload;
-    final productId = projectionString(payload, 'product_id');
+    final stockUnitId = projectionString(payload, 'stock_unit_id');
     final direction = projectionString(payload, 'direction');
     final qty = projectionNumber(payload, 'qty');
-    final current = stockFor(productId);
+    final current = stockFor(stockUnitId);
     final payloadDelta = payload['delta'];
     final num delta;
     if (payloadDelta is num) {
@@ -169,14 +139,9 @@ final class InventoryProjection {
           throw FormatException('unsupported stock direction "$direction"');
       }
     }
-    final rawFormId = payload['form_id'];
-    final rawFormName = payload['form_name_snapshot'];
-    final rawFormPath = payload['form_path_snapshot'];
-    final rawLeafQtySnapshot = payload['leaf_qty_snapshot'];
-    final rawLeafQty = payload['leaf_qty'];
     final record = StockMovementRecord(
       movementId: projectionString(payload, 'movement_id'),
-      productId: productId,
+      stockUnitId: stockUnitId,
       direction: direction,
       qty: qty,
       delta: delta,
@@ -185,22 +150,11 @@ final class InventoryProjection {
       eventId: event.eventId,
       hlc: event.hlc,
       occurredAt: event.occurredAt,
-      formId: rawFormId is String ? rawFormId : null,
-      formNameSnapshot: rawFormName is String ? rawFormName : null,
-      formPathSnapshot:
-          rawFormPath is List &&
-              rawFormPath.every((element) => element is String)
-          ? rawFormPath
-                .map((element) => element as String)
-                .toList(growable: false)
-          : null,
-      leafQtySnapshot: rawLeafQtySnapshot is int ? rawLeafQtySnapshot : null,
-      leafQty: rawLeafQty is num ? rawLeafQty : null,
     );
     _movements
-        .putIfAbsent(productId, () => <StockMovementRecord>[])
+        .putIfAbsent(stockUnitId, () => <StockMovementRecord>[])
         .add(record);
-    _stock[productId] = current + delta;
+    _stock[stockUnitId] = current + delta;
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -235,10 +189,10 @@ final class InventoryProjection {
           Map<String, Object?>.from(raw),
         );
         projection._movements
-            .putIfAbsent(record.productId, () => <StockMovementRecord>[])
+            .putIfAbsent(record.stockUnitId, () => <StockMovementRecord>[])
             .add(record);
-        projection._stock[record.productId] =
-            projection.stockFor(record.productId) + record.delta;
+        projection._stock[record.stockUnitId] =
+            projection.stockFor(record.stockUnitId) + record.delta;
       }
     }
     return projection;

@@ -94,7 +94,7 @@ Map<String, Object?> _stockPayload(
   num qty,
 ) => <String, Object?>{
   'movement_id': movementId,
-  'product_id': productId,
+  'stock_unit_id': productId,
   'direction': direction,
   'qty': qty,
   'reason': 'test',
@@ -560,7 +560,7 @@ void main() {
           42,
           <String, Object?>{
             'movement_id': 'm1',
-            'product_id': 'p1',
+            'stock_unit_id': 'p1',
             'direction': 'in',
             'qty': 2,
             'delta': 2,
@@ -594,7 +594,7 @@ void main() {
             type: 'stock.moved',
             payload: <String, Object?>{
               'movement_id': 1,
-              'product_id': 'p1',
+              'stock_unit_id': 'p1',
               'direction': 'in',
               'qty': 1,
               'reason': 'test',
@@ -611,7 +611,7 @@ void main() {
             type: 'stock.moved',
             payload: <String, Object?>{
               'movement_id': 'm1',
-              'product_id': 'p1',
+              'stock_unit_id': 'p1',
               'direction': 'in',
               'qty': 'many',
               'reason': 'test',
