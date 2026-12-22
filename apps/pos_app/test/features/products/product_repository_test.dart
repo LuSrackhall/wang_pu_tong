@@ -7,6 +7,7 @@ import 'package:pos_app/features/checkout/data/checkout_repository.dart';
 import 'package:pos_app/features/checkout/domain/checkout_models.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/stock/data/stock_repository.dart';
 
 ProductRepository _repositoryFor(SqliteEventStore store) {
   return ProductRepository(
@@ -33,12 +34,25 @@ void main() {
       );
 
       final events = store.eventsForDevice('device-test');
-      expect(events, hasLength(1));
-      expect(events.single.type, 'product.created');
-      expect(events.single.payload['product_id'], product.productId);
-      expect(events.single.payload['sku'], 'SKU-001');
-      expect(events.single.payload['name'], '可口可乐');
-      expect(events.single.payload['initial_price'], 3.5);
+      expect(events, hasLength(2));
+      expect(events.first.type, 'product.created');
+      expect(events.first.payload['product_id'], product.productId);
+      expect(events.first.payload['sku'], 'SKU-001');
+      expect(events.first.payload['name'], '可口可乐');
+      expect(events.first.payload['initial_price'], 3.5);
+
+      final unitEvent = events.last;
+      expect(unitEvent.type, 'stock.unit.created');
+      expect(unitEvent.payload['product_id'], product.productId);
+      expect(unitEvent.payload['barcode'], 'SKU-001');
+      expect(unitEvent.payload['unit'], '瓶');
+      expect(unitEvent.payload['price_cents'], 350);
+      expect(unitEvent.payload['operator_id'], '');
+      final StockUnitRecord stockUnit = repository.stockUnit(
+        unitEvent.payload['stock_unit_id']! as String,
+      )!;
+      expect(stockUnit.productId, product.productId);
+      expect(stockUnit.priceCents, 350);
 
       final listed = repository.listProducts().single;
       expect(listed.productId, product.productId);
@@ -60,18 +74,21 @@ void main() {
       );
 
       final events = store.eventsForDevice('device-test');
-      expect(events, hasLength(2));
-      expect(events.first.type, 'product.created');
+      expect(events, hasLength(3));
+      expect(events[0].type, 'product.created');
+      expect(events[1].type, 'stock.unit.created');
       final moved = events.last;
       expect(moved.type, 'stock.moved');
-      expect(moved.payload['stock_unit_id'], product.productId);
+      final String stockUnitId = events[1].payload['stock_unit_id']! as String;
+      expect(moved.payload['stock_unit_id'], stockUnitId);
       expect(moved.payload['direction'], 'in');
       expect(moved.payload['qty'], 12);
       expect(moved.payload['delta'], 12);
       expect(moved.payload['reason'], '期初库存');
 
       final projection = SqliteProjectionStore(store).restore();
-      expect(projection.inventory.stockFor(product.productId), 12);
+      expect(projection.inventory.stockFor(stockUnitId), 12);
+      expect(repository.stockUnit(stockUnitId)!.productId, product.productId);
     });
 
     test('初始库存为 0 时不写 stock.moved 事件', () {
@@ -86,7 +103,10 @@ void main() {
         initialPrice: Money.fromYuan(3.5),
       );
 
-      expect(store.eventsForDevice('device-test'), hasLength(1));
+      expect(
+        store.eventsForDevice('device-test').map((event) => event.type),
+        <String>['product.created', 'stock.unit.created'],
+      );
     });
 
     test('初始库存为负数时拒绝建档', () {
@@ -106,6 +126,80 @@ void main() {
       );
       expect(store.eventsForDevice('device-test'), isEmpty);
     });
+
+    test(
+      'createProduct 三事件按 product.created → stock.unit.created → stock.moved 追加',
+      () {
+        final store = SqliteEventStore(openInMemoryLedgerDatabase());
+        final repository = _repositoryFor(store);
+
+        final product = repository.createProduct(
+          sku: 'SKU-001',
+          name: '可口可乐',
+          category: '饮料',
+          unit: '瓶',
+          initialPrice: Money.fromYuan(3.5),
+          initialStock: 12,
+        );
+
+        final events = store.eventsForDevice('device-test');
+        expect(events.map((event) => event.type).toList(), <String>[
+          'product.created',
+          'stock.unit.created',
+          'stock.moved',
+        ]);
+        final stockUnit = repository.stockUnit(
+          events[1].payload['stock_unit_id']! as String,
+        )!;
+        expect(stockUnit.productId, product.productId);
+        expect(stockUnit.priceCents, product.currentPrice.cents);
+        expect(stockUnit.barcode, 'SKU-001');
+        expect(stockUnit.unit, '瓶');
+        expect(events[2].payload['stock_unit_id'], stockUnit.stockUnitId);
+        expect(repository.stockForStockUnit(stockUnit.stockUnitId), 12);
+      },
+    );
+
+    test(
+      'createProduct 的 (barcode, unit) 已占用时抛 StockUnitConflictException',
+      () {
+        final store = SqliteEventStore(openInMemoryLedgerDatabase());
+        final repository = _repositoryFor(store);
+        final ProductRecord first = repository.createProduct(
+          sku: 'SKU-001',
+          name: '可口可乐',
+          category: '饮料',
+          unit: '瓶',
+          initialPrice: Money.fromYuan(3.5),
+        );
+        final StockRepository stock = StockRepository(
+          eventStore: store,
+          projectionStore: SqliteProjectionStore(store),
+          storeId: 'store-test',
+          deviceId: 'device-test',
+          clock: () => DateTime.utc(2026, 1, 2, 3, 4),
+        );
+        stock.createStockUnit(
+          productId: first.productId,
+          barcode: '6900000000012',
+          unit: '瓶',
+          priceCents: 350,
+        );
+
+        expect(
+          () => repository.createProduct(
+            sku: '6900000000012',
+            name: '另一个商品',
+            category: '饮料',
+            unit: '瓶',
+            initialPrice: Money.fromYuan(5),
+          ),
+          throwsA(isA<StockUnitConflictException>()),
+        );
+        expect(store.count(), 3);
+        expect(repository.listProducts(), hasLength(1));
+      },
+    );
 
     test('商品编辑写入 product.updated 事件并保留旧值', () {
       final store = SqliteEventStore(openInMemoryLedgerDatabase());
@@ -127,7 +221,7 @@ void main() {
       );
 
       final events = store.eventsForDevice('device-test');
-      expect(events, hasLength(2));
+      expect(events, hasLength(3));
       final updated = events.last;
       expect(updated.type, 'product.updated');
       expect(updated.payload['product_id'], product.productId);
@@ -283,12 +377,13 @@ void main() {
       final events = store.eventsForDevice('device-test');
       expect(events.map((event) => event.type).toList(), <String>[
         'product.created',
+        'stock.unit.created',
         'product.updated',
         'product.updated',
         'price.changed',
       ]);
-      expect(events.map((event) => event.seq).toList(), <int>[1, 2, 3, 4]);
-      expect(events.map((event) => event.eventId).toSet(), hasLength(4));
+      expect(events.map((event) => event.seq).toList(), <int>[1, 2, 3, 4, 5]);
+      expect(events.map((event) => event.eventId).toSet(), hasLength(5));
     });
 
     test('重启后从同一 SQLite 账本恢复商品与价格历史', () {
@@ -326,7 +421,7 @@ void main() {
       expect(history.single.oldPrice, Money.fromYuan(3.5));
       expect(history.single.newPrice, Money.fromYuan(4.0));
       expect(history.single.operatorId, '王五');
-      expect(secondStore.count(), 2);
+      expect(secondStore.count(), 3);
     });
 
     test('非法输入被拒绝且不写入事件', () {
@@ -388,7 +483,7 @@ void main() {
         ),
         throwsArgumentError,
       );
-      expect(store.count(), 1);
+      expect(store.count(), 2);
     });
   });
 
@@ -414,7 +509,7 @@ void main() {
         ),
         throwsA(isA<ProductValidationException>()),
       );
-      expect(store.count(), 1);
+      expect(store.count(), 2);
       expect(repository.listProducts(), hasLength(1));
     });
 
@@ -441,7 +536,7 @@ void main() {
             repository.updateProduct(productId: first.productId, sku: 'SKU-B'),
         throwsA(isA<ProductValidationException>()),
       );
-      expect(store.count(), 2);
+      expect(store.count(), 4);
 
       final unchanged = repository.updateProduct(
         productId: first.productId,
@@ -450,7 +545,7 @@ void main() {
       );
       expect(unchanged.sku, 'SKU-A');
       expect(unchanged.name, '商品 A 改名');
-      expect(store.count(), 3);
+      expect(store.count(), 5);
     });
 
     test('历史重复 SKU 扫码不静默选择', () {

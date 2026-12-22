@@ -45,6 +45,7 @@ void main() {
       );
       await enterTextByKey(tester, 'product-sku-field', _barcode);
       await enterTextByKey(tester, 'product-name-field', _productName);
+      await tapByKey(tester, 'product-advanced-options');
       await enterTextByKey(tester, 'product-category-field', '饮料');
       await enterTextByKey(tester, 'product-unit-field', '瓶');
       await enterTextByKey(tester, 'product-price-field', '3.5');
@@ -53,19 +54,7 @@ void main() {
       expectCheckoutTotal(tester, '¥3.50');
     });
 
-    await driver.step('建库存单位并入库 100 瓶 → 条码加购重新入车', () async {
-      await tapByKey(tester, 'nav-products');
-      await openStockUnitPageViaUi(tester, _productName);
-      await createStockUnitViaUi(
-        tester,
-        barcode: _barcode,
-        unit: '瓶',
-        price: '3.5',
-      );
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+    await driver.step('入库 100 瓶 → 条码加购重新入车', () async {
       await recordStockInboundForStockUnitViaUi(
         tester,
         productName: _productName,

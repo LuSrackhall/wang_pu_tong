@@ -3,12 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/products/data/product_repository_provider.dart';
+import 'package:pos_app/features/products/product_editor_page.dart';
+import 'package:pos_app/features/scanner/barcode_scan_capability.dart';
 import 'package:pos_app/features/stock/data/stock_repository.dart';
 import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
 import 'package:pos_app/features/stock/stock_page.dart';
 import 'package:pos_app/features/stock/stock_unpack_page.dart';
+import 'package:pos_app/features/stock/widgets/stock_empty_action_view.dart';
 
 void main() {
   late SqliteEventStore store;
@@ -42,6 +47,8 @@ void main() {
     String productName = '可口可乐',
     String sourceBarcode = 'BC-BOX',
     String targetBarcode = 'BC-BOTTLE',
+    String sourceUnit = '箱',
+    String targetUnit = '瓶',
   }) {
     final product = products.createProduct(
       sku: 'SKU-001',
@@ -53,13 +60,13 @@ void main() {
     final source = stock.createStockUnit(
       productId: product.productId,
       barcode: sourceBarcode,
-      unit: '箱',
+      unit: sourceUnit,
       priceCents: 3500,
     );
     final target = stock.createStockUnit(
       productId: product.productId,
       barcode: targetBarcode,
-      unit: '瓶',
+      unit: targetUnit,
       priceCents: 350,
     );
     stock.createStockUnitPair(
@@ -101,7 +108,7 @@ void main() {
       find.byKey(const ValueKey<String>('stock-unpack-target-field')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('可口可乐（条码 BC-BOTTLE · 瓶）').last);
+    await tester.tap(find.text('瓶（条码 BC-BOTTLE）').last);
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey<String>('stock-unpack-actual-qty-field')),
@@ -131,6 +138,28 @@ void main() {
     expect(stock.stockUnpacksFor(pair.source.stockUnitId), hasLength(1));
   });
 
+  testWidgets('拆箱单页文案为从：/拆成：/实点几瓶，下拉显示规格名且无库存单位', (WidgetTester tester) async {
+    final pair = createPair(sourceUnit: '整箱', targetUnit: '单瓶');
+    await pumpPage(tester, pair.source.stockUnitId);
+
+    expect(find.text('从：'), findsOneWidget);
+    expect(find.text('拆成：'), findsOneWidget);
+    expect(find.text('实点几瓶'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('stock-unpack-flow-hint')),
+      findsOneWidget,
+    );
+    expect(find.text('从：整箱 → 拆成：单瓶 → 实点几瓶'), findsOneWidget);
+    expect(find.textContaining('库存单位'), findsNothing);
+    expect(find.text('整箱（条码 BC-BOX）'), findsWidgets);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('单瓶（条码 BC-BOTTLE）'), findsWidgets);
+  });
+
   testWidgets('拆箱单页实点 0 未填备注被表单校验拦截', (WidgetTester tester) async {
     final pair = createPair();
     await pumpPage(tester, pair.source.stockUnitId);
@@ -139,7 +168,7 @@ void main() {
       find.byKey(const ValueKey<String>('stock-unpack-target-field')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('可口可乐（条码 BC-BOTTLE · 瓶）').last);
+    await tester.tap(find.text('瓶（条码 BC-BOTTLE）').last);
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey<String>('stock-unpack-actual-qty-field')),
@@ -193,8 +222,38 @@ void main() {
       find.byKey(const ValueKey<String>('stock-unpack-target-field')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('中华（烟）（条码 6900000000202 · 瓶）').last);
+    await tester.tap(find.text('瓶（条码 6900000000202）').last);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('无商品时显示共享可执行空态', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+          productRepositoryProvider.overrideWith((Ref ref) async => products),
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          barcodeScanPlatformProvider.overrideWithValue(
+            const BarcodeScanPlatform(),
+          ),
+        ],
+        child: const MaterialApp(home: StockUnpackPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(StockEmptyActionView), findsOneWidget);
+    expect(find.text('还没有商品'), findsOneWidget);
+    expect(find.text('先新建一个商品，再回来入库或盘点。'), findsOneWidget);
+    expect(find.textContaining('库存单位'), findsNothing);
+
+    final Finder createButton = find.byKey(
+      const ValueKey<String>('stock-empty-create-product-button'),
+    );
+    expect(createButton, findsOneWidget);
+    await tester.tap(createButton);
+    await tester.pumpAndSettle();
+    expect(find.byType(ProductEditorPage), findsOneWidget);
   });
 }

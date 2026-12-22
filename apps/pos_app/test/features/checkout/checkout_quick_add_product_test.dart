@@ -242,7 +242,10 @@ void main() {
     expect(find.text('新建商品'), findsOneWidget);
     expect(fieldText(tester, 'product-sku-field'), '6900000000001');
     expect(fieldText(tester, 'product-name-field'), isEmpty);
-    expect(fieldText(tester, 'product-category-field'), isEmpty);
+    expect(
+      find.byKey(const ValueKey<String>('product-category-field')),
+      findsNothing,
+    );
     expect(fieldText(tester, 'product-unit-field'), '件');
     expect(fieldText(tester, 'product-price-field'), isEmpty);
   });
@@ -367,7 +370,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
     expect(find.text('请输入商品名称'), findsOneWidget);
-    expect(find.text('请输入初始售价'), findsOneWidget);
+    expect(find.text('请输入售价'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-name-field')),

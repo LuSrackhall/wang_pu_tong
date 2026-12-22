@@ -37,7 +37,7 @@ void main() {
     store.database.dispose();
   });
 
-  testWidgets('库存单位页展示一货多码库存单位与可拆配对', (WidgetTester tester) async {
+  testWidgets('规格页展示一货多码规格与这箱可拆成什么', (WidgetTester tester) async {
     final product = products.createProduct(
       sku: 'SKU-001',
       name: '可口可乐',
@@ -73,6 +73,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('规格'), findsOneWidget);
+    expect(find.text('添加规格'), findsOneWidget);
+    expect(find.textContaining('库存单位'), findsNothing);
+
     expect(
       find.byKey(ValueKey<String>('stock-unit-card-${box.stockUnitId}')),
       findsOneWidget,
@@ -81,7 +85,12 @@ void main() {
       find.byKey(ValueKey<String>('stock-unit-card-${bottle.stockUnitId}')),
       findsOneWidget,
     );
-    expect(find.text('可拆配对'), findsOneWidget);
+    expect(find.text('这箱可拆成什么'), findsOneWidget);
+    expect(find.text('添加拆箱搭配'), findsOneWidget);
+    expect(find.textContaining('可拆配对'), findsNothing);
+    expect(find.textContaining('源库存单位'), findsNothing);
+    expect(find.textContaining('目标库存单位'), findsNothing);
+    expect(find.text('箱 → 瓶'), findsOneWidget);
     expect(
       find.byKey(ValueKey<String>('stock-unit-pair-card-${pair.pairId}')),
       findsOneWidget,
@@ -89,7 +98,7 @@ void main() {
     expect(find.text('可拆'), findsOneWidget);
   });
 
-  testWidgets('可拆配对可从页面移除', (WidgetTester tester) async {
+  testWidgets('拆箱搭配可从页面移除', (WidgetTester tester) async {
     final product = products.createProduct(
       sku: 'SKU-001',
       name: '可口可乐',
@@ -133,6 +142,123 @@ void main() {
     expect(
       stock.hasActiveStockUnitPair(box.stockUnitId, bottle.stockUnitId),
       isFalse,
+    );
+  });
+
+  testWidgets('整箱/单瓶自动建议「整箱 可拆成单瓶」，确认即建 pair', (WidgetTester tester) async {
+    final product = products.createProduct(
+      sku: 'SKU-BOX-001',
+      name: '箱装可乐',
+      category: '饮料',
+      unit: '整箱',
+      initialPrice: Money.fromYuan(35),
+    );
+    final bottle = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOTTLE',
+      unit: '单瓶',
+      priceCents: 350,
+    );
+    final box = stock
+        .listStockUnits(productId: product.productId)
+        .firstWhere((unit) => unit.unit == '整箱');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+        ],
+        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('这箱可拆成什么'), findsOneWidget);
+    expect(find.text('整箱 可拆成单瓶'), findsOneWidget);
+    expect(
+      find.byKey(
+        ValueKey<String>(
+          'stock-unit-pair-suggestion-${box.stockUnitId}-${bottle.stockUnitId}',
+        ),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(
+        ValueKey<String>(
+          'stock-unit-pair-suggestion-confirm-${box.stockUnitId}-${bottle.stockUnitId}',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      stock.hasActiveStockUnitPair(box.stockUnitId, bottle.stockUnitId),
+      isTrue,
+    );
+    expect(find.text('整箱 → 单瓶'), findsOneWidget);
+  });
+
+  testWidgets('无自动建议时显示「从：… 拆成：…」提示', (WidgetTester tester) async {
+    final product = products.createProduct(
+      sku: 'SKU-NO-SUGGEST',
+      name: '拖把',
+      category: '日用',
+      unit: '大号',
+      initialPrice: Money.fromYuan(20),
+    );
+    stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-SMALL',
+      unit: '小号',
+      priceCents: 1500,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+        ],
+        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('stock-unit-pair-hint')),
+      findsOneWidget,
+    );
+    expect(find.text('从：大号 拆成：小号'), findsOneWidget);
+  });
+
+  testWidgets('<2 个库存单位时显示可操作的前置引导', (WidgetTester tester) async {
+    final product = products.createProduct(
+      sku: 'SKU-ONE-UNIT',
+      name: '只有一种规格的商品',
+      category: '日用',
+      unit: '个',
+      initialPrice: Money.fromYuan(5),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+        ],
+        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('还差一个规格，先点「添加规格」'), findsOneWidget);
+    expect(find.text('添加拆箱搭配'), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unit-pair-add-spec-button')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('stock-unit-barcode-field')),
+      findsOneWidget,
     );
   });
 }

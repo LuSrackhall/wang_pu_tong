@@ -52,6 +52,10 @@ void main() {
       find.byKey(const ValueKey<String>('product-name-field')),
       '可口可乐',
     );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-advanced-options')),
+    );
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-category-field')),
       '饮料',
@@ -64,6 +68,15 @@ void main() {
       find.byKey(const ValueKey<String>('product-price-field')),
       '3.5',
     );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
@@ -99,12 +112,24 @@ void main() {
     expect(find.textContaining('操作人：王五'), findsOneWidget);
     expect(find.text('暂无改价记录'), findsNothing);
 
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
     await tester.tap(find.byKey(const ValueKey<String>('product-edit')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-name-field')),
       '可口可乐 500ml',
     );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
@@ -140,9 +165,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('请输入 SKU / 条码'), findsOneWidget);
+    expect(find.text('请输入条码'), findsOneWidget);
     expect(find.text('请输入商品名称'), findsOneWidget);
-    expect(find.text('请输入初始售价'), findsOneWidget);
+    expect(find.text('请输入售价'), findsOneWidget);
     expect(store.count(), 0);
   });
 
@@ -176,6 +201,10 @@ void main() {
       find.byKey(const ValueKey<String>('product-name-field')),
       '手动商品',
     );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-advanced-options')),
+    );
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-category-field')),
       '饮料',
@@ -188,6 +217,15 @@ void main() {
       find.byKey(const ValueKey<String>('product-price-field')),
       '2.5',
     );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 

@@ -26,7 +26,7 @@ CLI 是 agent，Dart 只提供它用 Bash 调用的底层工具。
 | `report_writer.dart` | report.md（四个固定小节）、report.json、run-meta.json |
 | `file_issue.dart` | GitHub Issue 创建脚本：从 `report.json` 为每条发现创建 GitHub Issue（`--dry-run` 只打印不创建） |
 | `followup.dart` | 城市 triage 工具：把 `report.json` 渲染成 `e2e-followup-<run_id>.md` triage 记录清单（只读，不开 PR） |
-| `goals/*.md` | 11 个走查目标：new-store-first-sale / returns / stock-shift-report / blank-slate-explore / pairing-sync / feedback / barcode-sample / first-shift / backup-restore / offline-checkout / daily-store-life |
+| `goals/*.md` | 12 个走查目标：new-store-first-sale / returns / stock-shift-report / blank-slate-explore / pairing-sync / feedback / barcode-sample / first-shift / backup-restore / offline-checkout / daily-store-life / first-use |
 
 ## 运行
 

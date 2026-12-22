@@ -125,10 +125,7 @@ class _ProductDetailBody extends ConsumerWidget {
         Row(
           children: <Widget>[
             Expanded(
-              child: Text(
-                '库存单位',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
+              child: Text('规格', style: Theme.of(context).textTheme.titleLarge),
             ),
             TextButton(
               key: const ValueKey<String>('product-stock-units-manage'),
@@ -137,7 +134,7 @@ class _ProductDetailBody extends ConsumerWidget {
                   builder: (_) => StockUnitPage(productId: product.productId),
                 ),
               ),
-              child: const Text('管理库存单位'),
+              child: const Text('管理规格'),
             ),
           ],
         ),
@@ -296,9 +293,9 @@ class _StockUnitSummary extends ConsumerWidget {
         padding: EdgeInsets.all(8),
         child: LinearProgressIndicator(),
       ),
-      error: (Object error, StackTrace stackTrace) => Text('库存单位加载失败：$error'),
+      error: (Object error, StackTrace stackTrace) => Text('规格加载失败：$error'),
       data: (List<StockUnitRecord> list) => list.isEmpty
-          ? const Padding(padding: EdgeInsets.all(8), child: Text('暂无库存单位'))
+          ? const Padding(padding: EdgeInsets.all(8), child: Text('暂无规格'))
           : Column(
               children: <Widget>[
                 for (final StockUnitRecord unit in list)
