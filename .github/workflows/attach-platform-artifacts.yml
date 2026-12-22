@@ -79,16 +79,21 @@ jobs:
           set -euo pipefail
           edge_tag=""
           found=0
-          for i in $(seq 1 20); do
+          # Edge 要等 CI、E2E / Android、E2E / Windows 三条主门禁 success 后才构建发布，
+          # Build Apple / Build HarmonyOS 可能提前完成：等待窗口取 40 次 × 30 秒 = 20 分钟
+          # （本 job timeout-minutes: 30 内，另留下载/打包开销）。
+          for i in $(seq 1 40); do
             edge_tag="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -- "-${SHORT}$" | head -n1 || true)"
             if [ -n "$edge_tag" ] && gh release view "$edge_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               found=1
               break
             fi
-            sleep 30
+            if [ "$i" -lt 40 ]; then
+              sleep 30
+            fi
           done
           if [ "$found" -ne 1 ]; then
-            echo "::error::edge release for commit $SHORT not found after waiting; cannot attach $ASSET"
+            echo "::error::edge release for commit $SHORT not found after waiting 20 minutes; cannot attach $ASSET"
             exit 1
           fi
           gh release upload "$edge_tag" "dist/$ASSET" "dist/$ASSET.sha256" --clobber --repo "$GITHUB_REPOSITORY"
