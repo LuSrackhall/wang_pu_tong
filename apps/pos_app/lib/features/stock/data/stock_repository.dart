@@ -55,7 +55,7 @@ enum StockDirection {
   }
 }
 
-/// 库存列表项：库存单位（条码 + 单位）与投影库存。
+/// 库存列表项：规格（条码 + 单位）与投影库存。
 class StockItem {
   const StockItem({
     required this.stockUnit,
@@ -79,7 +79,7 @@ class CostAccountingSummary {
   final List<StockUnitCostAverage> rows;
 }
 
-/// 单个库存单位的成本简单平均（只读展示，不写回商品档案）。
+/// 单个规格的成本简单平均（只读展示，不写回商品档案）。
 class StockUnitCostAverage {
   const StockUnitCostAverage({
     required this.stockUnitId,
@@ -100,7 +100,7 @@ class StockUnitCostAverage {
 
 /// 库存出入库与盘点仓储。
 ///
-/// 库存按库存单位（条码 + 单位）计数：所有库存变更只追加 `stock.moved`
+/// 库存按规格（条码 + 单位）计数：所有库存变更只追加 `stock.moved`
 /// 事件（必填 `stock_unit_id`），当前库存永远由
 /// `初始库存 + Σ(入库 − 出库 + 盘点差额)` 投影计算，不存可变库存字段。
 class StockRepository {
@@ -143,7 +143,7 @@ class StockRepository {
   /// 当前店铺 ID。
   String get storeId => _storeId;
 
-  /// 全部库存单位的库存视图，按商品名称、条码与单位排序。
+  /// 全部规格的库存视图，按商品名称、条码与单位排序。
   List<StockItem> listStockItems() {
     final LedgerProjection ledger = _ledger();
     final List<StockItem> items = <StockItem>[];
@@ -176,7 +176,7 @@ class StockRepository {
     return List<StockItem>.unmodifiable(items);
   }
 
-  /// 单个库存单位的库存视图；不存在返回 null。
+  /// 单个规格的库存视图；不存在返回 null。
   StockItem? stockItem(String stockUnitId) {
     final LedgerProjection ledger = _ledger();
     final StockUnitRecord? stockUnit = ledger.stockUnits.stockUnit(stockUnitId);
@@ -194,7 +194,7 @@ class StockRepository {
     );
   }
 
-  /// 指定库存单位的库存流水，按发生顺序（HLC）升序。
+  /// 指定规格的库存流水，按发生顺序（HLC）升序。
   List<StockMovementRecord> movementsFor(String stockUnitId) {
     final List<StockMovementRecord> sorted =
         _ledger().inventory.movementsFor(stockUnitId).toList()
@@ -205,7 +205,7 @@ class StockRepository {
     return List<StockMovementRecord>.unmodifiable(sorted);
   }
 
-  /// 指定商品下的全部库存单位。
+  /// 指定商品下的全部规格。
   List<StockUnitRecord> listStockUnits({String? productId}) {
     final LedgerProjection ledger = _ledger();
     if (productId == null) {
@@ -216,12 +216,12 @@ class StockRepository {
     return ledger.stockUnits.unitsForProduct(productId);
   }
 
-  /// 按条码查找库存单位候选（条码可对应多个候选，需显式选择）。
+  /// 按条码查找规格候选（条码可对应多个候选，需显式选择）。
   List<StockUnitRecord> findStockUnitsByBarcode(String barcode) {
     return _ledger().stockUnits.unitsForBarcode(barcode);
   }
 
-  /// 新建库存单位：追加 `stock.unit.created` 事件。
+  /// 新建规格：追加 `stock.unit.created` 事件。
   ///
   /// 同一 (barcode, unit) 全店唯一：重复创建显式抛 [StockUnitConflictException]。
   StockUnitRecord createStockUnit({
@@ -252,7 +252,7 @@ class StockRepository {
         ) !=
         null) {
       throw StockUnitConflictException(
-        '库存单位已存在：$normalizedBarcode / $normalizedUnit',
+        '规格已存在：$normalizedBarcode / $normalizedUnit',
       );
     }
     final String stockUnitId = newEventId();
@@ -273,7 +273,7 @@ class StockRepository {
     return _ledger().stockUnits.stockUnit(stockUnitId)!;
   }
 
-  /// 修改库存单位：追加 `stock.unit.updated` 事件。
+  /// 修改规格：追加 `stock.unit.updated` 事件。
   StockUnitRecord updateStockUnit({
     required String stockUnitId,
     String? barcode,
@@ -306,7 +306,7 @@ class StockRepository {
       );
       if (existing != null && existing.stockUnitId != stockUnitId) {
         throw StockUnitConflictException(
-          '库存单位已存在：${newBarcode ?? current.barcode} / '
+          '规格已存在：${newBarcode ?? current.barcode} / '
           '${newUnit ?? current.unit}',
         );
       }
@@ -337,7 +337,7 @@ class StockRepository {
     return _requireStockUnit(stockUnitId);
   }
 
-  /// 停用库存单位：追加 `stock.unit.deactivated` 事件。
+  /// 停用规格：追加 `stock.unit.deactivated` 事件。
   StockUnitRecord deactivateStockUnit(String stockUnitId, {String? reason}) {
     _requireStockUnit(stockUnitId);
     _eventStore.appendNew(
@@ -400,13 +400,13 @@ class StockRepository {
       targetStockUnitId,
     );
     if (source == null) {
-      throw ArgumentError('源库存单位不存在: $sourceStockUnitId');
+      throw ArgumentError('源规格不存在: $sourceStockUnitId');
     }
     if (target == null) {
-      throw ArgumentError('目标库存单位不存在: $targetStockUnitId');
+      throw ArgumentError('目标规格不存在: $targetStockUnitId');
     }
     if (source.stockUnitId == target.stockUnitId) {
-      throw const StockUnitPairException('可拆配对的源库存单位与目标库存单位不能相同');
+      throw const StockUnitPairException('可拆配对的源规格与目标规格不能相同');
     }
     if (source.productId != target.productId) {
       throw const StockUnitPairException('可拆配对仅限同一商品，跨商品不允许');
@@ -455,7 +455,7 @@ class StockRepository {
     return _ledger().stockUnits.pair(pairId)!;
   }
 
-  /// 指定库存单位相关的拆箱单（作为源或目标），按发生时间（HLC）升序。
+  /// 指定规格相关的拆箱单（作为源或目标），按发生时间（HLC）升序。
   List<StockUnpackRecord> stockUnpacksFor(String stockUnitId) {
     final List<StockUnpackRecord> sorted =
         _ledger().stockUnits.unpacksFor(stockUnitId).toList()
@@ -479,7 +479,7 @@ class StockRepository {
 
   /// 记录拆箱单：追加一条 `stock.unpacked` 原子事件。
   ///
-  /// 一条事件原子生效：源库存单位 −1、目标库存单位 +actual_qty（不另写
+  /// 一条事件原子生效：源规格 −1、目标规格 +actual_qty（不另写
   /// stock.moved）。前置 active 的 source → target 可拆配对存在、源库存
   /// ≥1；实点 N 为 integer ≥0（0 表示空箱/全损，必填 note）；授权必填。
   StockUnpackRecord recordStockUnpack({
@@ -496,16 +496,16 @@ class StockRepository {
       sourceStockUnitId,
     );
     if (source == null) {
-      throw ArgumentError('源库存单位不存在: $sourceStockUnitId');
+      throw ArgumentError('源规格不存在: $sourceStockUnitId');
     }
     final StockUnitRecord? target = ledger.stockUnits.stockUnit(
       targetStockUnitId,
     );
     if (target == null) {
-      throw ArgumentError('目标库存单位不存在: $targetStockUnitId');
+      throw ArgumentError('目标规格不存在: $targetStockUnitId');
     }
     if (sourceStockUnitId == targetStockUnitId) {
-      throw ArgumentError('拆箱单的源库存单位与目标库存单位不能相同');
+      throw ArgumentError('拆箱单的源规格与目标规格不能相同');
     }
     if (!ledger.stockUnits.hasActivePair(
       sourceStockUnitId,
@@ -548,7 +548,7 @@ class StockRepository {
           );
         }
         if (_ledger().inventory.stockFor(sourceStockUnitId) < 1) {
-          throw ArgumentError('库存不足：源库存单位库存必须 ≥1，请先拆箱');
+          throw ArgumentError('库存不足：源规格库存必须 ≥1，请先拆箱');
         }
         unpackId = newEventId();
         _eventStore.appendNew(
@@ -669,7 +669,7 @@ class StockRepository {
   /// 记录进货单：追加 `purchase.received` 事件。
   ///
   /// 只记实付总额 [totalPaidCents]（可选，缺省 null），不设任何单价格 /
-  /// 成本字段；apply 后每行库存单位 +qty（进货入库）。
+  /// 成本字段；apply 后每行规格 +qty（进货入库）。
   PurchaseRecord recordPurchase({
     required List<PurchaseLine> lines,
     int? totalPaidCents,
@@ -689,7 +689,7 @@ class StockRepository {
         throw ArgumentError('进货数量必须大于 0');
       }
       if (ledger.stockUnits.stockUnit(line.stockUnitId) == null) {
-        throw ArgumentError('库存单位不存在: ${line.stockUnitId}');
+        throw ArgumentError('规格不存在: ${line.stockUnitId}');
       }
     }
     final String normalizedOperator = operatorId.trim();
@@ -743,7 +743,7 @@ class StockRepository {
     );
   }
 
-  /// 成本核算只读汇总：total_paid_cents 累计与按库存单位的简单平均。
+  /// 成本核算只读汇总：total_paid_cents 累计与按规格的简单平均。
   CostAccountingSummary costAccountingSummary() {
     final LedgerProjection ledger = _ledger();
     var totalPaidCents = 0;
@@ -806,7 +806,7 @@ class StockRepository {
   StockUnitRecord _requireStockUnit(String stockUnitId) {
     final StockUnitRecord? record = _ledger().stockUnits.stockUnit(stockUnitId);
     if (record == null) {
-      throw ArgumentError('库存单位不存在: $stockUnitId');
+      throw ArgumentError('规格不存在: $stockUnitId');
     }
     return record;
   }

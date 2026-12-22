@@ -442,7 +442,7 @@ void main() {
         priceCents: 350,
       );
 
-      expect(stock.listStockUnits(productId: product.productId), hasLength(2));
+      expect(stock.listStockUnits(productId: product.productId), hasLength(3));
       expect(
         stock.findStockUnitsByBarcode('BC-BOX').single.stockUnitId,
         box.stockUnitId,
@@ -541,12 +541,10 @@ void main() {
         storeId: 'store-test',
         deviceId: 'device-test',
       );
-      final firstStockUnit = firstStock.createStockUnit(
-        productId: product.productId,
-        barcode: product.sku,
-        unit: product.unit,
-        priceCents: product.currentPrice.cents,
-      );
+      final firstStockUnit = firstProducts
+          .listStockUnits()
+          .where((StockUnitRecord unit) => unit.productId == product.productId)
+          .single;
       firstStock.recordMovement(
         stockUnitId: firstStockUnit.stockUnitId,
         direction: StockDirection.inbound,
