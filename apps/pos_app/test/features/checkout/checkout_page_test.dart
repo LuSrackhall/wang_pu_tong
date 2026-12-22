@@ -444,19 +444,10 @@ void main() {
 
   testWidgets('库存不足时购物车行显示库存不足警告', (WidgetTester tester) async {
     final product = createProduct();
-    final stock = StockRepository(
-      eventStore: store,
-      projectionStore: SqliteProjectionStore(store),
-      storeId: 'store-test',
-      deviceId: 'device-test',
-      clock: _fixedClock,
-    );
-    final unit = stock.createStockUnit(
-      productId: product.productId,
-      barcode: '6901234567890',
-      unit: '瓶',
-      priceCents: 350,
-    );
+    final unit = productRepository
+        .listStockUnits()
+        .where((StockUnitRecord unit) => unit.productId == product.productId)
+        .single;
     shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     await pumpCheckout(tester);
     await addBarcode(tester);

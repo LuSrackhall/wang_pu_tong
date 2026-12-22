@@ -293,4 +293,45 @@ void main() {
     expect(find.byType(StockMovementPage), findsOneWidget);
     expect(find.text('录入库存变动'), findsOneWidget);
   });
+
+  testWidgets('新建商品后回库存页有库存条目', (WidgetTester tester) async {
+    await pumpStockPage(tester);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-empty-create-product-button')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ProductEditorPage), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-name-field')),
+      '可口可乐',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-sku-field')),
+      'SKU-001',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-unit-field')),
+      '瓶',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('product-price-field')),
+      '3.5',
+    );
+    await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ProductEditorPage), findsNothing);
+    final ProductRecord product = products.listProducts().single;
+    final StockUnitRecord stockUnit = stock
+        .listStockUnits(productId: product.productId)
+        .single;
+    expect(
+      find.byKey(ValueKey<String>('stock-tile-${stockUnit.stockUnitId}')),
+      findsOneWidget,
+    );
+    expect(find.text('可口可乐'), findsOneWidget);
+    expect(find.textContaining('条码 SKU-001'), findsOneWidget);
+  });
 }
