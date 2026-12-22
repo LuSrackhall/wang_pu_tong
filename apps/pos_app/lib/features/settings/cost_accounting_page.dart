@@ -7,7 +7,7 @@ import '../stock/data/stock_repository.dart';
 
 /// 成本核算（可选）页：`cost_accounting_enabled` 控制的可选模块。
 ///
-/// 只读展示进货单 total_paid_cents 累计与按库存单位的简单平均，不写回
+/// 只读展示进货单 total_paid_cents 累计与按规格的简单平均，不写回
 /// 商品档案、不做毛利表。
 class CostAccountingPage extends ConsumerWidget {
   const CostAccountingPage({super.key});
@@ -45,7 +45,7 @@ class CostAccountingPage extends ConsumerWidget {
               const Padding(
                 padding: EdgeInsets.all(16),
                 child: Text(
-                  '成本核算为可选模块，默认关闭。开启后只读汇总进货单实付总额与按库存单位的简单平均，不写回商品档案、不做毛利表。',
+                  '成本核算为可选模块，默认关闭。开启后只读汇总进货单实付总额与按规格的简单平均，不写回商品档案、不做毛利表。',
                 ),
               ),
             if (on) const _CostAccountingSummaryView(),
@@ -84,7 +84,7 @@ class _CostAccountingSummaryView extends ConsumerWidget {
           ),
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text('按库存单位简单平均（只读）'),
+            child: Text('按规格简单平均（只读）'),
           ),
           if (data.rows.isEmpty)
             const Text('暂无进货单')

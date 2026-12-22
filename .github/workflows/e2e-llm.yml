@@ -19,6 +19,7 @@ on:
           - tools/e2e_llm/goals/backup-restore.md
           - tools/e2e_llm/goals/offline-checkout.md
           - tools/e2e_llm/goals/daily-store-life.md
+          - tools/e2e_llm/goals/first-use.md
       max_steps:
         description: 最大步数
         required: false
@@ -43,8 +44,8 @@ permissions:
 
 env:
   E2E_ARTIFACT_DIR: e2e-artifacts
-  # 11 张 goal 卡的唯一轮转清单（UTC day-of-year % 11 的索引顺序）。
-  E2E_LLM_GOAL_SLUGS: new-store-first-sale returns stock-shift-report blank-slate-explore pairing-sync feedback barcode-sample first-shift backup-restore offline-checkout daily-store-life
+  # 12 张 goal 卡的唯一轮转清单（UTC day-of-year % 12 的索引顺序）。
+  E2E_LLM_GOAL_SLUGS: new-store-first-sale returns stock-shift-report blank-slate-explore pairing-sync feedback barcode-sample first-shift backup-restore offline-checkout daily-store-life first-use
   # 固定 CLI 版本，避免上游漂移导致走查结果不可复现。
   CLAUDE_CODE_CLI_VERSION: "2.1.348"
   CODEX_CLI_VERSION: "0.178.0"
@@ -72,9 +73,9 @@ jobs:
           else
             read -r -a goal_slugs <<< "$E2E_LLM_GOAL_SLUGS"
             day_of_year="$(date -u +%j)"
-            slot=$((10#${day_of_year} % 11))
+            slot=$((10#${day_of_year} % 12))
             goal="tools/e2e_llm/goals/${goal_slugs[$slot]}.md"
-            echo "nightly goal rotation: UTC day-of-year ${day_of_year} % 11 = ${slot}"
+            echo "nightly goal rotation: UTC day-of-year ${day_of_year} % 12 = ${slot}"
           fi
           echo "E2E_GOAL=${goal}" >> "$GITHUB_ENV"
           echo "E2E_GOAL=${goal}"
@@ -164,9 +165,9 @@ jobs:
           else
             read -r -a goal_slugs <<< "$E2E_LLM_GOAL_SLUGS"
             day_of_year="$(date -u +%j)"
-            slot=$((10#${day_of_year} % 11))
+            slot=$((10#${day_of_year} % 12))
             goal="tools/e2e_llm/goals/${goal_slugs[$slot]}.md"
-            echo "nightly goal rotation: UTC day-of-year ${day_of_year} % 11 = ${slot}"
+            echo "nightly goal rotation: UTC day-of-year ${day_of_year} % 12 = ${slot}"
           fi
           echo "E2E_GOAL=${goal}" >> "$GITHUB_ENV"
           echo "E2E_GOAL=${goal}"

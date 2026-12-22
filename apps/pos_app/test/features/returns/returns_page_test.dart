@@ -67,13 +67,18 @@ class _Harness {
     );
   }
 
+  StockUnitRecord stockUnitFor(ProductRecord product) => products
+      .listStockUnits()
+      .where((StockUnitRecord unit) => unit.productId == product.productId)
+      .single;
+
   CommitSaleResult sell(ProductRecord product, {num qty = 2}) {
     final CartDraft draft = checkout.createDraft();
     final CartDraft populated = draft.copyWith(
       lines: <CheckoutLine>[
         CheckoutLine(
           productId: product.productId,
-          stockUnitId: product.productId,
+          stockUnitId: stockUnitFor(product).stockUnitId,
           sku: product.sku,
           name: product.name,
           qty: qty,

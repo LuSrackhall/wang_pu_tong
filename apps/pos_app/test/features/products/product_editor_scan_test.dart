@@ -93,10 +93,10 @@ void main() {
       find.byKey(const ValueKey<String>('product-sku-scan-button')),
       findsOneWidget,
     );
-    expect(find.byTooltip('扫码输入 SKU / 条码'), findsOneWidget);
+    expect(find.byTooltip('扫码输入条码'), findsOneWidget);
 
     final SemanticsHandle semantics = tester.ensureSemantics();
-    expect(find.bySemanticsLabel('扫码输入 SKU / 条码'), findsWidgets);
+    expect(find.bySemanticsLabel('扫码输入条码'), findsWidgets);
     semantics.dispose();
 
     final ProductRecord product = repository.createProduct(
@@ -277,7 +277,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
-    expect(find.text('请输入 SKU / 条码'), findsOneWidget);
+    expect(find.text('请输入条码'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-sku-field')),

@@ -5,8 +5,9 @@ import 'package:ledger_core/ledger_core.dart';
 
 import '../products/product_formatters.dart';
 import 'application/stock_controller.dart';
+import 'application/stock_unit_pair_suggestion.dart';
 
-/// 商品库存单位列表页：条码、单位、售价、启停。
+/// 商品规格列表页：条码、单位、售价、启停。
 class StockUnitPage extends ConsumerWidget {
   const StockUnitPage({super.key, required this.productId});
 
@@ -22,13 +23,13 @@ class StockUnitPage extends ConsumerWidget {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('库存单位')),
+      appBar: AppBar(title: const Text('规格')),
       body: units.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (Object error, StackTrace stackTrace) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text('库存单位加载失败：$error', textAlign: TextAlign.center),
+            child: Text('规格加载失败：$error', textAlign: TextAlign.center),
           ),
         ),
         data: (List<StockUnitRecord> list) => ListView(
@@ -44,7 +45,7 @@ class StockUnitPage extends ConsumerWidget {
         key: const ValueKey<String>('stock-unit-add-button'),
         onPressed: () => _openEditor(context, ref),
         icon: const Icon(Icons.add),
-        label: const Text('新增库存单位'),
+        label: const Text('添加规格'),
       ),
     );
   }
@@ -55,30 +56,89 @@ class StockUnitPage extends ConsumerWidget {
     List<StockUnitRecord> units,
     AsyncValue<List<StockUnitPairRecord>> pairs,
   ) {
+    final List<StockUnitPairSuggestion> suggestions = suggestStockUnitPairs(
+      productId,
+      units,
+    );
+    final List<StockUnitPairRecord> activePairs =
+        (pairs.asData?.value ?? const <StockUnitPairRecord>[])
+            .where((StockUnitPairRecord pair) => pair.active)
+            .toList();
+    final List<StockUnitPairSuggestion> visibleSuggestions = suggestions
+        .where(
+          (StockUnitPairSuggestion suggestion) => !activePairs.any(
+            (StockUnitPairRecord pair) =>
+                pair.sourceStockUnitId == suggestion.sourceStockUnitId &&
+                pair.targetStockUnitId == suggestion.targetStockUnitId,
+          ),
+        )
+        .toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Row(
           children: <Widget>[
-            Text('可拆配对', style: Theme.of(context).textTheme.titleMedium),
+            Text('这箱可拆成什么', style: Theme.of(context).textTheme.titleMedium),
             const Spacer(),
-            TextButton(
-              key: const ValueKey<String>('stock-unit-pair-add-button'),
-              onPressed: units.length < 2
-                  ? null
-                  : () => _openPairEditor(context, ref, units),
-              child: const Text('新增可拆配对'),
-            ),
+            if (units.length >= 2)
+              TextButton(
+                key: const ValueKey<String>('stock-unit-pair-add-button'),
+                onPressed: () => _openPairEditor(context, ref, units),
+                child: const Text('添加拆箱搭配'),
+              ),
           ],
         ),
+        if (units.length < 2)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: <Widget>[
+                const Expanded(child: Text('还差一个规格，先点「添加规格」')),
+                TextButton(
+                  key: const ValueKey<String>(
+                    'stock-unit-pair-add-spec-button',
+                  ),
+                  onPressed: () => _openEditor(context, ref),
+                  child: const Text('添加规格'),
+                ),
+              ],
+            ),
+          )
+        else ...<Widget>[
+          for (final StockUnitPairSuggestion suggestion in visibleSuggestions)
+            Card(
+              key: ValueKey<String>(
+                'stock-unit-pair-suggestion-${suggestion.sourceStockUnitId}-${suggestion.targetStockUnitId}',
+              ),
+              child: ListTile(
+                title: Text(suggestion.label),
+                trailing: FilledButton(
+                  key: ValueKey<String>(
+                    'stock-unit-pair-suggestion-confirm-${suggestion.sourceStockUnitId}-${suggestion.targetStockUnitId}',
+                  ),
+                  onPressed: () => _confirmSuggestion(context, ref, suggestion),
+                  child: const Text('确认'),
+                ),
+              ),
+            ),
+          if (visibleSuggestions.isEmpty && suggestions.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                '从：${units.first.unit} 拆成：${units.last.unit}',
+                key: const ValueKey<String>('stock-unit-pair-hint'),
+              ),
+            ),
+        ],
         pairs.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (Object error, StackTrace stackTrace) =>
-              Text('可拆配对加载失败：$error'),
+              Text('拆箱搭配加载失败：$error'),
           data: (List<StockUnitPairRecord> list) => list.isEmpty
               ? const Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text('暂无可拆配对'),
+                  child: Text('暂无拆箱搭配'),
                 )
               : Column(
                   children: <Widget>[
@@ -89,6 +149,27 @@ class StockUnitPage extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _confirmSuggestion(
+    BuildContext context,
+    WidgetRef ref,
+    StockUnitPairSuggestion suggestion,
+  ) async {
+    try {
+      await ref
+          .read(stockProvider.notifier)
+          .createStockUnitPair(
+            sourceStockUnitId: suggestion.sourceStockUnitId,
+            targetStockUnitId: suggestion.targetStockUnitId,
+          );
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('保存失败：$error')));
+      }
+    }
   }
 
   Future<void> _openPairEditor(
@@ -253,7 +334,7 @@ class _StockUnitPairCard extends ConsumerWidget {
   String _label(String stockUnitId) {
     for (final StockUnitRecord unit in units) {
       if (unit.stockUnitId == stockUnitId) {
-        return '${unit.barcode} · ${unit.unit}';
+        return unit.unit;
       }
     }
     return stockUnitId;
@@ -320,14 +401,14 @@ class _StockUnitPairDialogState extends State<_StockUnitPairDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('新增可拆配对'),
+      title: const Text('添加拆箱搭配'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           DropdownButtonFormField<String>(
             key: const ValueKey<String>('stock-unit-pair-source-field'),
             initialValue: _sourceStockUnitId,
-            decoration: const InputDecoration(labelText: '源库存单位'),
+            decoration: const InputDecoration(labelText: '从：'),
             items: <DropdownMenuItem<String>>[
               for (final StockUnitRecord unit in widget.units)
                 DropdownMenuItem<String>(
@@ -342,7 +423,7 @@ class _StockUnitPairDialogState extends State<_StockUnitPairDialog> {
           DropdownButtonFormField<String>(
             key: const ValueKey<String>('stock-unit-pair-target-field'),
             initialValue: _targetStockUnitId,
-            decoration: const InputDecoration(labelText: '目标库存单位'),
+            decoration: const InputDecoration(labelText: '拆成：'),
             items: <DropdownMenuItem<String>>[
               for (final StockUnitRecord unit in widget.units)
                 DropdownMenuItem<String>(
@@ -430,7 +511,7 @@ class _StockUnitDialogState extends State<_StockUnitDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.unit == null ? '新增库存单位' : '编辑库存单位'),
+      title: Text(widget.unit == null ? '添加规格' : '编辑规格'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[

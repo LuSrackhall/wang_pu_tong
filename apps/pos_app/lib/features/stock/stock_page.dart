@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
+import '../products/product_editor_page.dart';
 import 'application/stock_controller.dart';
 import 'data/stock_repository.dart';
 import 'data/stock_repository_provider.dart';
@@ -10,6 +11,7 @@ import 'stock_detail_page.dart';
 import 'stock_formatters.dart';
 import 'stock_movement_page.dart';
 import 'stock_unpack_page.dart';
+import 'widgets/stock_empty_action_view.dart';
 
 /// 库存总览页：展示各库存单位当前投影库存，负库存标红，并进入流水详情。
 class StockPage extends ConsumerWidget {
@@ -51,7 +53,39 @@ class StockPage extends ConsumerWidget {
           },
         ),
         data: (List<StockItem> list) => list.isEmpty
-            ? const _StockEmptyView()
+            ? StockEmptyActionView(
+                title: '还没有商品',
+                message: '先新建一个商品，再回来入库或盘点。',
+                actions: <StockEmptyAction>[
+                  StockEmptyAction(
+                    label: '新建商品',
+                    key: const ValueKey<String>(
+                      'stock-empty-create-product-button',
+                    ),
+                    onPressed: () async {
+                      await Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ProductEditorPage(),
+                        ),
+                      );
+                      ref.invalidate(stockProvider);
+                    },
+                  ),
+                  StockEmptyAction(
+                    label: '入库',
+                    key: const ValueKey<String>(
+                      'stock-empty-record-movement-button',
+                    ),
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const StockMovementPage(
+                          initialDirection: StockDirection.inbound,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              )
             : ListView.builder(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
                 itemCount: list.length,
@@ -121,33 +155,6 @@ class _StockTile extends StatelessWidget {
                   ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StockEmptyView extends StatelessWidget {
-  const _StockEmptyView();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Icon(Icons.warehouse_outlined, size: 64),
-            const SizedBox(height: 16),
-            Text('暂无库存单位', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text(
-              '请先在商品详情页的“库存单位”中建档，再录入入库、出库或盘点。',
-              style: Theme.of(context).textTheme.bodyMedium,
-              textAlign: TextAlign.center,
             ),
           ],
         ),

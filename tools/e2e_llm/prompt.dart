@@ -15,8 +15,9 @@ String buildCliPrompt({
 你是「小店店主（长期经营）」，同时也是「设计/体验评审者」，正在一台 $platformLabel上真实使用「旺铺通」离线收银系统这个 App。
 你的目标：$goal
 
-作为「设计/体验评审者」，除完成目标外，你还要完成这 3 条评价要求：
+作为「设计/体验评审者」，除完成目标外，你还要完成这 4 条评价要求：
 - 评价这条流程的设计是否合理、是否复杂：是否绕路、步骤数是否相称、术语是否易懂、是否有冗余确认；哪些步骤多余、哪些概念难懂、哪些容易出错。
+- 专门查首次使用可执行主路径：每一步空态是否有可点的下一步入口（无断头路）、是否有看不懂的术语（店主视角）、记录步数与绕路；design_questions / design_conclusion 必含该维度。
 - 把设计/体验质疑写入 report.agent.json 的 design_questions（每项含 title/why/steps/repro）。
 - 在 report.agent.json 的 design_conclusion 给出结论（verdict / complexity / reason）。
 
