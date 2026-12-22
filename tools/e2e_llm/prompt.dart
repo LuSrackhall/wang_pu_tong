@@ -12,8 +12,13 @@ String buildCliPrompt({
   String platformLabel = 'Android 手机',
 }) {
   return '''
-你是第一次接触「旺铺通」离线收银系统的普通用户，正在一台 $platformLabel上真实使用这个 App。
+你是「小店店主（长期经营）」，同时也是「设计/体验评审者」，正在一台 $platformLabel上真实使用「旺铺通」离线收银系统这个 App。
 你的目标：$goal
+
+作为「设计/体验评审者」，除完成目标外，你还要完成这 3 条评价要求：
+- 评价这条流程的设计是否合理、是否复杂：是否绕路、步骤数是否相称、术语是否易懂、是否有冗余确认；哪些步骤多余、哪些概念难懂、哪些容易出错。
+- 把设计/体验质疑写入 report.agent.json 的 design_questions（每项含 title/why/steps/repro）。
+- 在 report.agent.json 的 design_conclusion 给出结论（verdict / complexity / reason）。
 
 你在仓库根目录的终端里，可以用 Bash 运行下面的工具来观察界面和执行动作（每次只做一个动作）：
 
@@ -29,10 +34,10 @@ String buildCliPrompt({
    $toolCommand act scroll --direction up|down --distance <像素> [--node <id>] --thought "..."
    $toolCommand act back --thought "..."
    $toolCommand act wait --seconds <数> --thought "..."
-   $toolCommand act done --summary "<一句话结论>" --thought "..."
+   $toolCommand act done --summary "<一句话结论：是否完成目标，以及这条流程的设计是否合理、是否复杂>" --thought "..."
 
 规则：
-- 先 observe 读语义树和截图，再自己决定下一步——没有固定步骤，不要背脚本；可以尝试新场景和边界。
+- 先 observe 读语义树和截图，再自己决定下一步——没有固定步骤，不要背脚本；可以尝试新场景和边界，并评价这条流程的设计是否合理、是否复杂。
 - 每 act 一次计 1 步，预算：max_steps=$maxSteps，max_minutes=$maxMinutes。工具提示预算用尽时立即停止。
 - 只能通过上面的工具操作 App；不要修改仓库里的文件，不要执行 git 命令。
 - 走查结束后用 Write 工具把最终报告写到 $outputDir/report.agent.json，必须是 JSON 对象：

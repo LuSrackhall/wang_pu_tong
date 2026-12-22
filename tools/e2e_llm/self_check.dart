@@ -116,6 +116,27 @@ Future<void> main() async {
   );
   _check(prompt.contains('Android 手机'), 'CLI 提示词默认 Android 平台描述');
   _check(
+    prompt.contains('小店店主（长期经营）') && prompt.contains('设计/体验评审者'),
+    'CLI 提示词含小店店主（长期经营）与设计/体验评审者双重身份',
+  );
+  _check(
+    prompt.contains('设计是否合理') &&
+        prompt.contains('是否复杂') &&
+        prompt.contains('设计/体验质疑') &&
+        prompt.contains('哪些步骤多余') &&
+        prompt.contains('哪些概念难懂') &&
+        prompt.contains('哪些容易出错'),
+    'CLI 提示词含设计/体验评价要求与可操作定义（通用不依赖 goal）',
+  );
+  _check(
+    prompt.contains('act done --summary "<一句话结论：是否完成目标，以及这条流程的设计是否合理、是否复杂>"'),
+    'CLI 提示词 act done --summary 文案含设计/体验评价',
+  );
+  _check(
+    prompt.contains('可以尝试新场景和边界，并评价这条流程的设计是否合理、是否复杂'),
+    'CLI 提示词规则含设计/体验评价要求',
+  );
+  _check(
     prompt.contains('design_conclusion') &&
         prompt.contains('reasonable|questionable|unreasonable|not_evaluated') &&
         prompt.contains('simple|acceptable|complex|not_evaluated'),
@@ -623,6 +644,14 @@ Future<void> main() async {
           .toList()
         ..sort();
   _check(goalNames.length == 10, '场景卡自检：goals 共 10 张 .md');
+  for (final String name in goalNames) {
+    final String body = File('${goalsDir.path}/$name').readAsStringSync();
+    _check(
+      body.trimRight().endsWith('走完后请回答：这条流程的设计是否合理？是否复杂？'),
+      '场景卡自检：$name 末段含统一评价句',
+    );
+    _check(body.contains('遇到异常提示请如实记录'), '场景卡自检：$name 含异常提示记录句');
+  }
   for (final String name in <String>[
     'blank-slate-explore.md',
     'new-store-first-sale.md',
