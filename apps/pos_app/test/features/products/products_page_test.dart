@@ -52,6 +52,10 @@ void main() {
       find.byKey(const ValueKey<String>('product-name-field')),
       '可口可乐',
     );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-advanced-options')),
+    );
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-category-field')),
       '饮料',
@@ -140,9 +144,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('请输入 SKU / 条码'), findsOneWidget);
+    expect(find.text('请输入条码'), findsOneWidget);
     expect(find.text('请输入商品名称'), findsOneWidget);
-    expect(find.text('请输入初始售价'), findsOneWidget);
+    expect(find.text('请输入售价'), findsOneWidget);
     expect(store.count(), 0);
   });
 
@@ -176,6 +180,10 @@ void main() {
       find.byKey(const ValueKey<String>('product-name-field')),
       '手动商品',
     );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-advanced-options')),
+    );
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-category-field')),
       '饮料',

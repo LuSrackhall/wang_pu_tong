@@ -49,6 +49,11 @@ void main() {
   testWidgets('新建商品表单有「初始库存（可选）」字段并写入库存投影', (WidgetTester tester) async {
     await pumpEditor(tester);
 
+    expect(find.text('初始库存（可选）'), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-advanced-options')),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('初始库存（可选）'), findsOneWidget);
 
     await tester.enterText(
@@ -71,10 +76,13 @@ void main() {
     await tester.pumpAndSettle();
 
     final ProductRecord product = repository.listProducts().single;
+    final String stockUnitId = repository
+        .listStockUnits()
+        .where((StockUnitRecord unit) => unit.productId == product.productId)
+        .single
+        .stockUnitId;
     expect(
-      SqliteProjectionStore(
-        store,
-      ).restore().inventory.stockFor(product.productId),
+      SqliteProjectionStore(store).restore().inventory.stockFor(stockUnitId),
       12,
     );
   });
@@ -97,7 +105,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
-    expect(store.eventsForDevice('device-test'), hasLength(1));
+    expect(
+      store.eventsForDevice('device-test').map((event) => event.type),
+      <String>['product.created', 'stock.unit.created'],
+    );
   });
 
   testWidgets('初始库存为负数时提示并阻止保存', (WidgetTester tester) async {
@@ -115,6 +126,10 @@ void main() {
       find.byKey(const ValueKey<String>('product-price-field')),
       '3.5',
     );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-advanced-options')),
+    );
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-initial-stock-field')),
       '-1',

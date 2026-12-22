@@ -222,8 +222,8 @@ void main() {
         expect(find.text('授权人：店长'), findsOneWidget);
         expect(find.text('备注：实点 10 盒'), findsOneWidget);
         expect(find.text('商品：$_productName'), findsOneWidget);
-        expect(find.text('源库存单位：$_barcodeTiao · 条'), findsOneWidget);
-        expect(find.text('目标库存单位：$_barcodeBox · 盒'), findsOneWidget);
+        expect(find.text('源规格：$_barcodeTiao · 条'), findsOneWidget);
+        expect(find.text('目标规格：$_barcodeBox · 盒'), findsOneWidget);
         await tester.pageBack();
         await tester.pumpAndSettle();
       },

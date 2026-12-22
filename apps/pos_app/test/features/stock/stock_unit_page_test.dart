@@ -37,7 +37,7 @@ void main() {
     store.database.dispose();
   });
 
-  testWidgets('库存单位页展示一货多码库存单位与可拆配对', (WidgetTester tester) async {
+  testWidgets('规格页展示一货多码规格与可拆配对', (WidgetTester tester) async {
     final product = products.createProduct(
       sku: 'SKU-001',
       name: '可口可乐',
@@ -72,6 +72,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+
+    expect(find.text('规格'), findsOneWidget);
+    expect(find.text('添加规格'), findsOneWidget);
+    expect(find.textContaining('库存单位'), findsNothing);
 
     expect(
       find.byKey(ValueKey<String>('stock-unit-card-${box.stockUnitId}')),
