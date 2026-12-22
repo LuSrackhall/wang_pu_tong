@@ -23,7 +23,7 @@ CLI 是 agent，Dart 只提供它用 Bash 调用的底层工具。
 | `vm_service_client.dart` | 极简 VM Service JSON-RPC 客户端（WebSocket）与 evaluate 库查找 |
 | `semantics.dart` | 语义树归一化：合成 transform 的绝对中心坐标 + 给 LLM 的文本摘要 |
 | `prompt.dart` | CLI 提示词（角色 + 目标 + 工具用法 + 预算 + report.agent.json 约定） |
-| `report_writer.dart` | report.md（三个固定小节）、report.json、run-meta.json |
+| `report_writer.dart` | report.md（四个固定小节）、report.json、run-meta.json |
 | `file_issue.dart` | GitHub Issue 创建脚本：从 `report.json` 为每条发现创建 GitHub Issue（`--dry-run` 只打印不创建） |
 | `followup.dart` | 城市 triage 工具：把 `report.json` 渲染成 `e2e-followup-<run_id>.md` triage 记录清单（只读，不开 PR） |
 | `goals/*.md` | 10 个走查目标：new-store-first-sale / returns / stock-shift-report / blank-slate-explore / pairing-sync / feedback / barcode-sample / first-shift / backup-restore / offline-checkout |
@@ -64,7 +64,7 @@ dart run tools/e2e_llm/run_e2e.dart \
 1. 先 `dart run tools/e2e_llm/e2e_tool.dart observe` 读语义树 + 截图（用 Read 看 PNG）。
 2. 再 `dart run tools/e2e_llm/e2e_tool.dart act <tap|input|scroll|back|wait|done> ...` 执行单个动作；
    每 act 一次计 1 步，`e2e_tool.dart` 在超预算时提示并停。
-3. 走查结束用 Write 写 `report.agent.json`（三固定小节 + summary）。
+3. 走查结束用 Write 写 `report.agent.json`（四固定小节 + summary，含 `design_questions` 数组）。
 
 `e2e_tool.dart` 复用 `vm_service_client.dart` + `semantics.dart` 读语义树、用
 `WidgetsBinding.instance.handlePointerEvent` 注入点击/滚动、用 `flutter/textinput` 频道注入文本。
@@ -74,9 +74,9 @@ dart run tools/e2e_llm/run_e2e.dart \
 - `trajectory.jsonl` — 每一步的 thought / action / result / screenshot
 - `screenshots/step-NNN.png` — 每一步的截图（仅截图成功时生成；失败时 observe 输出「截图：不可用」并给出原因与重试命令，不写 `last_screenshot` 路径）
 - `observations/step-NNN.json|txt` — 每一步的语义树（原始节点 JSON + 摘要文本）
-- `report.agent.json` — CLI 写下的最终报告（三数组 + summary）
-- `report.md` — 三固定小节：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`（+ `## 未验证`）
-- `report.json` — 同三数组（每项 title/why/steps/repro）+ summary + unverified
+- `report.agent.json` — CLI 写下的最终报告（四数组 + summary）
+- `report.md` — 四固定小节：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`、`## 设计/体验质疑`（+ `## 未验证`）
+- `report.json` — 同四数组（每项 title/why/steps/repro）+ summary + unverified
 - `run-meta.json` — run_id、sha、model、agent_cli、goal、start/end、steps_used、outcome
 - `logs/run.log` — 脱敏后的运行日志（无 key）
 

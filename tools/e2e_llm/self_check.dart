@@ -1,4 +1,4 @@
-// 离线自检：不依赖模拟器/网络/CLI，验证语义树归一化、提示词、报告三小节渲染、
+// 离线自检：不依赖模拟器/网络/CLI，验证语义树归一化、提示词、报告四小节渲染、
 // agent 报告解析与工具状态文件预算逻辑。
 // 用法：dart run tools/e2e_llm/self_check.dart
 
@@ -23,7 +23,7 @@ void _check(bool condition, String name) {
   }
 }
 
-void main() {
+Future<void> main() async {
   // 1) 语义树归一化：父节点 transform + 子节点 transform 叠加出中心坐标。
   final Map<String, Object?> tree = <String, Object?>{
     '0': <String, Object?>{
@@ -152,7 +152,7 @@ void main() {
   );
   _check(!windowsClaudeArgs.contains('提示词'), 'Windows Claude CLI prompt 不走命令行');
 
-  // 3) 报告渲染：三个固定小节标题都存在且顺序固定。
+  // 3) 报告渲染：四个固定小节标题都存在且顺序固定。
   final String markdown = renderReportMarkdown(
     goal: '目标',
     outcome: 'done',
@@ -172,8 +172,37 @@ void main() {
   final int i1 = markdown.indexOf('## 建议固化的路径');
   final int i2 = markdown.indexOf('## 过期应删的用例');
   final int i3 = markdown.indexOf('## 应修的缺口');
-  _check(i1 >= 0 && i2 > i1 && i3 > i2, 'report.md 三个固定小节顺序');
+  final int i4 = markdown.indexOf('## 设计/体验质疑');
+  _check(i1 >= 0 && i2 > i1 && i3 > i2 && i4 > i3, 'report.md 四个固定小节顺序');
   _check(markdown.contains('未验证'), 'report.md 含未验证项');
+  _check(
+    markdown.contains('## 设计/体验质疑\n\n- （本次走查未提出）'),
+    'report.md 设计/体验质疑空数组占位',
+  );
+  final String designMarkdown = renderReportMarkdown(
+    goal: '目标',
+    outcome: 'done',
+    stepsUsed: 3,
+    model: 'test-model',
+    startedAt: '2026-01-01T00:00:00Z',
+    endedAt: '2026-01-01T00:01:00Z',
+    report: LlmReportData(
+      summary: '走通',
+      suggestedPaths: <ReportFinding>[],
+      obsoleteCases: <ReportFinding>[],
+      gaps: <ReportFinding>[],
+      designQuestions: <ReportFinding>[
+        ReportFinding(title: '设计质疑条目', why: '为什么', steps: '步骤', repro: '复现'),
+      ],
+    ),
+  );
+  final int dGap = designMarkdown.indexOf('## 应修的缺口');
+  final int dDesign = designMarkdown.indexOf('## 设计/体验质疑');
+  _check(
+    dDesign > dGap && designMarkdown.indexOf('## 未验证') > dDesign,
+    'report.md 设计/体验质疑 小节在 应修的缺口 之后、未验证 之前',
+  );
+  _check(designMarkdown.contains('设计质疑条目'), 'report.md 列出 design_questions 条目');
 
   // 4) agent 报告解析（缺字段兼容为空数组）。
   final LlmReportData parsed = LlmReportData.fromJson(<String, Object?>{
@@ -184,6 +213,75 @@ void main() {
   });
   _check(parsed.suggestedPaths.length == 1, 'LlmReportData.fromJson 解析条目');
   _check(parsed.obsoleteCases.isEmpty, 'LlmReportData.fromJson 缺字段为空数组');
+  _check(
+    parsed.designQuestions.isEmpty,
+    'LlmReportData.fromJson 缺 design_questions 为空数组',
+  );
+
+  final LlmReportData designParsed = LlmReportData.fromJson(<String, Object?>{
+    'summary': '结论',
+    'design_questions': <Object?>[
+      <String, Object?>{
+        'title': '设计质疑一',
+        'why': '为什么一',
+        'steps': '步骤一',
+        'repro': '复现一',
+      },
+    ],
+  });
+  _check(
+    designParsed.designQuestions.length == 1,
+    'LlmReportData.fromJson 解析 design_questions',
+  );
+  _check(
+    designParsed.designQuestions.first.title == '设计质疑一' &&
+        designParsed.designQuestions.first.why == '为什么一' &&
+        designParsed.designQuestions.first.steps == '步骤一' &&
+        designParsed.designQuestions.first.repro == '复现一',
+    'LlmReportData.fromJson design_questions 四字段',
+  );
+
+  final Directory designTmp = Directory.systemTemp.createTempSync(
+    'e2e-design-',
+  );
+  try {
+    final ReportWriter designWriter = ReportWriter(designTmp.path);
+    await designWriter.writeReport(
+      goal: '目标',
+      outcome: 'done',
+      stepsUsed: 3,
+      model: 'test-model',
+      startedAt: '2026-01-01T00:00:00Z',
+      endedAt: '2026-01-01T00:01:00Z',
+      report: designParsed,
+    );
+    final Map<String, Object?> written =
+        jsonDecode(File('${designTmp.path}/report.json').readAsStringSync())
+            as Map<String, Object?>;
+    final List<Object?> writtenDesign =
+        written['design_questions'] as List<Object?>;
+    _check(writtenDesign.length == 1, 'writeReport 写入 design_questions');
+    final Map<String, Object?> writtenFirst =
+        writtenDesign.first as Map<String, Object?>;
+    _check(
+      writtenFirst['title'] == '设计质疑一' &&
+          writtenFirst['why'] == '为什么一' &&
+          writtenFirst['steps'] == '步骤一' &&
+          writtenFirst['repro'] == '复现一',
+      'writeReport design_questions 四字段',
+    );
+    final String writtenMarkdown = File(
+      '${designTmp.path}/report.md',
+    ).readAsStringSync();
+    _check(
+      writtenMarkdown.contains('## 设计/体验质疑') &&
+          writtenMarkdown.indexOf('## 设计/体验质疑') >
+              writtenMarkdown.indexOf('## 应修的缺口'),
+      'writeReport report.md 含设计/体验质疑并排在应修的缺口之后',
+    );
+  } finally {
+    designTmp.deleteSync(recursive: true);
+  }
 
   // 5) 脱敏：假 key 不出现在输出里。
   final String secret = 'sk-test-secret-123';
@@ -241,6 +339,14 @@ void main() {
         'repro': 'mdns_peer_discovery_service.dart:117',
       },
     ],
+    'design_questions': <Object?>[
+      <String, Object?>{
+        'title': '设计质疑一',
+        'why': '流程太绕',
+        'steps': '打开→跳过',
+        'repro': 'checkout_page.dart:1',
+      },
+    ],
     'unverified': <Object?>['摄像头真扫码不作为 E2E 的验收项：用模拟条码数据代替（在扫描结果入口注入条码样本）'],
   };
   final String followup = renderFollowupMarkdown(
@@ -263,6 +369,10 @@ void main() {
     followup.contains('triage bead') &&
         followup.contains('组播信标 SocketException'),
     'followup 含 triage 入口与缺口条目',
+  );
+  _check(
+    followup.contains('### 设计/体验质疑') && followup.contains('设计质疑一'),
+    'followup 含设计/体验质疑块与条目',
   );
   _check(
     followup.contains('loop-records.md') && followup.contains('Mayor/规划'),

@@ -1,4 +1,4 @@
-// LLM 用户视角 E2E 的报告与产物写出：report.md（三固定小节）、report.json、
+// LLM 用户视角 E2E 的报告与产物写出：report.md（四固定小节）、report.json、
 // trajectory.jsonl、run-meta.json。
 
 import 'dart:convert';
@@ -55,13 +55,14 @@ class ReportFinding {
   }
 }
 
-/// 走查报告数据（三个固定小节 + 未验证清单）。
+/// 走查报告数据（四个固定小节 + 未验证清单）。
 class LlmReportData {
   LlmReportData({
     required this.summary,
     required this.suggestedPaths,
     required this.obsoleteCases,
     required this.gaps,
+    this.designQuestions = const <ReportFinding>[],
     this.unverified = defaultUnverified,
   });
 
@@ -69,6 +70,7 @@ class LlmReportData {
   final List<ReportFinding> suggestedPaths;
   final List<ReportFinding> obsoleteCases;
   final List<ReportFinding> gaps;
+  final List<ReportFinding> designQuestions;
   final List<String> unverified;
 
   static const List<String> defaultUnverified = <String>[
@@ -84,6 +86,7 @@ class LlmReportData {
         suggestedPaths: <ReportFinding>[],
         obsoleteCases: <ReportFinding>[],
         gaps: <ReportFinding>[],
+        designQuestions: <ReportFinding>[],
       );
     }
     final Object? summary = json['summary'];
@@ -92,11 +95,12 @@ class LlmReportData {
       suggestedPaths: ReportFinding.listFromJson(json['suggested_paths']),
       obsoleteCases: ReportFinding.listFromJson(json['obsolete_cases']),
       gaps: ReportFinding.listFromJson(json['gaps']),
+      designQuestions: ReportFinding.listFromJson(json['design_questions']),
     );
   }
 }
 
-/// 把 report.md 的正文渲染出来（含三个固定标题，顺序固定）。
+/// 把 report.md 的正文渲染出来（含四个固定标题，顺序固定）。
 String renderReportMarkdown({
   required String goal,
   required String outcome,
@@ -121,6 +125,7 @@ String renderReportMarkdown({
   _writeSection(buffer, '建议固化的路径', report.suggestedPaths);
   _writeSection(buffer, '过期应删的用例', report.obsoleteCases);
   _writeSection(buffer, '应修的缺口', report.gaps);
+  _writeSection(buffer, '设计/体验质疑', report.designQuestions);
   buffer.writeln('## 未验证');
   buffer.writeln();
   for (final String item in report.unverified) {
@@ -211,6 +216,9 @@ class ReportWriter {
         ],
         'gaps': <Object?>[
           for (final ReportFinding f in report.gaps) f.toJson(),
+        ],
+        'design_questions': <Object?>[
+          for (final ReportFinding f in report.designQuestions) f.toJson(),
         ],
         'unverified': report.unverified,
       }),

@@ -39,8 +39,10 @@ String buildCliPrompt({
   {"summary":"一句话结论",
    "suggested_paths":[{"title":"","why":"","steps":"","repro":""}],
    "obsolete_cases":[{"title":"","why":"","steps":"","repro":""}],
-   "gaps":[{"title":"","why":"","steps":"","repro":""}]}
+   "gaps":[{"title":"","why":"","steps":"","repro":""}],
+   "design_questions":[{"title":"","why":"","steps":"","repro":""}]}
   - suggested_paths：建议固化的路径；obsolete_cases：过期应删的用例；gaps：应修的缺口。
+  - design_questions：设计/体验质疑——对流程设计或体验的质疑，每项必须含 title/why/steps/repro 四个字符串；没有发现就给空数组。
   - 每项必须含 title/why/steps/repro 四个字符串；没有发现就给空数组。
   - report.agent.json 是必须产物。写完即结束本次走查。
 ''';

@@ -5,7 +5,7 @@
 ## 两层 E2E 定位
 
 - **固定 E2E（deterministic，门禁）**：固定脚本、可重复的端到端回归，覆盖核心用户旅程；`E2E / Android` 与 `E2E / Windows` 是 main 分支保护的 required status checks。套件位于 `apps/pos_app/integration_test/`，用 Flutter `integration_test` 驱动真实 App + 真实存储（真实 on-device SQLite 账本），不使用 mock。
-- **LLM 用户视角 E2E（探索式）**：在 runner 里用 Claude Code CLI（`claude -p`，首选）/ Codex CLI（`codex exec`）作为 agent，自己通过 Bash/Read 读界面语义树 + 截图，自主决定每一步点击/输入，站在用户角度走完整流程；不是固定脚本回放，不在 Dart 里自写 LLM 调度循环。产出轨迹 + 截图 + 报告 artifact，可审计。`E2E / LLM 用户视角` 非必需检查。**平台范围**：LLM 用户视角 E2E 只覆盖移动端 Android（移动端主平台代表）与桌面端 Windows（桌面端主平台代表），每个形态只保留一个主平台代表；Apple（macOS/iOS）、HarmonyOS 不做 LLM 用户视角 E2E（LLM 走查按 token 计费、成本高）。固定 E2E 全平台覆盖不变（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005）；LLM 用户视角 E2E 报告交回城市后的 triage 判定仍按全平台覆盖去落。
+- **LLM 用户视角 E2E（探索式）**：在 runner 里用 Claude Code CLI（`claude -p`，首选）/ Codex CLI（`codex exec`）作为 agent，自己通过 Bash/Read 读界面语义树 + 截图，自主决定每一步点击/输入，站在用户角度走完整流程；不是固定脚本回放，不在 Dart 里自写 LLM 调度循环。产出轨迹 + 截图 + 报告 artifact，可审计。`E2E / LLM 用户视角` 非必需检查。**平台范围**：LLM 用户视角 E2E 只覆盖移动端 Android（移动端主平台代表）与桌面端 Windows（桌面端主平台代表），每个形态只保留一个主平台代表；Apple（macOS/iOS）、HarmonyOS 不做 LLM 用户视角 E2E（LLM 走查按 token 计费、成本高）。固定 E2E 全平台覆盖不变（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005）；LLM 用户视角 E2E 报告交回城市后的 triage 判定仍按全平台覆盖去落。「设计/体验质疑」的固定定义：LLM 用户视角 E2E 报告对流程设计或体验的质疑，落在 `design_questions` 字段与 `## 设计/体验质疑` 固定小节；全链路：report → file_issue → triage → loop-records。
 - **LLM 用户视角 E2E 报告 → 城市 triage**：LLM 用户视角 E2E 只负责「把问题说清楚」：report.md / report.json 记录现象、步骤、证据、复现，报告交回城市（Gas City）；报告交回后走 GitHub Issue 入口：逐条建 GitHub Issue（`tools/e2e_llm/file_issue.dart` 或 `.github/ISSUE_TEMPLATE/llm_user_perspective.yml`；标题 `[LLM 用户视角] ...`；正文六要素；两个标签）→ 用 `github-issue-triage` + [llm-issue-triage-rubric.md](./e2e/llm-issue-triage-rubric.md) 分诊 → 按固定词表映射处理 → 关闭前必须评论解释 → 判定与后续记入 [loop-records.md](./e2e/loop-records.md)。
 - **平台分层（沿用 ADR-0005）**：Android（ubuntu-latest 模拟器）和 Windows 是主门禁（同步、阻塞合并）；Apple（macOS/iOS）异步跑（workflow_run、按 commit SHA 追踪、非 required、不阻塞）。HarmonyOS 无 GitHub-hosted 设备/模拟器，不做 GitHub-hosted E2E，平台功能验收按 ADR-0004 走真机验收。异步不等于不管。
 - 所有自动化 E2E 只在 GitHub hosted runner 上运行，不依赖本机（HarmonyOS 的 UI 验收按 ADR-0004 真机验收，不在 CI 中）。
@@ -136,8 +136,8 @@
 - 预算：默认 `max_steps=30`、`max_minutes=20`；`e2e_tool.dart` 每次 observe/act 前检查，到限立即提示并停写 partial report。
 - 观察/动作：`e2e_tool.dart observe` 读语义树（`ext.flutter.accessibility.getSemanticsTree`）+ 截图（Android 用 `adb screencap`，Windows 用 Widget Inspector 服务扩展）；`e2e_tool.dart act <tap|input|scroll|back|wait|done>` 执行单个动作并追加 `trajectory.jsonl`。
 - 产物：`trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`（CLI 最终报告）、`logs/`、`run-meta.json`（run_id、sha、model、agent_cli、goal、start/end、steps_used）。
-- `report.md` 必须含三节固定标题：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`；`report.json` 同三数组，每项含 title/why/steps/repro。
-- 末尾把 report 摘要写入 `$GITHUB_STEP_SUMMARY`（含上述三个固定小节标题）。
+- `report.md` 必须含四节固定标题：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`、`## 设计/体验质疑`；`report.json` 同四数组，每项含 title/why/steps/repro。
+- 末尾把 report 摘要写入 `$GITHUB_STEP_SUMMARY`（含上述四个固定小节标题）。
 
 ## LLM 用户视角 E2E 场景卡覆盖（J1–J9）
 
@@ -264,7 +264,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 
 LLM 用户视角 E2E 只负责「把问题说清楚」：report.md / report.json 记录现象、步骤、证据、复现，报告交回城市（Gas City）。LLM 不直接改固定 E2E 用例，也不直接开 PR。
 
-1. 下载 LLM run 的 artifact `e2e-llm-<run_id>-<run_attempt>`，取出 `report.md` 与 `report.json`（三节固定标题：`## 建议固化的路径` / `## 过期应删的用例` / `## 应修的缺口`）。
+1. 下载 LLM run 的 artifact `e2e-llm-<run_id>-<run_attempt>`，取出 `report.md` 与 `report.json`（四节固定标题：`## 建议固化的路径` / `## 过期应删的用例` / `## 应修的缺口` / `## 设计/体验质疑`）。
 2. GitHub Issue 入口：报告交回后逐条建 GitHub Issue——用 `dart run tools/e2e_llm/file_issue.dart <report.json> --run-url https://github.com/<owner>/<repo>/actions/runs/<run_id>`（或 `.github/ISSUE_TEMPLATE/llm_user_perspective.yml` 模板）；标题 `[LLM 用户视角] ...`，正文六要素（run 链接、场景卡/平台、现象、步骤、复现、证据），两个标签（`source:llm-user-perspective｜LLM 用户视角来源` + `needs-triage｜待分诊`）。
 3. 用 `github-issue-triage` + `docs/e2e/llm-issue-triage-rubric.md` 分诊：先按 report 的 steps 在 main 上独立复现（issue-triager），再按固定 verdict / priority / recommended_next_action 词表判定。
 4. 按固定词表映射处理：reproduced → fix；not_reproduced → test_hardening；needs_info → ask_reporter；not_a_bug → 解释清楚后 close；duplicate → 关联原 issue 关闭；security_sensitive → 安全流程；建议类 → enhancement 产品评估。
