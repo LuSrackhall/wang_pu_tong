@@ -633,7 +633,7 @@ Future<void> main() async {
     '截图 PNG 魔数校验',
   );
 
-  // 9) 场景卡自检：3 张新卡存在、goals 共 10 张、新卡格式与 docs/e2e.md 覆盖矩阵。
+  // 9) 场景卡自检：3 张新卡存在、goals 共 11 张、新卡格式与 docs/e2e.md 覆盖矩阵。
   final Directory goalsDir = Directory('tools/e2e_llm/goals');
   final List<String> goalNames =
       goalsDir
@@ -643,7 +643,7 @@ Future<void> main() async {
           .where((String name) => name.endsWith('.md'))
           .toList()
         ..sort();
-  _check(goalNames.length == 10, '场景卡自检：goals 共 10 张 .md');
+  _check(goalNames.length == 11, '场景卡自检：goals 共 11 张 .md');
   for (final String name in goalNames) {
     final String body = File('${goalsDir.path}/$name').readAsStringSync();
     _check(
@@ -667,6 +667,7 @@ Future<void> main() async {
     'first-shift.md',
     'backup-restore.md',
     'offline-checkout.md',
+    'daily-store-life.md',
   ]) {
     final File card = File('${goalsDir.path}/$name');
     _check(card.existsSync(), '场景卡自检：$name 存在');
@@ -726,7 +727,7 @@ Future<void> main() async {
     '场景卡自检：覆盖状态在三态集合内',
   );
 
-  // 10) 全生命周期场景台账自检：docs/e2e.md 新增节、LC-001–LC-036 36 行与列值约束。
+  // 10) 全生命周期场景台账自检：docs/e2e.md 新增节、LC-001–LC-037 37 行与列值约束。
   const String lifecycleHeading = '## 店铺全生命周期场景覆盖矩阵 / 场景台账（阶段 × 模块 × 状态 × 平台）';
   final int lifecycleStart = docsE2e.indexOf(lifecycleHeading);
   _check(lifecycleStart >= 0, '全生命周期场景台账自检：docs/e2e.md 有新增节');
@@ -778,16 +779,16 @@ Future<void> main() async {
             cells.isNotEmpty && RegExp(r'^LC-\d{3}$').hasMatch(cells.first),
       )
       .toList();
-  _check(lifecycleRows.length == 36, '全生命周期场景台账自检：LC-001–LC-036 共 36 行');
+  _check(lifecycleRows.length == 37, '全生命周期场景台账自检：LC-001–LC-037 共 37 行');
   final List<String> lifecycleIds = lifecycleRows
       .map((List<String> cells) => cells.first)
       .toList();
   _check(
     lifecycleIds.toSet().length == lifecycleIds.length &&
         <String>[
-          for (int i = 1; i <= 36; i++) 'LC-${i.toString().padLeft(3, '0')}',
+          for (int i = 1; i <= 37; i++) 'LC-${i.toString().padLeft(3, '0')}',
         ].every(lifecycleIds.contains),
-    '全生命周期场景台账自检：编号 LC-001–LC-036 无重无漏',
+    '全生命周期场景台账自检：编号 LC-001–LC-037 无重无漏',
   );
   final Set<String> allowedLifecycleStatuses = <String>{'已覆盖', '部分', '缺'};
   final int lifecycleStatusCol = lifecycleHeader.indexOf('覆盖状态');
