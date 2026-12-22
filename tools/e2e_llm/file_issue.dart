@@ -4,7 +4,7 @@
 //   dart run tools/e2e_llm/file_issue.dart <report.json> [--run-url <url>]
 //     [--repo <owner/repo>] [--scenario-card <name>] [--platform <Android|Windows>] [--dry-run]
 //
-// 每条发现（suggested_paths / obsolete_cases / gaps）创建一条 GitHub Issue。
+// 每条发现（suggested_paths / obsolete_cases / gaps / design_questions）创建一条 GitHub Issue。
 
 import 'dart:convert';
 import 'dart:io';
@@ -250,7 +250,7 @@ String _issueBody({
   return buffer.toString();
 }
 
-/// 按 report.md 的三节顺序（建议固化的路径 → 过期应删的用例 → 应修的缺口）生成草稿。
+/// 按 report.md 的四节顺序（建议固化的路径 → 过期应删的用例 → 应修的缺口 → 设计/体验质疑）生成草稿。
 List<IssueDraft> buildIssueDrafts({
   required Map<String, Object?> reportJson,
   required Map<String, Object?> runMeta,
@@ -269,6 +269,7 @@ List<IssueDraft> buildIssueDrafts({
     _SectionSpec('suggested_paths', '建议固化的路径', report.suggestedPaths),
     _SectionSpec('obsolete_cases', '过期应删的用例', report.obsoleteCases),
     _SectionSpec('gaps', '应修的缺口', report.gaps),
+    _SectionSpec('design_questions', '设计/体验质疑', report.designQuestions),
   ];
 
   final List<IssueDraft> drafts = <IssueDraft>[];
@@ -430,7 +431,7 @@ int _run(List<String> args) {
   );
 
   if (drafts.isEmpty) {
-    stdout.writeln('未发现可创建的 Issue（三数组条目数之和 = 0）');
+    stdout.writeln('未发现可创建的 Issue（四数组条目数之和 = 0）');
     return 0;
   }
 

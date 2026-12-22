@@ -71,6 +71,26 @@ for id in finding-type run-url scenario-platform symptom steps repro evidence pr
   fi
 done
 
+finding_options="$(awk '
+  /^    id: finding-type[[:space:]]*$/ { in_finding = 1; next }
+  in_finding && /^      options:[[:space:]]*$/ { in_options = 1; next }
+  in_options && /^        - / { sub(/^        - /, ""); print; next }
+  in_options { exit }
+' "$template")"
+
+if ! grep -qx '设计/体验质疑' <<<"$finding_options"; then
+  fail "finding-type dropdown missing option: 设计/体验质疑"
+fi
+
+finding_option_count="$(printf '%s\n' "$finding_options" | sed '/^$/d' | wc -l | tr -d ' ')"
+if [ "$finding_option_count" -ne 4 ]; then
+  fail "finding-type dropdown must have 4 options (got $finding_option_count)"
+fi
+
+if [ "$(printf '%s\n' "$finding_options" | sed -n '4p')" != "设计/体验质疑" ]; then
+  fail "finding-type dropdown 第 4 个 option must be 设计/体验质疑"
+fi
+
 if grep -Eq '^[[:space:]]+id:[[:space:]]*contact[[:space:]]*$' "$template"; then
   fail "template must not contain contact input"
 fi
@@ -95,8 +115,22 @@ fi
 
 if [ ! -f "$e2e_doc" ]; then
   fail "missing docs/e2e.md"
-elif ! grep -q 'GitHub Issue 入口' "$e2e_doc"; then
-  fail "docs/e2e.md missing GitHub Issue 入口"
+else
+  if ! grep -q 'GitHub Issue 入口' "$e2e_doc"; then
+    fail "docs/e2e.md missing GitHub Issue 入口"
+  fi
+  if ! grep -qF '「设计/体验质疑」的固定定义' "$e2e_doc"; then
+    fail "docs/e2e.md missing 设计/体验质疑 固定定义"
+  fi
+  if ! grep -qF 'report → file_issue → triage → loop-records' "$e2e_doc"; then
+    fail "docs/e2e.md missing 设计/体验质疑 全链路说明"
+  fi
+  if ! grep -qF 'design_questions' "$e2e_doc" || ! grep -qF 'design_conclusion' "$e2e_doc"; then
+    fail "docs/e2e.md missing design_questions / design_conclusion 说明"
+  fi
+  if grep -qF '三节固定' "$e2e_doc"; then
+    fail "docs/e2e.md still contains 三节固定"
+  fi
 fi
 
 if [ "$failed" -ne 0 ]; then

@@ -5,7 +5,7 @@
 ## 两层 E2E 定位
 
 - **固定 E2E（deterministic，门禁）**：固定脚本、可重复的端到端回归，覆盖核心用户旅程；`E2E / Android` 与 `E2E / Windows` 是 main 分支保护的 required status checks。套件位于 `apps/pos_app/integration_test/`，用 Flutter `integration_test` 驱动真实 App + 真实存储（真实 on-device SQLite 账本），不使用 mock。
-- **LLM 用户视角 E2E（探索式）**：在 runner 里用 Claude Code CLI（`claude -p`，首选）/ Codex CLI（`codex exec`）作为 agent，自己通过 Bash/Read 读界面语义树 + 截图，自主决定每一步点击/输入，站在用户角度走完整流程；不是固定脚本回放，不在 Dart 里自写 LLM 调度循环。产出轨迹 + 截图 + 报告 artifact，可审计。`E2E / LLM 用户视角` 非必需检查。**平台范围**：LLM 用户视角 E2E 只覆盖移动端 Android（移动端主平台代表）与桌面端 Windows（桌面端主平台代表），每个形态只保留一个主平台代表；Apple（macOS/iOS）、HarmonyOS 不做 LLM 用户视角 E2E（LLM 走查按 token 计费、成本高）。固定 E2E 全平台覆盖不变（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005）；LLM 用户视角 E2E 报告交回城市后的 triage 判定仍按全平台覆盖去落。
+- **LLM 用户视角 E2E（探索式）**：在 runner 里用 Claude Code CLI（`claude -p`，首选）/ Codex CLI（`codex exec`）作为 agent，自己通过 Bash/Read 读界面语义树 + 截图，自主决定每一步点击/输入，站在用户角度走完整流程；不是固定脚本回放，不在 Dart 里自写 LLM 调度循环。产出轨迹 + 截图 + 报告 artifact，可审计。`E2E / LLM 用户视角` 非必需检查。**平台范围**：LLM 用户视角 E2E 只覆盖移动端 Android（移动端主平台代表）与桌面端 Windows（桌面端主平台代表），每个形态只保留一个主平台代表；Apple（macOS/iOS）、HarmonyOS 不做 LLM 用户视角 E2E（LLM 走查按 token 计费、成本高）。固定 E2E 全平台覆盖不变（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005）；LLM 用户视角 E2E 报告交回城市后的 triage 判定仍按全平台覆盖去落。「设计/体验质疑」的固定定义：LLM 用户视角 E2E 报告对流程设计或体验的质疑，落在 `design_questions` 字段与 `## 设计/体验质疑` 固定小节；全链路：report → file_issue → triage → loop-records。
 - **LLM 用户视角 E2E 报告 → 城市 triage**：LLM 用户视角 E2E 只负责「把问题说清楚」：report.md / report.json 记录现象、步骤、证据、复现，报告交回城市（Gas City）；报告交回后走 GitHub Issue 入口：逐条建 GitHub Issue（`tools/e2e_llm/file_issue.dart` 或 `.github/ISSUE_TEMPLATE/llm_user_perspective.yml`；标题 `[LLM 用户视角] ...`；正文六要素；两个标签）→ 用 `github-issue-triage` + [llm-issue-triage-rubric.md](./e2e/llm-issue-triage-rubric.md) 分诊 → 按固定词表映射处理 → 关闭前必须评论解释 → 判定与后续记入 [loop-records.md](./e2e/loop-records.md)。
 - **平台分层（沿用 ADR-0005）**：Android（ubuntu-latest 模拟器）和 Windows 是主门禁（同步、阻塞合并）；Apple（macOS/iOS）异步跑（workflow_run、按 commit SHA 追踪、非 required、不阻塞）。HarmonyOS 无 GitHub-hosted 设备/模拟器，不做 GitHub-hosted E2E，平台功能验收按 ADR-0004 走真机验收。异步不等于不管。
 - 所有自动化 E2E 只在 GitHub hosted runner 上运行，不依赖本机（HarmonyOS 的 UI 验收按 ADR-0004 真机验收，不在 CI 中）。
@@ -121,7 +121,8 @@
 - **平台分层**：固定 E2E 全平台覆盖（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005），不变。
 - **Windows 线**：同 workflow 的并列 job `llm-e2e-windows`（`windows-latest`），与 Android 的 `llm-e2e` job 同构（`workflow_dispatch` + `schedule`、语义树 + 截图 → agent CLI 走查 → 报告 artifact、同款 `max_steps` / `max_minutes` 预算与 `contents: read` 权限）。
 - 文件：`.github/workflows/e2e-llm.yml`；工作流名称：`E2E / LLM 用户视角`；job：`llm-e2e`（Android）与 `llm-e2e-windows`（Windows）。
-- 触发：`workflow_dispatch`（inputs：`goal` 默认「新店开张：从首次启动到第一笔收银」、`max_steps` 默认 30、`max_minutes` 默认 20、`agent_cli` 默认 `claude`）+ `schedule`：`cron: '17 18 * * *'`（UTC，次日 02:17 CST，nightly）。
+- 触发：`workflow_dispatch`（inputs：`goal` 为可选列表——11 张 goal 卡的 `tools/e2e_llm/goals/<slug>.md` 路径（含 `daily-store-life`）、`max_steps` 默认 30、`max_minutes` 默认 20、`agent_cli` 默认 `claude`）+ `schedule`：`cron: '17 18 * * *'`（UTC，次日 02:17 CST，nightly）。
+- goal 轮转：workflow 内置 11 张 goal 卡唯一清单（new-store-first-sale / returns / stock-shift-report / blank-slate-explore / pairing-sync / feedback / barcode-sample / first-shift / backup-restore / offline-checkout / daily-store-life）；nightly 按 UTC day-of-year % 11 从清单轮转取一张并写 `E2E_GOAL` 到 `$GITHUB_ENV`（非注释），`inputs.goal` 有值时仍优先。
 - 权限：`permissions: contents: read`（顶层，不授予写权限）。
 - 超时：`timeout-minutes: 45`。
 - 并发：concurrency group `e2e-llm-${{ github.ref }}`，`cancel-in-progress: true`。
@@ -136,8 +137,38 @@
 - 预算：默认 `max_steps=30`、`max_minutes=20`；`e2e_tool.dart` 每次 observe/act 前检查，到限立即提示并停写 partial report。
 - 观察/动作：`e2e_tool.dart observe` 读语义树（`ext.flutter.accessibility.getSemanticsTree`）+ 截图（Android 用 `adb screencap`，Windows 用 Widget Inspector 服务扩展）；`e2e_tool.dart act <tap|input|scroll|back|wait|done>` 执行单个动作并追加 `trajectory.jsonl`。
 - 产物：`trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`（CLI 最终报告）、`logs/`、`run-meta.json`（run_id、sha、model、agent_cli、goal、start/end、steps_used）。
-- `report.md` 必须含三节固定标题：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`；`report.json` 同三数组，每项含 title/why/steps/repro。
-- 末尾把 report 摘要写入 `$GITHUB_STEP_SUMMARY`（含上述三个固定小节标题）。
+- `report.md` 必须含四节固定标题：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`、`## 设计/体验质疑`；`report.json` 同四数组，每项含 title/why/steps/repro。
+- 末尾把 report 摘要写入 `$GITHUB_STEP_SUMMARY`（含上述四个固定小节标题）。
+
+### 「设计/体验质疑」固定定义与全链路
+
+「设计/体验质疑」的固定定义：LLM 用户视角 E2E 报告对流程设计或体验的质疑，落在 report.agent.json / report.json 的 `design_questions` 数组（每项 title/why/steps/repro）与 report.md 的 `## 设计/体验质疑` 固定小节；全链路：report → file_issue → triage → loop-records。
+
+`design_questions` 是 report.agent.json / report.json 的数组字段：每项 `{title, why, steps, repro}`；`report.md` 的 `## 设计/体验质疑` 固定小节排在 `## 应修的缺口` 之后，空数组时写「（本次走查未提出）」。
+
+全链路各环节：report（`design_questions` 字段与 `## 设计/体验质疑` 固定小节）→ file_issue（`- 发现类型：设计/体验质疑` 的 GitHub Issue 草稿）→ triage（`docs/e2e/llm-issue-triage-rubric.md` 的第四种发现类型，按 `enhancement｜功能增强` 产品评估）→ loop-records（`docs/e2e/loop-records.md` 的判定记法）。
+
+### 设计/体验结论判定口径
+
+`design_conclusion` 是 report.agent.json / report.json 的顶层对象：`{"verdict": "reasonable|questionable|unreasonable|not_evaluated", "complexity": "simple|acceptable|complex|not_evaluated", "reason": "一句话"}`。`report.md` 的 `- 设计结论：<verdict>（复杂度：<complexity>）` 行同步呈现（有 reason 时附 ` — <reason>`）。
+
+verdict 三档（设计是否合理），按四个维度判定：流程是否需绕路、步骤数是否相称、术语是否易懂、是否有冗余确认。
+
+| verdict | 含义 | 判定阈值 |
+| --- | --- | --- |
+| `reasonable` | 合理 | 四个维度全部通过：无需绕路、步骤数相称、术语易懂、无冗余确认 |
+| `questionable` | 存疑 | 四个维度中有 1 项轻微问题 |
+| `unreasonable` | 不合理 | 四个维度中 ≥2 项有问题，或存在强制绕路 |
+
+complexity（是否复杂）：
+
+| complexity | 含义 | 判定阈值 |
+| --- | --- | --- |
+| `simple` | 简单 | 主流程 ≤5 步，无需切换页面，术语全部易懂 |
+| `acceptable` | 可接受 | 主流程 6–10 步，或需 1–2 次页面切换 |
+| `complex` | 复杂 | 主流程 >10 步，或需 ≥3 次页面切换，或存在需额外解释的术语 |
+
+枚举之外的字符串一律归为 `not_evaluated`（fromJson 不报错）：verdict 仅接受 `reasonable|questionable|unreasonable|not_evaluated`，complexity 仅接受 `simple|acceptable|complex|not_evaluated`。与 triage 的 priority 衔接：`unreasonable` → 建议 p1/p2，`questionable` → 建议 p2/p3，最终以 github-issue-triage 的 Priority 映射为准。
 
 ## LLM 用户视角 E2E 场景卡覆盖（J1–J9）
 
@@ -208,6 +239,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 | LC-034 | 成长 | 多设备配对/同步 | 多设备同步冲突 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差；审计发现 | 第 12 批 |
 | LC-035 | 成长 | 数据量增长 | 大商品档案导入导出 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 12 批 |
 | LC-036 | 成长 | 断网 | 断网后恢复同步 | — | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 12 批 |
+| LC-037 | 日常经营 | 多单位 / 包装变化 / 改包装 | 小店日常：多单位、包装变化、改包装的日常经营 | daily-store-life.md | Android + Windows | 缺 | — | 待排期 | 固定 E2E 覆盖差 | 第 13 批 |
 
 口径（按 plan-review F1–F3 落定）：
 
@@ -264,10 +296,10 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 
 LLM 用户视角 E2E 只负责「把问题说清楚」：report.md / report.json 记录现象、步骤、证据、复现，报告交回城市（Gas City）。LLM 不直接改固定 E2E 用例，也不直接开 PR。
 
-1. 下载 LLM run 的 artifact `e2e-llm-<run_id>-<run_attempt>`，取出 `report.md` 与 `report.json`（三节固定标题：`## 建议固化的路径` / `## 过期应删的用例` / `## 应修的缺口`）。
+1. 下载 LLM run 的 artifact `e2e-llm-<run_id>-<run_attempt>`，取出 `report.md` 与 `report.json`（四节固定标题：`## 建议固化的路径` / `## 过期应删的用例` / `## 应修的缺口` / `## 设计/体验质疑`）。
 2. GitHub Issue 入口：报告交回后逐条建 GitHub Issue——用 `dart run tools/e2e_llm/file_issue.dart <report.json> --run-url https://github.com/<owner>/<repo>/actions/runs/<run_id>`（或 `.github/ISSUE_TEMPLATE/llm_user_perspective.yml` 模板）；标题 `[LLM 用户视角] ...`，正文六要素（run 链接、场景卡/平台、现象、步骤、复现、证据），两个标签（`source:llm-user-perspective｜LLM 用户视角来源` + `needs-triage｜待分诊`）。
-3. 用 `github-issue-triage` + `docs/e2e/llm-issue-triage-rubric.md` 分诊：先按 report 的 steps 在 main 上独立复现（issue-triager），再按固定 verdict / priority / recommended_next_action 词表判定。
-4. 按固定词表映射处理：reproduced → fix；not_reproduced → test_hardening；needs_info → ask_reporter；not_a_bug → 解释清楚后 close；duplicate → 关联原 issue 关闭；security_sensitive → 安全流程；建议类 → enhancement 产品评估。
+3. 用 `github-issue-triage` + `docs/e2e/llm-issue-triage-rubric.md` 分诊：先按 report 的 steps 在 main 上独立复现（issue-triager），再按固定 verdict / priority / recommended_next_action 词表判定。发现类型为「设计/体验质疑」的 Issue 属第四种发现类型：不套 defect 六值 verdict、不做「按 steps 在 main 独立复现」，按 `enhancement｜功能增强` 产品评估。
+4. 按固定词表映射处理：reproduced → fix；not_reproduced → test_hardening；needs_info → ask_reporter；not_a_bug → 解释清楚后 close；duplicate → 关联原 issue 关闭；security_sensitive → 安全流程；建议类 → enhancement 产品评估；设计/体验质疑 → enhancement｜功能增强 产品评估。
 5. 关闭前必须评论解释（即使 not_a_bug）。
 6. 判定与后续记入 [loop-records.md](./e2e/loop-records.md) 的固定表（`日期 | LLM run | triage bead | 判定 | 后续 bead | 结论`）。
 

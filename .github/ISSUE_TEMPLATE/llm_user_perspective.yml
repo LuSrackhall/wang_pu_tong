@@ -19,6 +19,7 @@ body:
         - 应修的缺口
         - 建议固化的路径
         - 过期应删的用例
+        - 设计/体验质疑
     validations:
       required: true
 

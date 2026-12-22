@@ -1,4 +1,4 @@
-// LLM 用户视角 E2E 的报告与产物写出：report.md（三固定小节）、report.json、
+// LLM 用户视角 E2E 的报告与产物写出：report.md（四固定小节）、report.json、
 // trajectory.jsonl、run-meta.json。
 
 import 'dart:convert';
@@ -55,13 +55,68 @@ class ReportFinding {
   }
 }
 
-/// 走查报告数据（三个固定小节 + 未验证清单）。
+/// 「设计是否合理 / 是否复杂」的结论（report.json 顶层 design_conclusion）。
+class DesignConclusion {
+  const DesignConclusion({
+    this.verdict = 'not_evaluated',
+    this.complexity = 'not_evaluated',
+    this.reason = '',
+  });
+
+  static const Set<String> allowedVerdicts = <String>{
+    'reasonable',
+    'questionable',
+    'unreasonable',
+    'not_evaluated',
+  };
+  static const Set<String> allowedComplexities = <String>{
+    'simple',
+    'acceptable',
+    'complex',
+    'not_evaluated',
+  };
+
+  final String verdict;
+  final String complexity;
+  final String reason;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'verdict': verdict,
+      'complexity': complexity,
+      'reason': reason,
+    };
+  }
+
+  static DesignConclusion fromJson(Object? value) {
+    if (value is! Map<String, Object?>) {
+      return const DesignConclusion();
+    }
+    final Object? verdict = value['verdict'];
+    final Object? complexity = value['complexity'];
+    final Object? reason = value['reason'];
+    return DesignConclusion(
+      verdict: verdict is String && allowedVerdicts.contains(verdict)
+          ? verdict
+          : 'not_evaluated',
+      complexity:
+          complexity is String && allowedComplexities.contains(complexity)
+          ? complexity
+          : 'not_evaluated',
+      reason: reason is String ? reason : '',
+    );
+  }
+}
+
+/// 走查报告数据（四个固定小节 + 未验证清单）。
 class LlmReportData {
   LlmReportData({
     required this.summary,
     required this.suggestedPaths,
     required this.obsoleteCases,
     required this.gaps,
+    this.designQuestions = const <ReportFinding>[],
+    this.designConclusion = const DesignConclusion(),
     this.unverified = defaultUnverified,
   });
 
@@ -69,6 +124,8 @@ class LlmReportData {
   final List<ReportFinding> suggestedPaths;
   final List<ReportFinding> obsoleteCases;
   final List<ReportFinding> gaps;
+  final List<ReportFinding> designQuestions;
+  final DesignConclusion designConclusion;
   final List<String> unverified;
 
   static const List<String> defaultUnverified = <String>[
@@ -84,6 +141,7 @@ class LlmReportData {
         suggestedPaths: <ReportFinding>[],
         obsoleteCases: <ReportFinding>[],
         gaps: <ReportFinding>[],
+        designQuestions: <ReportFinding>[],
       );
     }
     final Object? summary = json['summary'];
@@ -92,11 +150,13 @@ class LlmReportData {
       suggestedPaths: ReportFinding.listFromJson(json['suggested_paths']),
       obsoleteCases: ReportFinding.listFromJson(json['obsolete_cases']),
       gaps: ReportFinding.listFromJson(json['gaps']),
+      designQuestions: ReportFinding.listFromJson(json['design_questions']),
+      designConclusion: DesignConclusion.fromJson(json['design_conclusion']),
     );
   }
 }
 
-/// 把 report.md 的正文渲染出来（含三个固定标题，顺序固定）。
+/// 把 report.md 的正文渲染出来（含四个固定标题，顺序固定）。
 String renderReportMarkdown({
   required String goal,
   required String outcome,
@@ -117,10 +177,15 @@ String renderReportMarkdown({
   if (report.summary.isNotEmpty) {
     buffer.writeln('- 结论：${report.summary}');
   }
+  buffer.writeln(
+    '- 设计结论：${report.designConclusion.verdict}（复杂度：${report.designConclusion.complexity}）'
+    '${report.designConclusion.reason.isNotEmpty ? ' — ${report.designConclusion.reason}' : ''}',
+  );
   buffer.writeln();
   _writeSection(buffer, '建议固化的路径', report.suggestedPaths);
   _writeSection(buffer, '过期应删的用例', report.obsoleteCases);
   _writeSection(buffer, '应修的缺口', report.gaps);
+  _writeSection(buffer, '设计/体验质疑', report.designQuestions);
   buffer.writeln('## 未验证');
   buffer.writeln();
   for (final String item in report.unverified) {
@@ -203,6 +268,7 @@ class ReportWriter {
         'started_at': startedAt,
         'ended_at': endedAt,
         'summary': report.summary,
+        'design_conclusion': report.designConclusion.toJson(),
         'suggested_paths': <Object?>[
           for (final ReportFinding f in report.suggestedPaths) f.toJson(),
         ],
@@ -211,6 +277,9 @@ class ReportWriter {
         ],
         'gaps': <Object?>[
           for (final ReportFinding f in report.gaps) f.toJson(),
+        ],
+        'design_questions': <Object?>[
+          for (final ReportFinding f in report.designQuestions) f.toJson(),
         ],
         'unverified': report.unverified,
       }),

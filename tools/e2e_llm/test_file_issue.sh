@@ -61,6 +61,14 @@ cat > "$tmp/report.json" <<'FIXTURE'
       "repro": "checkout_page.dart:1"
     }
   ],
+  "design_questions": [
+    {
+      "title": "登记商品流程太绕",
+      "why": "步骤过多不直观",
+      "steps": "商品→新建→保存",
+      "repro": "product_editor_page.dart:1"
+    }
+  ],
   "unverified": ["摄像头真扫码不作为 E2E 的验收项"]
 }
 FIXTURE
@@ -86,10 +94,10 @@ FIXTURE
 
 out="$(cd "$root" && "$dart_bin" run "$script" "$tmp/report.json" --dry-run --run-url https://github.com/example-org/wang_pu_tong/actions/runs/123456 --repo example-org/wang_pu_tong)"
 
-# 条数 = 三数组条目数之和（2 + 1 + 2 = 5）。
-[ "$(grep -c '^=== ISSUE ' <<<"$out" || true)" = "5" ] || fail "issue block count != 5"
-[ "$(grep -c '^TITLE: ' <<<"$out" || true)" = "5" ] || fail "title count != 5"
-[ "$(grep -c '^LABELS: ' <<<"$out" || true)" = "5" ] || fail "labels count != 5"
+# 条数 = 四数组条目数之和（2 + 1 + 2 + 1 = 6）。
+[ "$(grep -c '^=== ISSUE ' <<<"$out" || true)" = "6" ] || fail "issue block count != 6"
+[ "$(grep -c '^TITLE: ' <<<"$out" || true)" = "6" ] || fail "title count != 6"
+[ "$(grep -c '^LABELS: ' <<<"$out" || true)" = "6" ] || fail "labels count != 6"
 
 # 每个标题都以 [LLM 用户视角] 开头。
 if grep '^TITLE: ' <<<"$out" | grep -v '^TITLE: \[LLM 用户视角\] ' >/dev/null; then
@@ -98,30 +106,33 @@ fi
 grep -qF 'TITLE: [LLM 用户视角] 未命名条目' <<<"$out" || fail "empty title fallback missing"
 
 # 两个标签全名。
-[ "$(grep -c '^LABELS: source:llm-user-perspective｜LLM 用户视角来源,needs-triage｜待分诊$' <<<"$out" || true)" = "5" ] \
+[ "$(grep -c '^LABELS: source:llm-user-perspective｜LLM 用户视角来源,needs-triage｜待分诊$' <<<"$out" || true)" = "6" ] \
   || fail "labels mismatch"
 
 # 六要素齐全：发现类型 / run 链接 / 场景卡/平台 / 现象 / 步骤 / 复现 / 证据。
-[ "$(grep -c '^- 发现类型：' <<<"$out" || true)" = "5" ] || fail "发现类型 missing"
-[ "$(grep -c '^## 现象$' <<<"$out" || true)" = "5" ] || fail "现象 missing"
-[ "$(grep -c '^## 步骤$' <<<"$out" || true)" = "5" ] || fail "步骤 missing"
-[ "$(grep -c '^## 复现$' <<<"$out" || true)" = "5" ] || fail "复现 missing"
-[ "$(grep -c '^## 证据$' <<<"$out" || true)" = "5" ] || fail "证据 missing"
-[ "$(grep -c '^- run 链接：' <<<"$out" || true)" -ge 5 ] || fail "run 链接 missing"
-[ "$(grep -c '^- 场景卡/平台：' <<<"$out" || true)" = "5" ] || fail "场景卡/平台 missing"
+[ "$(grep -c '^- 发现类型：' <<<"$out" || true)" = "6" ] || fail "发现类型 missing"
+[ "$(grep -c '^## 现象$' <<<"$out" || true)" = "6" ] || fail "现象 missing"
+[ "$(grep -c '^## 步骤$' <<<"$out" || true)" = "6" ] || fail "步骤 missing"
+[ "$(grep -c '^## 复现$' <<<"$out" || true)" = "6" ] || fail "复现 missing"
+[ "$(grep -c '^## 证据$' <<<"$out" || true)" = "6" ] || fail "证据 missing"
+[ "$(grep -c '^- run 链接：' <<<"$out" || true)" -ge 6 ] || fail "run 链接 missing"
+[ "$(grep -c '^- 场景卡/平台：' <<<"$out" || true)" = "6" ] || fail "场景卡/平台 missing"
 grep -qF -- '- 场景卡/平台：新店开张：从首次启动到第一笔收银 / Windows' <<<"$out" \
   || fail "默认场景卡/平台 mismatch"
 grep -q '^- 发现类型：建议固化的路径$' <<<"$out" || fail "建议固化的路径 type missing"
 grep -q '^- 发现类型：过期应删的用例$' <<<"$out" || fail "过期应删的用例 type missing"
 grep -q '^- 发现类型：应修的缺口$' <<<"$out" || fail "应修的缺口 type missing"
+grep -q '^- 发现类型：设计/体验质疑$' <<<"$out" || fail "设计/体验质疑 type missing"
 
 # 隐藏去重标记带 platform。
-[ "$(grep -c '^<!-- llm-user-perspective-finding: 123456:Windows:' <<<"$out" || true)" = "5" ] \
-  || fail "dedupe marker count != 5"
+[ "$(grep -c '^<!-- llm-user-perspective-finding: 123456:Windows:' <<<"$out" || true)" = "6" ] \
+  || fail "dedupe marker count != 6"
 grep -qF '<!-- llm-user-perspective-finding: 123456:Windows:suggested_paths:1 -->' <<<"$out" \
   || fail "suggested_paths marker missing"
 grep -qF '<!-- llm-user-perspective-finding: 123456:Windows:gaps:2 -->' <<<"$out" \
   || fail "gaps marker missing"
+grep -qF '<!-- llm-user-perspective-finding: 123456:Windows:design_questions:1 -->' <<<"$out" \
+  || fail "design_questions marker missing"
 if grep -qF '<!-- llm-user-perspective-finding: 123456:suggested_paths:1 -->' <<<"$out"; then
   fail "legacy marker without platform should not be emitted"
 fi
@@ -218,20 +229,20 @@ run_file_issue() {
 : > "$tmp/issues.jsonl"
 # 同一 run 的 Windows / Android 报告各自全部创建，互不误判。
 dedupe_out="$(run_file_issue "$tmp/report.json")"
-grep -qF '已创建 5 条，跳过 0 条' <<<"$dedupe_out" || fail "windows first run should create 5: $dedupe_out"
-[ "$(wc -l < "$tmp/issues.jsonl" | tr -d ' ')" = "5" ] || fail "windows first run issue count != 5"
+grep -qF '已创建 6 条，跳过 0 条' <<<"$dedupe_out" || fail "windows first run should create 6: $dedupe_out"
+[ "$(wc -l < "$tmp/issues.jsonl" | tr -d ' ')" = "6" ] || fail "windows first run issue count != 6"
 grep -qF '<!-- llm-user-perspective-finding: 123456:Windows:suggested_paths:1 -->' "$tmp/issues.jsonl" \
   || fail "windows marker missing in created body"
 
 dedupe_out="$(run_file_issue "$tmp/report.json")"
-grep -qF '已创建 0 条，跳过 5 条' <<<"$dedupe_out" || fail "windows rerun should skip 5: $dedupe_out"
+grep -qF '已创建 0 条，跳过 6 条' <<<"$dedupe_out" || fail "windows rerun should skip 6: $dedupe_out"
 
 dedupe_out="$(run_file_issue "$tmp/report.json" --platform Android)"
-grep -qF '已创建 5 条，跳过 0 条' <<<"$dedupe_out" || fail "android run should create 5 (not blocked by windows markers): $dedupe_out"
-[ "$(wc -l < "$tmp/issues.jsonl" | tr -d ' ')" = "10" ] || fail "android run issue count != 10"
+grep -qF '已创建 6 条，跳过 0 条' <<<"$dedupe_out" || fail "android run should create 6 (not blocked by windows markers): $dedupe_out"
+[ "$(wc -l < "$tmp/issues.jsonl" | tr -d ' ')" = "12" ] || fail "android run issue count != 12"
 
 dedupe_out="$(run_file_issue "$tmp/report.json" --platform Android)"
-grep -qF '已创建 0 条，跳过 5 条' <<<"$dedupe_out" || fail "android rerun should skip 5: $dedupe_out"
+grep -qF '已创建 0 条，跳过 6 条' <<<"$dedupe_out" || fail "android rerun should skip 6: $dedupe_out"
 
 # 旧标记（不含 platform）兼容：同平台的旧 Android Issue 仍算已存在，不重发；
 # 但同 run 的旧 Android Issue 不能把 Windows 的发现误判为已存在。
@@ -244,9 +255,9 @@ with open(sys.argv[1], "w", encoding="utf-8") as fh:
 PY
 
 dedupe_out="$(run_file_issue "$tmp/report.json")"
-grep -qF '已创建 5 条，跳过 0 条' <<<"$dedupe_out" || fail "legacy android issue must not block windows: $dedupe_out"
+grep -qF '已创建 6 条，跳过 0 条' <<<"$dedupe_out" || fail "legacy android issue must not block windows: $dedupe_out"
 
 dedupe_out="$(run_file_issue "$tmp/report.json" --platform Android)"
-grep -qF '已创建 4 条，跳过 1 条' <<<"$dedupe_out" || fail "legacy android marker should still dedupe android: $dedupe_out"
+grep -qF '已创建 5 条，跳过 1 条' <<<"$dedupe_out" || fail "legacy android marker should still dedupe android: $dedupe_out"
 
 echo "OK: file_issue.dart dry-run checks passed"

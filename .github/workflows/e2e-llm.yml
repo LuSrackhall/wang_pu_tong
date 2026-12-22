@@ -4,9 +4,21 @@ on:
   workflow_dispatch:
     inputs:
       goal:
-        description: LLM 走查目标（自然语言，不给固定步骤）
+        description: LLM 走查目标（可选 goal 卡路径：tools/e2e_llm/goals/<slug>.md）
         required: false
-        default: 新店开张：从首次启动到第一笔收银
+        type: choice
+        options:
+          - tools/e2e_llm/goals/new-store-first-sale.md
+          - tools/e2e_llm/goals/returns.md
+          - tools/e2e_llm/goals/stock-shift-report.md
+          - tools/e2e_llm/goals/blank-slate-explore.md
+          - tools/e2e_llm/goals/pairing-sync.md
+          - tools/e2e_llm/goals/feedback.md
+          - tools/e2e_llm/goals/barcode-sample.md
+          - tools/e2e_llm/goals/first-shift.md
+          - tools/e2e_llm/goals/backup-restore.md
+          - tools/e2e_llm/goals/offline-checkout.md
+          - tools/e2e_llm/goals/daily-store-life.md
       max_steps:
         description: 最大步数
         required: false
@@ -31,6 +43,8 @@ permissions:
 
 env:
   E2E_ARTIFACT_DIR: e2e-artifacts
+  # 11 张 goal 卡的唯一轮转清单（UTC day-of-year % 11 的索引顺序）。
+  E2E_LLM_GOAL_SLUGS: new-store-first-sale returns stock-shift-report blank-slate-explore pairing-sync feedback barcode-sample first-shift backup-restore offline-checkout daily-store-life
   # 固定 CLI 版本，避免上游漂移导致走查结果不可复现。
   CLAUDE_CODE_CLI_VERSION: "2.1.348"
   CODEX_CLI_VERSION: "0.178.0"
@@ -46,6 +60,24 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Resolve E2E goal（nightly 轮转）
+        shell: bash
+        env:
+          INPUT_GOAL: ${{ inputs.goal }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_GOAL:-}" ]; then
+            goal="$INPUT_GOAL"
+          else
+            read -r -a goal_slugs <<< "$E2E_LLM_GOAL_SLUGS"
+            day_of_year="$(date -u +%j)"
+            slot=$((10#${day_of_year} % 11))
+            goal="tools/e2e_llm/goals/${goal_slugs[$slot]}.md"
+            echo "nightly goal rotation: UTC day-of-year ${day_of_year} % 11 = ${slot}"
+          fi
+          echo "E2E_GOAL=${goal}" >> "$GITHUB_ENV"
+          echo "E2E_GOAL=${goal}"
 
       - name: Check LLM E2E configuration
         env:
@@ -77,7 +109,7 @@ jobs:
           LLM_E2E_BASE_URL: ${{ vars.LLM_E2E_BASE_URL }}
           LLM_E2E_MODEL: ${{ vars.LLM_E2E_MODEL }}
           LLM_E2E_AGENT_CLI: ${{ inputs.agent_cli || 'claude' }}
-          E2E_GOAL: ${{ inputs.goal || '新店开张：从首次启动到第一笔收银' }}
+          E2E_GOAL: ${{ env.E2E_GOAL }}
           E2E_MAX_STEPS: ${{ inputs.max_steps || '30' }}
           E2E_MAX_MINUTES: ${{ inputs.max_minutes || '20' }}
         with:
@@ -120,6 +152,24 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Resolve E2E goal（nightly 轮转）
+        shell: bash
+        env:
+          INPUT_GOAL: ${{ inputs.goal }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_GOAL:-}" ]; then
+            goal="$INPUT_GOAL"
+          else
+            read -r -a goal_slugs <<< "$E2E_LLM_GOAL_SLUGS"
+            day_of_year="$(date -u +%j)"
+            slot=$((10#${day_of_year} % 11))
+            goal="tools/e2e_llm/goals/${goal_slugs[$slot]}.md"
+            echo "nightly goal rotation: UTC day-of-year ${day_of_year} % 11 = ${slot}"
+          fi
+          echo "E2E_GOAL=${goal}" >> "$GITHUB_ENV"
+          echo "E2E_GOAL=${goal}"
 
       - name: Check LLM E2E configuration
         env:
@@ -164,7 +214,7 @@ jobs:
           LLM_E2E_BASE_URL: ${{ vars.LLM_E2E_BASE_URL }}
           LLM_E2E_MODEL: ${{ vars.LLM_E2E_MODEL }}
           LLM_E2E_AGENT_CLI: ${{ inputs.agent_cli || 'claude' }}
-          E2E_GOAL: ${{ inputs.goal || '新店开张：从首次启动到第一笔收银' }}
+          E2E_GOAL: ${{ env.E2E_GOAL }}
           E2E_MAX_STEPS: ${{ inputs.max_steps || '30' }}
           E2E_MAX_MINUTES: ${{ inputs.max_minutes || '20' }}
         run: bash "$GITHUB_WORKSPACE/tools/ci/e2e-llm-windows-run.sh"

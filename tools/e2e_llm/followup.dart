@@ -284,6 +284,23 @@ String renderFollowupMarkdown({
     }
   }
 
+  buffer.writeln('### 设计/体验质疑');
+  buffer.writeln();
+  if (data.designQuestions.isEmpty) {
+    buffer.writeln('- （本次走查未提出）');
+    buffer.writeln();
+  } else {
+    for (int i = 0; i < data.designQuestions.length; i++) {
+      buffer.write(
+        _findingBlock(
+          finding: data.designQuestions[i],
+          index: i + 1,
+          section: '设计/体验质疑',
+        ),
+      );
+    }
+  }
+
   buffer.writeln('## 城市 triage 入口');
   buffer.writeln();
   buffer.writeln('- [ ] 为报告建 triage bead（每个发现或汇总一条）');

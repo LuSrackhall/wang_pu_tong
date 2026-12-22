@@ -1,4 +1,4 @@
-// 离线自检：不依赖模拟器/网络/CLI，验证语义树归一化、提示词、报告三小节渲染、
+// 离线自检：不依赖模拟器/网络/CLI，验证语义树归一化、提示词、报告四小节渲染、
 // agent 报告解析与工具状态文件预算逻辑。
 // 用法：dart run tools/e2e_llm/self_check.dart
 
@@ -23,7 +23,7 @@ void _check(bool condition, String name) {
   }
 }
 
-void main() {
+Future<void> main() async {
   // 1) 语义树归一化：父节点 transform + 子节点 transform 叠加出中心坐标。
   final Map<String, Object?> tree = <String, Object?>{
     '0': <String, Object?>{
@@ -115,6 +115,33 @@ void main() {
     'CLI 提示词说明截图失败时勿读取路径并可重试',
   );
   _check(prompt.contains('Android 手机'), 'CLI 提示词默认 Android 平台描述');
+  _check(
+    prompt.contains('小店店主（长期经营）') && prompt.contains('设计/体验评审者'),
+    'CLI 提示词含小店店主（长期经营）与设计/体验评审者双重身份',
+  );
+  _check(
+    prompt.contains('设计是否合理') &&
+        prompt.contains('是否复杂') &&
+        prompt.contains('设计/体验质疑') &&
+        prompt.contains('哪些步骤多余') &&
+        prompt.contains('哪些概念难懂') &&
+        prompt.contains('哪些容易出错'),
+    'CLI 提示词含设计/体验评价要求与可操作定义（通用不依赖 goal）',
+  );
+  _check(
+    prompt.contains('act done --summary "<一句话结论：是否完成目标，以及这条流程的设计是否合理、是否复杂>"'),
+    'CLI 提示词 act done --summary 文案含设计/体验评价',
+  );
+  _check(
+    prompt.contains('可以尝试新场景和边界，并评价这条流程的设计是否合理、是否复杂'),
+    'CLI 提示词规则含设计/体验评价要求',
+  );
+  _check(
+    prompt.contains('design_conclusion') &&
+        prompt.contains('reasonable|questionable|unreasonable|not_evaluated') &&
+        prompt.contains('simple|acceptable|complex|not_evaluated'),
+    'CLI 提示词含 design_conclusion 模板与枚举值',
+  );
   final String windowsPrompt = buildCliPrompt(
     goal: '新店开张',
     maxSteps: 12,
@@ -152,7 +179,7 @@ void main() {
   );
   _check(!windowsClaudeArgs.contains('提示词'), 'Windows Claude CLI prompt 不走命令行');
 
-  // 3) 报告渲染：三个固定小节标题都存在且顺序固定。
+  // 3) 报告渲染：四个固定小节标题都存在且顺序固定。
   final String markdown = renderReportMarkdown(
     goal: '目标',
     outcome: 'done',
@@ -172,8 +199,37 @@ void main() {
   final int i1 = markdown.indexOf('## 建议固化的路径');
   final int i2 = markdown.indexOf('## 过期应删的用例');
   final int i3 = markdown.indexOf('## 应修的缺口');
-  _check(i1 >= 0 && i2 > i1 && i3 > i2, 'report.md 三个固定小节顺序');
+  final int i4 = markdown.indexOf('## 设计/体验质疑');
+  _check(i1 >= 0 && i2 > i1 && i3 > i2 && i4 > i3, 'report.md 四个固定小节顺序');
   _check(markdown.contains('未验证'), 'report.md 含未验证项');
+  _check(
+    markdown.contains('## 设计/体验质疑\n\n- （本次走查未提出）'),
+    'report.md 设计/体验质疑空数组占位',
+  );
+  final String designMarkdown = renderReportMarkdown(
+    goal: '目标',
+    outcome: 'done',
+    stepsUsed: 3,
+    model: 'test-model',
+    startedAt: '2026-01-01T00:00:00Z',
+    endedAt: '2026-01-01T00:01:00Z',
+    report: LlmReportData(
+      summary: '走通',
+      suggestedPaths: <ReportFinding>[],
+      obsoleteCases: <ReportFinding>[],
+      gaps: <ReportFinding>[],
+      designQuestions: <ReportFinding>[
+        ReportFinding(title: '设计质疑条目', why: '为什么', steps: '步骤', repro: '复现'),
+      ],
+    ),
+  );
+  final int dGap = designMarkdown.indexOf('## 应修的缺口');
+  final int dDesign = designMarkdown.indexOf('## 设计/体验质疑');
+  _check(
+    dDesign > dGap && designMarkdown.indexOf('## 未验证') > dDesign,
+    'report.md 设计/体验质疑 小节在 应修的缺口 之后、未验证 之前',
+  );
+  _check(designMarkdown.contains('设计质疑条目'), 'report.md 列出 design_questions 条目');
 
   // 4) agent 报告解析（缺字段兼容为空数组）。
   final LlmReportData parsed = LlmReportData.fromJson(<String, Object?>{
@@ -184,6 +240,152 @@ void main() {
   });
   _check(parsed.suggestedPaths.length == 1, 'LlmReportData.fromJson 解析条目');
   _check(parsed.obsoleteCases.isEmpty, 'LlmReportData.fromJson 缺字段为空数组');
+  _check(
+    parsed.designQuestions.isEmpty,
+    'LlmReportData.fromJson 缺 design_questions 为空数组',
+  );
+
+  final LlmReportData designParsed = LlmReportData.fromJson(<String, Object?>{
+    'summary': '结论',
+    'design_questions': <Object?>[
+      <String, Object?>{
+        'title': '设计质疑一',
+        'why': '为什么一',
+        'steps': '步骤一',
+        'repro': '复现一',
+      },
+    ],
+  });
+  _check(
+    designParsed.designQuestions.length == 1,
+    'LlmReportData.fromJson 解析 design_questions',
+  );
+  _check(
+    designParsed.designQuestions.first.title == '设计质疑一' &&
+        designParsed.designQuestions.first.why == '为什么一' &&
+        designParsed.designQuestions.first.steps == '步骤一' &&
+        designParsed.designQuestions.first.repro == '复现一',
+    'LlmReportData.fromJson design_questions 四字段',
+  );
+
+  final Directory designTmp = Directory.systemTemp.createTempSync(
+    'e2e-design-',
+  );
+  try {
+    final ReportWriter designWriter = ReportWriter(designTmp.path);
+    await designWriter.writeReport(
+      goal: '目标',
+      outcome: 'done',
+      stepsUsed: 3,
+      model: 'test-model',
+      startedAt: '2026-01-01T00:00:00Z',
+      endedAt: '2026-01-01T00:01:00Z',
+      report: designParsed,
+    );
+    final Map<String, Object?> written =
+        jsonDecode(File('${designTmp.path}/report.json').readAsStringSync())
+            as Map<String, Object?>;
+    final List<Object?> writtenDesign =
+        written['design_questions'] as List<Object?>;
+    _check(writtenDesign.length == 1, 'writeReport 写入 design_questions');
+    final Map<String, Object?> writtenFirst =
+        writtenDesign.first as Map<String, Object?>;
+    _check(
+      writtenFirst['title'] == '设计质疑一' &&
+          writtenFirst['why'] == '为什么一' &&
+          writtenFirst['steps'] == '步骤一' &&
+          writtenFirst['repro'] == '复现一',
+      'writeReport design_questions 四字段',
+    );
+    final String writtenMarkdown = File(
+      '${designTmp.path}/report.md',
+    ).readAsStringSync();
+    _check(
+      writtenMarkdown.contains('## 设计/体验质疑') &&
+          writtenMarkdown.indexOf('## 设计/体验质疑') >
+              writtenMarkdown.indexOf('## 应修的缺口'),
+      'writeReport report.md 含设计/体验质疑并排在应修的缺口之后',
+    );
+  } finally {
+    designTmp.deleteSync(recursive: true);
+  }
+
+  // 4b) design_conclusion：缺字段 → not_evaluated 不报错；枚举外归一；roundtrip 一致。
+  _check(
+    parsed.designConclusion.verdict == 'not_evaluated' &&
+        parsed.designConclusion.complexity == 'not_evaluated' &&
+        parsed.designConclusion.reason == '',
+    'LlmReportData.fromJson 缺 design_conclusion → not_evaluated 不报错',
+  );
+
+  final LlmReportData conclusionParsed = LlmReportData.fromJson(
+    <String, Object?>{
+      'summary': '结论',
+      'design_conclusion': <String, Object?>{
+        'verdict': 'unreasonable',
+        'complexity': 'complex',
+        'reason': '流程要绕路',
+      },
+    },
+  );
+  _check(
+    conclusionParsed.designConclusion.verdict == 'unreasonable' &&
+        conclusionParsed.designConclusion.complexity == 'complex' &&
+        conclusionParsed.designConclusion.reason == '流程要绕路',
+    'LlmReportData.fromJson 解析 design_conclusion',
+  );
+
+  final DesignConclusion invalidConclusion = DesignConclusion.fromJson(
+    <String, Object?>{'verdict': 'bogus', 'complexity': 'bogus', 'reason': 'x'},
+  );
+  _check(
+    invalidConclusion.verdict == 'not_evaluated' &&
+        invalidConclusion.complexity == 'not_evaluated',
+    'design_conclusion 枚举外归一 not_evaluated',
+  );
+  _check(
+    DesignConclusion.fromJson('not-a-map').verdict == 'not_evaluated',
+    'design_conclusion 非对象 → not_evaluated 不报错',
+  );
+
+  final Directory conclusionTmp = Directory.systemTemp.createTempSync(
+    'e2e-design-conclusion-',
+  );
+  try {
+    await ReportWriter(conclusionTmp.path).writeReport(
+      goal: '目标',
+      outcome: 'done',
+      stepsUsed: 3,
+      model: 'test-model',
+      startedAt: '2026-01-01T00:00:00Z',
+      endedAt: '2026-01-01T00:01:00Z',
+      report: conclusionParsed,
+    );
+    final Map<String, Object?> conclusionJson =
+        jsonDecode(File('${conclusionTmp.path}/report.json').readAsStringSync())
+            as Map<String, Object?>;
+    final Map<String, Object?> conclusionField =
+        conclusionJson['design_conclusion'] as Map<String, Object?>;
+    _check(
+      conclusionField['verdict'] == 'unreasonable' &&
+          conclusionField['complexity'] == 'complex' &&
+          conclusionField['reason'] == '流程要绕路',
+      'writeReport 顶层写入 design_conclusion',
+    );
+    final String conclusionMarkdown = File(
+      '${conclusionTmp.path}/report.md',
+    ).readAsStringSync();
+    _check(
+      conclusionMarkdown.contains('设计结论：unreasonable（复杂度：complex）'),
+      'report.md 结论行可 grep design_conclusion',
+    );
+    _check(
+      conclusionMarkdown.contains('设计结论：unreasonable（复杂度：complex） — 流程要绕路'),
+      'report.md 设计结论行含 reason',
+    );
+  } finally {
+    conclusionTmp.deleteSync(recursive: true);
+  }
 
   // 5) 脱敏：假 key 不出现在输出里。
   final String secret = 'sk-test-secret-123';
@@ -241,6 +443,19 @@ void main() {
         'repro': 'mdns_peer_discovery_service.dart:117',
       },
     ],
+    'design_questions': <Object?>[
+      <String, Object?>{
+        'title': '设计质疑一',
+        'why': '流程太绕',
+        'steps': '打开→跳过',
+        'repro': 'checkout_page.dart:1',
+      },
+    ],
+    'design_conclusion': <String, Object?>{
+      'verdict': 'questionable',
+      'complexity': 'acceptable',
+      'reason': '步骤偏多',
+    },
     'unverified': <Object?>['摄像头真扫码不作为 E2E 的验收项：用模拟条码数据代替（在扫描结果入口注入条码样本）'],
   };
   final String followup = renderFollowupMarkdown(
@@ -263,6 +478,10 @@ void main() {
     followup.contains('triage bead') &&
         followup.contains('组播信标 SocketException'),
     'followup 含 triage 入口与缺口条目',
+  );
+  _check(
+    followup.contains('### 设计/体验质疑') && followup.contains('设计质疑一'),
+    'followup 含设计/体验质疑块与条目',
   );
   _check(
     followup.contains('loop-records.md') && followup.contains('Mayor/规划'),
@@ -419,7 +638,7 @@ void main() {
     '截图 PNG 魔数校验',
   );
 
-  // 9) 场景卡自检：3 张新卡存在、goals 共 10 张、新卡格式与 docs/e2e.md 覆盖矩阵。
+  // 9) 场景卡自检：3 张新卡存在、goals 共 11 张、新卡格式与 docs/e2e.md 覆盖矩阵。
   final Directory goalsDir = Directory('tools/e2e_llm/goals');
   final List<String> goalNames =
       goalsDir
@@ -429,7 +648,15 @@ void main() {
           .where((String name) => name.endsWith('.md'))
           .toList()
         ..sort();
-  _check(goalNames.length == 10, '场景卡自检：goals 共 10 张 .md');
+  _check(goalNames.length == 11, '场景卡自检：goals 共 11 张 .md');
+  for (final String name in goalNames) {
+    final String body = File('${goalsDir.path}/$name').readAsStringSync();
+    _check(
+      body.trimRight().endsWith('走完后请回答：这条流程的设计是否合理？是否复杂？'),
+      '场景卡自检：$name 末段含统一评价句',
+    );
+    _check(body.contains('遇到异常提示请如实记录'), '场景卡自检：$name 含异常提示记录句');
+  }
   for (final String name in <String>[
     'blank-slate-explore.md',
     'new-store-first-sale.md',
@@ -445,6 +672,7 @@ void main() {
     'first-shift.md',
     'backup-restore.md',
     'offline-checkout.md',
+    'daily-store-life.md',
   ]) {
     final File card = File('${goalsDir.path}/$name');
     _check(card.existsSync(), '场景卡自检：$name 存在');
@@ -504,7 +732,7 @@ void main() {
     '场景卡自检：覆盖状态在三态集合内',
   );
 
-  // 10) 全生命周期场景台账自检：docs/e2e.md 新增节、LC-001–LC-036 36 行与列值约束。
+  // 10) 全生命周期场景台账自检：docs/e2e.md 新增节、LC-001–LC-037 37 行与列值约束。
   const String lifecycleHeading = '## 店铺全生命周期场景覆盖矩阵 / 场景台账（阶段 × 模块 × 状态 × 平台）';
   final int lifecycleStart = docsE2e.indexOf(lifecycleHeading);
   _check(lifecycleStart >= 0, '全生命周期场景台账自检：docs/e2e.md 有新增节');
@@ -556,16 +784,16 @@ void main() {
             cells.isNotEmpty && RegExp(r'^LC-\d{3}$').hasMatch(cells.first),
       )
       .toList();
-  _check(lifecycleRows.length == 36, '全生命周期场景台账自检：LC-001–LC-036 共 36 行');
+  _check(lifecycleRows.length == 37, '全生命周期场景台账自检：LC-001–LC-037 共 37 行');
   final List<String> lifecycleIds = lifecycleRows
       .map((List<String> cells) => cells.first)
       .toList();
   _check(
     lifecycleIds.toSet().length == lifecycleIds.length &&
         <String>[
-          for (int i = 1; i <= 36; i++) 'LC-${i.toString().padLeft(3, '0')}',
+          for (int i = 1; i <= 37; i++) 'LC-${i.toString().padLeft(3, '0')}',
         ].every(lifecycleIds.contains),
-    '全生命周期场景台账自检：编号 LC-001–LC-036 无重无漏',
+    '全生命周期场景台账自检：编号 LC-001–LC-037 无重无漏',
   );
   final Set<String> allowedLifecycleStatuses = <String>{'已覆盖', '部分', '缺'};
   final int lifecycleStatusCol = lifecycleHeader.indexOf('覆盖状态');
@@ -705,6 +933,46 @@ void main() {
   } finally {
     fileIssueTmp.deleteSync(recursive: true);
   }
+
+  // 12) R-7 文档与自检闭环：全链路 grep 与固定定义/全链路说明、四节表述。
+  const List<String> designQuestionFiles = <String>[
+    'docs/e2e.md',
+    'tools/e2e_llm/README.md',
+    'docs/e2e/llm-issue-triage-rubric.md',
+    'tools/e2e_llm/report_writer.dart',
+    'tools/e2e_llm/prompt.dart',
+    'tools/e2e_llm/file_issue.dart',
+    'tools/e2e_llm/followup.dart',
+  ];
+  for (final String path in designQuestionFiles) {
+    _check(
+      File(path).readAsStringSync().contains('设计/体验质疑'),
+      '文档与自检闭环：$path 含「设计/体验质疑」',
+    );
+  }
+  final String e2eDoc = File('docs/e2e.md').readAsStringSync();
+  _check(
+    e2eDoc.contains('「设计/体验质疑」的固定定义') &&
+        e2eDoc.contains('report → file_issue → triage → loop-records'),
+    '文档与自检闭环：docs/e2e.md 有固定定义与全链路说明',
+  );
+  _check(
+    e2eDoc.contains('design_questions') && e2eDoc.contains('design_conclusion'),
+    '文档与自检闭环：docs/e2e.md 含 design_questions / design_conclusion 说明',
+  );
+  _check(
+    e2eDoc.contains('四节固定标题') &&
+        !e2eDoc.contains('三节固定') &&
+        !e2eDoc.contains('三固定小节'),
+    '文档与自检闭环：docs/e2e.md 四节表述无矛盾',
+  );
+  final String e2eReadme = File('tools/e2e_llm/README.md').readAsStringSync();
+  _check(
+    e2eReadme.contains('design_questions') &&
+        e2eReadme.contains('design_conclusion') &&
+        e2eReadme.contains('「设计/体验质疑」的固定定义'),
+    '文档与自检闭环：README 含 design_questions / design_conclusion 与固定定义说明',
+  );
 
   if (_failures > 0) {
     stderr.writeln('SELF-CHECK FAILED: $_failures');
