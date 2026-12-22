@@ -140,35 +140,6 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                 ),
               ),
             TextFormField(
-              key: const ValueKey<String>('product-sku-field'),
-              controller: _skuController,
-              focusNode: _skuFocusNode,
-              decoration: InputDecoration(
-                labelText: 'SKU / 条码',
-                border: const OutlineInputBorder(),
-                suffixIcon: scanCapability == BarcodeScanCapability.none
-                    ? null
-                    : Semantics(
-                        label: '扫码输入 SKU / 条码',
-                        button: true,
-                        child: IconButton(
-                          key: const ValueKey<String>(
-                            'product-sku-scan-button',
-                          ),
-                          tooltip: '扫码输入 SKU / 条码',
-                          icon: const Icon(Icons.qr_code_scanner),
-                          onPressed: _beginSkuScan,
-                        ),
-                      ),
-              ),
-              textInputAction: TextInputAction.next,
-              validator: (String? value) =>
-                  (value == null || value.trim().isEmpty)
-                  ? '请输入 SKU / 条码'
-                  : null,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
               key: const ValueKey<String>('product-name-field'),
               controller: _nameController,
               decoration: const InputDecoration(
@@ -181,13 +152,30 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
             ),
             const SizedBox(height: 16),
             TextFormField(
-              key: const ValueKey<String>('product-category-field'),
-              controller: _categoryController,
-              decoration: const InputDecoration(
-                labelText: '分类（可选）',
-                border: OutlineInputBorder(),
+              key: const ValueKey<String>('product-sku-field'),
+              controller: _skuController,
+              focusNode: _skuFocusNode,
+              decoration: InputDecoration(
+                labelText: '条码',
+                border: const OutlineInputBorder(),
+                suffixIcon: scanCapability == BarcodeScanCapability.none
+                    ? null
+                    : Semantics(
+                        label: '扫码输入条码',
+                        button: true,
+                        child: IconButton(
+                          key: const ValueKey<String>(
+                            'product-sku-scan-button',
+                          ),
+                          tooltip: '扫码输入条码',
+                          icon: const Icon(Icons.qr_code_scanner),
+                          onPressed: _beginSkuScan,
+                        ),
+                      ),
               ),
               textInputAction: TextInputAction.next,
+              validator: (String? value) =>
+                  (value == null || value.trim().isEmpty) ? '请输入条码' : null,
             ),
             const SizedBox(height: 16),
             TextFormField(
@@ -198,14 +186,28 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                 border: OutlineInputBorder(),
               ),
               textInputAction: TextInputAction.next,
+              validator: (String? value) =>
+                  (value == null || value.trim().isEmpty) ? '请输入单位' : null,
             ),
+            if (_isEditing) ...<Widget>[
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const ValueKey<String>('product-category-field'),
+                controller: _categoryController,
+                decoration: const InputDecoration(
+                  labelText: '分类（可选）',
+                  border: OutlineInputBorder(),
+                ),
+                textInputAction: TextInputAction.next,
+              ),
+            ],
             if (!_isEditing) ...<Widget>[
               const SizedBox(height: 16),
               TextFormField(
                 key: const ValueKey<String>('product-price-field'),
                 controller: _priceController,
                 decoration: const InputDecoration(
-                  labelText: '初始售价',
+                  labelText: '售价',
                   prefixText: '¥ ',
                   border: OutlineInputBorder(),
                 ),
@@ -215,17 +217,34 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                 validator: _validatePrice,
               ),
               const SizedBox(height: 16),
-              TextFormField(
-                key: const ValueKey<String>('product-initial-stock-field'),
-                controller: _initialStockController,
-                decoration: const InputDecoration(
-                  labelText: '初始库存（可选）',
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                validator: _validateInitialStock,
+              ExpansionTile(
+                key: const ValueKey<String>('product-advanced-options'),
+                title: const Text('高级选项（可选）'),
+                initiallyExpanded: false,
+                children: <Widget>[
+                  TextFormField(
+                    key: const ValueKey<String>('product-category-field'),
+                    controller: _categoryController,
+                    decoration: const InputDecoration(
+                      labelText: '分类（可选）',
+                      border: OutlineInputBorder(),
+                    ),
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    key: const ValueKey<String>('product-initial-stock-field'),
+                    controller: _initialStockController,
+                    decoration: const InputDecoration(
+                      labelText: '初始库存（可选）',
+                      border: OutlineInputBorder(),
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    validator: _validateInitialStock,
+                  ),
+                ],
               ),
             ] else ...<Widget>[
               const SizedBox(height: 16),
@@ -391,7 +410,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
   String? _validatePrice(String? value) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) {
-      return '请输入初始售价';
+      return '请输入售价';
     }
     final price = double.tryParse(text);
     if (price == null) {

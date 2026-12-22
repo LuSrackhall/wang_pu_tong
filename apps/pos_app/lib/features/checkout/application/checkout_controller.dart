@@ -154,6 +154,14 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     if (current == null) {
       return;
     }
+    final List<StockUnitRecord> units = repository
+        .listStockUnits()
+        .where((StockUnitRecord unit) => unit.productId == product.productId)
+        .toList(growable: false);
+    if (units.isNotEmpty) {
+      await addStockUnit(units.first);
+      return;
+    }
     final lines = current.cart.lines.toList();
     final index = lines.indexWhere(
       (CheckoutLine line) => line.productId == product.productId,
