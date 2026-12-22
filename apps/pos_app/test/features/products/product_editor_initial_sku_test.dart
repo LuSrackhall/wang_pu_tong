@@ -66,7 +66,10 @@ void main() {
 
     expect(fieldText(tester, 'product-sku-field'), '6900000000012');
     expect(fieldText(tester, 'product-name-field'), isEmpty);
-    expect(fieldText(tester, 'product-category-field'), isEmpty);
+    expect(
+      find.byKey(const ValueKey<String>('product-category-field')),
+      findsNothing,
+    );
     expect(fieldText(tester, 'product-unit-field'), '件');
     expect(fieldText(tester, 'product-price-field'), isEmpty);
     expect(find.text('新建商品'), findsOneWidget);

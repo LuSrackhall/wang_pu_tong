@@ -48,10 +48,19 @@ class _Harness {
     );
   }
 
+  StockUnitRecord stockUnitFor(ProductRecord product) {
+    return productRepository
+        .listStockUnits()
+        .where((StockUnitRecord unit) => unit.productId == product.productId)
+        .single;
+  }
+
   CartDraft draftWith(ProductRecord product, {num qty = 1}) {
     final draft = checkoutRepository.createDraft();
     final updated = draft.copyWith(
-      lines: <CheckoutLine>[CheckoutLine.fromProduct(product, qty: qty)],
+      lines: <CheckoutLine>[
+        CheckoutLine.fromStockUnit(stockUnitFor(product), product, qty: qty),
+      ],
     );
     checkoutRepository.saveDraft(updated);
     return updated;
@@ -138,10 +147,11 @@ void main() {
       );
 
       final projection = SqliteProjectionStore(harness.store).restore();
-      expect(projection.inventory.stockFor(product.productId), 98);
+      final String stockUnitId = harness.stockUnitFor(product).stockUnitId;
+      expect(projection.inventory.stockFor(stockUnitId), 98);
 
       final movements = projection.inventory
-          .movementsFor(product.productId)
+          .movementsFor(stockUnitId)
           .where((movement) => movement.reason == '销售出库')
           .toList();
       expect(movements, hasLength(1));
@@ -203,7 +213,12 @@ void main() {
         hasLength(1),
       );
       final projection = SqliteProjectionStore(harness.store).restore();
-      expect(projection.inventory.stockFor(product.productId), 1);
+      expect(
+        projection.inventory.stockFor(
+          harness.stockUnitFor(product).stockUnitId,
+        ),
+        1,
+      );
     });
 
     test('多行商品分别按各自数量扣减库存', () {
@@ -214,8 +229,16 @@ void main() {
       final draft = harness.checkoutRepository.createDraft();
       final populated = draft.copyWith(
         lines: <CheckoutLine>[
-          CheckoutLine.fromProduct(first, qty: 2),
-          CheckoutLine.fromProduct(second, qty: 3),
+          CheckoutLine.fromStockUnit(
+            harness.stockUnitFor(first),
+            first,
+            qty: 2,
+          ),
+          CheckoutLine.fromStockUnit(
+            harness.stockUnitFor(second),
+            second,
+            qty: 3,
+          ),
         ],
       );
       harness.checkoutRepository.saveDraft(populated);
@@ -230,11 +253,13 @@ void main() {
       );
 
       final projection = SqliteProjectionStore(harness.store).restore();
-      expect(projection.inventory.stockFor(first.productId), 98);
-      expect(projection.inventory.stockFor(second.productId), 97);
+      final String firstUnitId = harness.stockUnitFor(first).stockUnitId;
+      final String secondUnitId = harness.stockUnitFor(second).stockUnitId;
+      expect(projection.inventory.stockFor(firstUnitId), 98);
+      expect(projection.inventory.stockFor(secondUnitId), 97);
       expect(
         projection.inventory
-            .movementsFor(first.productId)
+            .movementsFor(firstUnitId)
             .where((movement) => movement.reason == '销售出库')
             .single
             .delta,
@@ -242,7 +267,7 @@ void main() {
       );
       expect(
         projection.inventory
-            .movementsFor(second.productId)
+            .movementsFor(secondUnitId)
             .where((movement) => movement.reason == '销售出库')
             .single
             .delta,
@@ -281,7 +306,12 @@ void main() {
 
       expect(second.duplicate, isTrue);
       final projection = SqliteProjectionStore(harness.store).restore();
-      expect(projection.inventory.stockFor(product.productId), 98);
+      expect(
+        projection.inventory.stockFor(
+          harness.stockUnitFor(product).stockUnitId,
+        ),
+        98,
+      );
       expect(
         harness.store
             .eventsForDevice('device-test')

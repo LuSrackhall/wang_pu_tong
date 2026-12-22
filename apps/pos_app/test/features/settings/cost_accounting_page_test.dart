@@ -53,7 +53,7 @@ void main() {
     expect(find.text('成本核算（可选）'), findsOneWidget);
     expect(find.text('默认关闭'), findsOneWidget);
     expect(
-      find.text('成本核算为可选模块，默认关闭。开启后只读汇总进货单实付总额与按库存单位的简单平均，不写回商品档案、不做毛利表。'),
+      find.text('成本核算为可选模块，默认关闭。开启后只读汇总进货单实付总额与按规格的简单平均，不写回商品档案、不做毛利表。'),
       findsOneWidget,
     );
     expect(stock.costAccountingEnabled, isFalse);
@@ -92,7 +92,7 @@ void main() {
 
     expect(stock.costAccountingEnabled, isTrue);
     expect(find.text('实付总额累计：¥123.45'), findsOneWidget);
-    expect(find.text('按库存单位简单平均（只读）'), findsOneWidget);
+    expect(find.text('按规格简单平均（只读）'), findsOneWidget);
     expect(find.textContaining('平均 ¥12.35'), findsOneWidget);
   });
 }

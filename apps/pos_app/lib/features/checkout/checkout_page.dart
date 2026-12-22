@@ -565,7 +565,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     });
   }
 
-  /// 条码命中多个库存单位候选：全部列出让收银员手工选，绝不静默取第一个。
+  /// 条码命中多个规格候选：全部列出让收银员手工选，绝不静默取第一个。
   Future<void> _handleMultipleCandidates(String code) async {
     final CheckoutController controller = ref.read(
       checkoutControllerProvider.notifier,
@@ -579,7 +579,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final StockUnitRecord? selected = await showDialog<StockUnitRecord>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
-        title: const Text('条码对应多个库存单位，请选择'),
+        title: const Text('条码对应多个规格，请选择'),
         content: SizedBox(
           width: 420,
           child: ListView(

@@ -35,12 +35,10 @@ void main() {
     final stockRepository = await container.read(
       stockRepositoryProvider.future,
     );
-    final stockUnit = stockRepository.createStockUnit(
-      productId: product.productId,
-      barcode: '6901234567890',
-      unit: '瓶',
-      priceCents: 350,
-    );
+    final stockUnit = productRepository
+        .listStockUnits()
+        .where((StockUnitRecord unit) => unit.productId == product.productId)
+        .single;
     stockRepository.recordMovement(
       stockUnitId: stockUnit.stockUnitId,
       direction: StockDirection.inbound,
