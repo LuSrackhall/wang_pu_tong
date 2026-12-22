@@ -75,7 +75,7 @@ Future<_CloseShiftDialogHostState> _open(
 void _usePhoneKeyboardViewport(WidgetTester tester) {
   tester.view.physicalSize = const Size(402 * 3, 874 * 3);
   tester.view.devicePixelRatio = 3.0;
-  tester.view.viewInsets = const FakeViewPadding(bottom: 500 * 3);
+  tester.view.viewInsets = const FakeViewPadding(bottom: 600 * 3);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetViewInsets);
