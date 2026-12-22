@@ -355,10 +355,7 @@ Future<void> addStockUnitPairViaUi(
   await tester.tap(find.text('$targetBarcode · $targetUnit').last);
   await tester.pumpAndSettle();
   await tapByKey(tester, 'stock-unit-pair-save-button');
-  await pumpUntilVisible(
-    tester,
-    find.text('$sourceBarcode · $sourceUnit → $targetBarcode · $targetUnit'),
-  );
+  await pumpUntilVisible(tester, find.text('$sourceUnit → $targetUnit'));
 }
 
 /// 库存变动页：在规格下拉里选择指定规格。

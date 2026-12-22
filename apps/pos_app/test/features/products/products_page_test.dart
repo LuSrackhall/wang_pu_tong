@@ -68,6 +68,15 @@ void main() {
       find.byKey(const ValueKey<String>('product-price-field')),
       '3.5',
     );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
@@ -196,6 +205,15 @@ void main() {
       find.byKey(const ValueKey<String>('product-price-field')),
       '2.5',
     );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 

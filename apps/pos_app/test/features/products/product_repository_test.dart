@@ -7,6 +7,7 @@ import 'package:pos_app/features/checkout/data/checkout_repository.dart';
 import 'package:pos_app/features/checkout/domain/checkout_models.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/stock/data/stock_repository.dart';
 
 ProductRepository _repositoryFor(SqliteEventStore store) {
   return ProductRepository(
@@ -164,17 +165,30 @@ void main() {
       () {
         final store = SqliteEventStore(openInMemoryLedgerDatabase());
         final repository = _repositoryFor(store);
-        repository.createProduct(
+        final ProductRecord first = repository.createProduct(
           sku: 'SKU-001',
           name: '可口可乐',
           category: '饮料',
           unit: '瓶',
           initialPrice: Money.fromYuan(3.5),
         );
+        final StockRepository stock = StockRepository(
+          eventStore: store,
+          projectionStore: SqliteProjectionStore(store),
+          storeId: 'store-test',
+          deviceId: 'device-test',
+          clock: () => DateTime.utc(2026, 1, 2, 3, 4),
+        );
+        stock.createStockUnit(
+          productId: first.productId,
+          barcode: '6900000000012',
+          unit: '瓶',
+          priceCents: 350,
+        );
 
         expect(
           () => repository.createProduct(
-            sku: 'SKU-001',
+            sku: '6900000000012',
             name: '另一个商品',
             category: '饮料',
             unit: '瓶',
@@ -182,7 +196,7 @@ void main() {
           ),
           throwsA(isA<StockUnitConflictException>()),
         );
-        expect(store.count(), 2);
+        expect(store.count(), 3);
         expect(repository.listProducts(), hasLength(1));
       },
     );
