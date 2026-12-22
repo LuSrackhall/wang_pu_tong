@@ -8,7 +8,7 @@ import 'data/stock_repository.dart';
 import 'stock_formatters.dart';
 import 'widgets/stock_empty_action_view.dart';
 
-/// 拆箱单录入页：选源规格扫码 → 目标规格 → 实点 N → 操作人 /
+/// 拆箱单录入页：从：→ 拆成：→ 实点几瓶 → 操作人 /
 /// 授权人 / 备注 → 确认。
 class StockUnpackPage extends ConsumerStatefulWidget {
   const StockUnpackPage({super.key, this.sourceStockUnitId});
@@ -134,26 +134,31 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
+          const Text(
+            '从：整箱 → 拆成：单瓶 → 实点几瓶',
+            key: ValueKey<String>('stock-unpack-flow-hint'),
+          ),
+          const SizedBox(height: 16),
           DropdownButtonFormField<String>(
             key: const ValueKey<String>('stock-unpack-source-field'),
             initialValue: sourceId,
             isExpanded: true,
             decoration: const InputDecoration(
-              labelText: '源规格（扫码）',
+              labelText: '从：',
               border: OutlineInputBorder(),
             ),
-            hint: const Text('选择源规格'),
+            hint: const Text('选择从：的规格'),
             items: <DropdownMenuItem<String>>[
               for (final StockItem item in items)
                 DropdownMenuItem<String>(
                   value: item.stockUnit.stockUnitId,
                   child: Text(
-                    '${item.product.name}（条码 ${item.stockUnit.barcode} · ${item.stockUnit.unit}）',
+                    '${item.stockUnit.unit}（条码 ${item.stockUnit.barcode}）',
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
             ],
-            validator: (String? value) => value == null ? '请选择源规格' : null,
+            validator: (String? value) => value == null ? '请选择从：的规格' : null,
             onChanged: (String? value) => setState(() {
               _sourceStockUnitId = value;
               _targetStockUnitId = null;
@@ -165,21 +170,21 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
             initialValue: _targetStockUnitId,
             isExpanded: true,
             decoration: const InputDecoration(
-              labelText: '目标规格',
+              labelText: '拆成：',
               border: OutlineInputBorder(),
             ),
-            hint: const Text('选择目标规格'),
+            hint: const Text('选择拆成：的规格'),
             items: <DropdownMenuItem<String>>[
               for (final StockItem item in targetCandidates)
                 DropdownMenuItem<String>(
                   value: item.stockUnit.stockUnitId,
                   child: Text(
-                    '${item.product.name}（条码 ${item.stockUnit.barcode} · ${item.stockUnit.unit}）',
+                    '${item.stockUnit.unit}（条码 ${item.stockUnit.barcode}）',
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
             ],
-            validator: (String? value) => value == null ? '请选择目标规格' : null,
+            validator: (String? value) => value == null ? '请选择拆成：的规格' : null,
             onChanged: (String? value) =>
                 setState(() => _targetStockUnitId = value),
           ),
@@ -197,7 +202,7 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
             key: const ValueKey<String>('stock-unpack-actual-qty-field'),
             controller: _actualQtyController,
             decoration: const InputDecoration(
-              labelText: '实点 N',
+              labelText: '实点几瓶',
               border: OutlineInputBorder(),
             ),
             keyboardType: TextInputType.number,
@@ -254,7 +259,7 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
   String? _validateActualQty(String? value) {
     final String text = value?.trim() ?? '';
     if (text.isEmpty) {
-      return '请输入实点 N';
+      return '请输入实点几瓶';
     }
     final int? qty = int.tryParse(text);
     if (qty == null) {
