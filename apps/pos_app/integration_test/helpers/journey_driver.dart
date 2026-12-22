@@ -426,12 +426,13 @@ Future<void> recordStockUnpackViaUi(
   );
   expect(find.text('从：'), findsOneWidget);
   expect(find.text('拆成：'), findsOneWidget);
-  await revealFinder(tester, find.text('实点几瓶'));
-  expect(find.text('实点几瓶'), findsOneWidget);
+  // 顶部提示在 revealFinder 滚到底后出列未构建，先于滚动断言。
   expect(
     find.byKey(const ValueKey<String>('stock-unpack-flow-hint')),
     findsOneWidget,
   );
+  await revealFinder(tester, find.text('实点几瓶'));
+  expect(find.text('实点几瓶'), findsOneWidget);
   await tapByKey(tester, 'stock-unpack-target-field');
   await tester.tap(find.text('$targetUnit（条码 $targetBarcode）').last);
   await tester.pumpAndSettle();
