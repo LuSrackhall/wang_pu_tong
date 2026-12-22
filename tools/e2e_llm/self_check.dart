@@ -129,6 +129,13 @@ Future<void> main() async {
     'CLI 提示词含设计/体验评价要求与可操作定义（通用不依赖 goal）',
   );
   _check(
+    prompt.contains('专门查首次使用可执行主路径') &&
+        prompt.contains('无断头路') &&
+        prompt.contains('店主视角') &&
+        prompt.contains('步数与绕路'),
+    'CLI 提示词含首次使用可执行主路径专项评价要求',
+  );
+  _check(
     prompt.contains('act done --summary "<一句话结论：是否完成目标，以及这条流程的设计是否合理、是否复杂>"'),
     'CLI 提示词 act done --summary 文案含设计/体验评价',
   );
@@ -638,7 +645,7 @@ Future<void> main() async {
     '截图 PNG 魔数校验',
   );
 
-  // 9) 场景卡自检：3 张新卡存在、goals 共 11 张、新卡格式与 docs/e2e.md 覆盖矩阵。
+  // 9) 场景卡自检：3 张新卡存在、goals 共 12 张、新卡格式与 docs/e2e.md 覆盖矩阵。
   final Directory goalsDir = Directory('tools/e2e_llm/goals');
   final List<String> goalNames =
       goalsDir
@@ -648,7 +655,7 @@ Future<void> main() async {
           .where((String name) => name.endsWith('.md'))
           .toList()
         ..sort();
-  _check(goalNames.length == 11, '场景卡自检：goals 共 11 张 .md');
+  _check(goalNames.length == 12, '场景卡自检：goals 共 12 张 .md');
   for (final String name in goalNames) {
     final String body = File('${goalsDir.path}/$name').readAsStringSync();
     _check(
@@ -673,6 +680,7 @@ Future<void> main() async {
     'backup-restore.md',
     'offline-checkout.md',
     'daily-store-life.md',
+    'first-use.md',
   ]) {
     final File card = File('${goalsDir.path}/$name');
     _check(card.existsSync(), '场景卡自检：$name 存在');
@@ -973,6 +981,55 @@ Future<void> main() async {
         e2eReadme.contains('「设计/体验质疑」的固定定义'),
     '文档与自检闭环：README 含 design_questions / design_conclusion 与固定定义说明',
   );
+
+  // 13) 首次使用专项 goal 卡与 e2e-llm workflow 文本：12 个 slug、% 12 轮转。
+  final File firstUseCard = File('tools/e2e_llm/goals/first-use.md');
+  _check(
+    firstUseCard.existsSync(),
+    '首次使用 goal 卡：tools/e2e_llm/goals/first-use.md 存在',
+  );
+  if (firstUseCard.existsSync()) {
+    final String firstUseBody = firstUseCard.readAsStringSync();
+    _check(
+      firstUseBody.startsWith('# 目标：首次使用：从第一次启动到第一次报表'),
+      '首次使用 goal 卡：标题为「首次使用：从第一次启动到第一次报表」',
+    );
+    _check(
+      firstUseBody.contains('全新安装') &&
+          firstUseBody.contains('空账本') &&
+          firstUseBody.contains('不看文档') &&
+          firstUseBody.contains('只凭界面提示') &&
+          firstUseBody.contains('首次启动→建店→新建商品→库存→入库（→拆箱）→收银→报表') &&
+          firstUseBody.contains('记录步数与绕路'),
+      '首次使用 goal 卡：正文含首次使用主链路与步数绕路',
+    );
+  }
+  final String e2eLlmWorkflow = File(
+    '.github/workflows/e2e-llm.yml',
+  ).readAsStringSync();
+  _check(
+    e2eLlmWorkflow.contains('- tools/e2e_llm/goals/first-use.md'),
+    'e2e-llm.yml：workflow_dispatch goal 选项含 first-use.md',
+  );
+  final String goalSlugsLine = e2eLlmWorkflow
+      .split('\n')
+      .firstWhere((String line) => line.contains('E2E_LLM_GOAL_SLUGS:'));
+  final List<String> goalSlugs = goalSlugsLine
+      .split('E2E_LLM_GOAL_SLUGS:')[1]
+      .trim()
+      .split(RegExp(r'\s+'));
+  _check(goalSlugs.length == 12, 'e2e-llm.yml：E2E_LLM_GOAL_SLUGS 12 个 slug');
+  _check(
+    goalSlugs.last == 'first-use',
+    'e2e-llm.yml：E2E_LLM_GOAL_SLUGS 末尾为 first-use',
+  );
+  _check(
+    RegExp(r'% 12').allMatches(e2eLlmWorkflow).length == 5,
+    'e2e-llm.yml：共 5 处 % 12 轮转文案',
+  );
+  _check(!e2eLlmWorkflow.contains('% 11'), 'e2e-llm.yml：无 % 11 残留');
+  _check(e2eDoc.contains('12 张 goal 卡'), 'docs/e2e.md：同步 12 张 goal 卡');
+  _check(e2eDoc.contains('first-use'), 'docs/e2e.md：清单含 first-use');
 
   if (_failures > 0) {
     stderr.writeln('SELF-CHECK FAILED: $_failures');

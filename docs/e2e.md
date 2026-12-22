@@ -121,8 +121,8 @@
 - **平台分层**：固定 E2E 全平台覆盖（Android/Windows 主门禁 + Apple 异步 + HarmonyOS 真机，平台分层沿用 ADR-0005），不变。
 - **Windows 线**：同 workflow 的并列 job `llm-e2e-windows`（`windows-latest`），与 Android 的 `llm-e2e` job 同构（`workflow_dispatch` + `schedule`、语义树 + 截图 → agent CLI 走查 → 报告 artifact、同款 `max_steps` / `max_minutes` 预算与 `contents: read` 权限）。
 - 文件：`.github/workflows/e2e-llm.yml`；工作流名称：`E2E / LLM 用户视角`；job：`llm-e2e`（Android）与 `llm-e2e-windows`（Windows）。
-- 触发：`workflow_dispatch`（inputs：`goal` 为可选列表——11 张 goal 卡的 `tools/e2e_llm/goals/<slug>.md` 路径（含 `daily-store-life`）、`max_steps` 默认 30、`max_minutes` 默认 20、`agent_cli` 默认 `claude`）+ `schedule`：`cron: '17 18 * * *'`（UTC，次日 02:17 CST，nightly）。
-- goal 轮转：workflow 内置 11 张 goal 卡唯一清单（new-store-first-sale / returns / stock-shift-report / blank-slate-explore / pairing-sync / feedback / barcode-sample / first-shift / backup-restore / offline-checkout / daily-store-life）；nightly 按 UTC day-of-year % 11 从清单轮转取一张并写 `E2E_GOAL` 到 `$GITHUB_ENV`（非注释），`inputs.goal` 有值时仍优先。
+- 触发：`workflow_dispatch`（inputs：`goal` 为可选列表——12 张 goal 卡的 `tools/e2e_llm/goals/<slug>.md` 路径（含 `daily-store-life`、`first-use`）、`max_steps` 默认 30、`max_minutes` 默认 20、`agent_cli` 默认 `claude`）+ `schedule`：`cron: '17 18 * * *'`（UTC，次日 02:17 CST，nightly）。
+- goal 轮转：workflow 内置 12 张 goal 卡唯一清单（new-store-first-sale / returns / stock-shift-report / blank-slate-explore / pairing-sync / feedback / barcode-sample / first-shift / backup-restore / offline-checkout / daily-store-life / first-use）；nightly 按 UTC day-of-year % 12 从清单轮转取一张并写 `E2E_GOAL` 到 `$GITHUB_ENV`（非注释），`inputs.goal` 有值时仍优先。
 - 权限：`permissions: contents: read`（顶层，不授予写权限）。
 - 超时：`timeout-minutes: 45`。
 - 并发：concurrency group `e2e-llm-${{ github.ref }}`，`cancel-in-progress: true`。
