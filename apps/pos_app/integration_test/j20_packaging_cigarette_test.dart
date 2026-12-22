@@ -2,9 +2,9 @@
 //
 // 走真实 App（app.main()）与真实 SQLite 账本（getApplicationSupportDirectory 下
 // wang_pu_tong_ledger.db），不 override 任何 provider。
-// 覆盖 §5 拆箱单原子事件：库存单位 条/盒/支、可拆配对 条→盒 / 盒→支 →
+// 覆盖 §5 拆箱单原子事件：规格 条/盒/支、拆箱搭配 条→盒 / 盒→支 →
 // 入库 10 条 → 拆箱单 条→盒 实点 10（9 条 / 10 盒）→ 拆箱单 盒→支 实点 20
-// （9 盒 / 20 支）→ 拆箱单流水（拆箱单号、时间、商品、源库存单位、目标库存单位、
+// （9 盒 / 20 支）→ 拆箱单流水（拆箱单号、时间、商品、源规格、目标规格、
 // 实点 N、操作人、授权人、备注）。
 
 // ignore: deprecated_member_use
@@ -46,7 +46,7 @@ void main() {
       await openShiftFromCheckout(tester, operatorId: '店员', openingCash: '0');
     });
 
-    await driver.step('新建商品中华（烟）并建库存单位 条 / 盒 / 支', () async {
+    await driver.step('新建商品中华（烟）并建规格 条 / 盒 / 支', () async {
       await createProductViaUi(
         tester,
         sku: _sku,
@@ -89,7 +89,7 @@ void main() {
       expect(zhiId, isNotEmpty);
     });
 
-    await driver.step('建可拆配对：条 → 盒、盒 → 支', () async {
+    await driver.step('添加拆箱搭配：条 → 盒、盒 → 支', () async {
       await openStockUnitPageViaUi(tester, _productName);
       await addStockUnitPairViaUi(
         tester,
@@ -201,32 +201,27 @@ void main() {
       expect(stockUnpackedPayloads(events), hasLength(2));
     });
 
-    await driver.step(
-      '库存详情拆箱单流水：拆箱单号、时间、商品、源/目标库存单位、实点 N、操作人、授权人、备注',
-      () async {
-        final List<LedgerEvent> events = await readLedgerEvents();
-        final List<Map<String, Object?>> unpacked = stockUnpackedPayloads(
-          events,
-        );
-        final String firstUnpackId = unpacked.first['unpack_id']! as String;
+    await driver.step('库存详情拆箱单流水：拆箱单号、时间、商品、源/目标规格、实点 N、操作人、授权人、备注', () async {
+      final List<LedgerEvent> events = await readLedgerEvents();
+      final List<Map<String, Object?>> unpacked = stockUnpackedPayloads(events);
+      final String firstUnpackId = unpacked.first['unpack_id']! as String;
 
-        await tapByKey(tester, 'stock-tile-$tiaoId');
-        final Finder card = find.byKey(
-          ValueKey<String>('stock-unpack-card-$firstUnpackId'),
-        );
-        await revealFinder(tester, card);
-        expect(card, findsOneWidget);
-        expect(find.text('拆箱单号：$firstUnpackId'), findsOneWidget);
-        expect(find.text('实点 N：10'), findsOneWidget);
-        expect(find.text('操作人：店员'), findsOneWidget);
-        expect(find.text('授权人：店长'), findsOneWidget);
-        expect(find.text('备注：实点 10 盒'), findsOneWidget);
-        expect(find.text('商品：$_productName'), findsOneWidget);
-        expect(find.text('源规格：$_barcodeTiao · 条'), findsOneWidget);
-        expect(find.text('目标规格：$_barcodeBox · 盒'), findsOneWidget);
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-      },
-    );
+      await tapByKey(tester, 'stock-tile-$tiaoId');
+      final Finder card = find.byKey(
+        ValueKey<String>('stock-unpack-card-$firstUnpackId'),
+      );
+      await revealFinder(tester, card);
+      expect(card, findsOneWidget);
+      expect(find.text('拆箱单号：$firstUnpackId'), findsOneWidget);
+      expect(find.text('实点 N：10'), findsOneWidget);
+      expect(find.text('操作人：店员'), findsOneWidget);
+      expect(find.text('授权人：店长'), findsOneWidget);
+      expect(find.text('备注：实点 10 盒'), findsOneWidget);
+      expect(find.text('商品：$_productName'), findsOneWidget);
+      expect(find.text('源规格：$_barcodeTiao · 条'), findsOneWidget);
+      expect(find.text('目标规格：$_barcodeBox · 盒'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    });
   });
 }

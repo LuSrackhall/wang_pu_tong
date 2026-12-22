@@ -145,8 +145,8 @@ Future<String> createStoreFromSettings(WidgetTester tester) async {
   return after;
 }
 
-/// 建品：在商品页走 UI 新建商品（SKU/条码、名称、分类、单位、初始售价），
-/// 并建同条码同单位的库存单位；[initialStock] 非空时再走库存入库录入期初库存。
+/// 建品：在商品页走 UI 新建商品（商品名称、条码、单位、售价），
+/// 保存后自动建同条码同单位的规格；[initialStock] 非空时再走库存入库录入期初库存。
 Future<void> createProductViaUi(
   WidgetTester tester, {
   required String sku,
@@ -166,20 +166,16 @@ Future<void> createProductViaUi(
     tester,
     find.byKey(const ValueKey<String>('product-sku-field')),
   );
-  await enterTextByKey(tester, 'product-sku-field', sku);
   await enterTextByKey(tester, 'product-name-field', name);
-  await enterTextByKey(tester, 'product-category-field', category);
+  await enterTextByKey(tester, 'product-sku-field', sku);
   await enterTextByKey(tester, 'product-unit-field', unit);
   await enterTextByKey(tester, 'product-price-field', price);
+  if (category.isNotEmpty) {
+    await tapByKey(tester, 'product-advanced-options');
+    await enterTextByKey(tester, 'product-category-field', category);
+  }
   await tapByKey(tester, 'product-save-button');
   await pumpUntilVisible(tester, find.text(name));
-
-  await openStockUnitPageViaUi(tester, name);
-  await createStockUnitViaUi(tester, barcode: sku, unit: unit, price: price);
-  await tester.pageBack();
-  await tester.pumpAndSettle();
-  await tester.pageBack();
-  await tester.pumpAndSettle();
 
   if (initialStock.isNotEmpty) {
     await recordStockInboundForStockUnitViaUi(
@@ -287,7 +283,7 @@ String stockUnitIdByBarcode(List<LedgerEvent> events, String barcode) {
       return event.payload['stock_unit_id']! as String;
     }
   }
-  throw StateError('未找到库存单位：$barcode');
+  throw StateError('未找到规格：$barcode');
 }
 
 /// 全部 stock.unpacked 事件 payload（按事件顺序）。
@@ -299,11 +295,11 @@ List<Map<String, Object?>> stockUnpackedPayloads(List<LedgerEvent> events) {
   ];
 }
 
-/// 库存单位下拉选项的显示文本（库存单位管理页与库存变动页共用）。
+/// 规格下拉选项的显示文本（规格管理页与库存变动页共用）。
 String stockUnitOptionLabel(String productName, String barcode, String unit) =>
     '$productName（条码 $barcode · $unit）';
 
-/// 从商品列表进入某商品的库存单位管理页。
+/// 从商品列表进入某商品的规格管理页。
 Future<void> openStockUnitPageViaUi(
   WidgetTester tester,
   String productName,
@@ -320,7 +316,7 @@ Future<void> openStockUnitPageViaUi(
   );
 }
 
-/// 在库存单位管理页新增一个库存单位（库存单位 = 条码 + 单位 + 独立售价）。
+/// 在规格管理页新增一个规格（规格 = 条码 + 单位 + 独立售价）。
 Future<void> createStockUnitViaUi(
   WidgetTester tester, {
   required String barcode,
@@ -339,7 +335,7 @@ Future<void> createStockUnitViaUi(
   await pumpUntilVisible(tester, find.text('条码 $barcode · $unit'));
 }
 
-/// 在库存单位管理页新增可拆配对（source → target）。
+/// 在规格管理页新增拆箱搭配（source → target）。
 Future<void> addStockUnitPairViaUi(
   WidgetTester tester, {
   required String sourceBarcode,
@@ -365,7 +361,7 @@ Future<void> addStockUnitPairViaUi(
   );
 }
 
-/// 库存变动页：在库存单位下拉里选择指定库存单位。
+/// 库存变动页：在规格下拉里选择指定规格。
 Future<void> selectStockUnitInMovement(
   WidgetTester tester, {
   required String productName,
@@ -379,7 +375,7 @@ Future<void> selectStockUnitInMovement(
   await tester.pumpAndSettle();
 }
 
-/// 库存变动页：按库存单位入库并提交。
+/// 库存变动页：按规格入库并提交。
 Future<void> recordStockInboundForStockUnitViaUi(
   WidgetTester tester, {
   required String productName,
@@ -414,7 +410,7 @@ Future<void> recordStockInboundForStockUnitViaUi(
   );
 }
 
-/// 库存详情页：填拆箱单（目标库存单位 → 实点 N → 操作人 / 授权人 / 管理授权码）并确认。
+/// 库存详情页：填拆箱单（拆成： → 实点几瓶 → 操作人 / 授权人 / 管理授权码）并确认。
 Future<void> recordStockUnpackViaUi(
   WidgetTester tester, {
   required String productName,
@@ -430,6 +426,14 @@ Future<void> recordStockUnpackViaUi(
   await pumpUntilVisible(
     tester,
     find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+  );
+  expect(find.text('从：'), findsOneWidget);
+  expect(find.text('拆成：'), findsOneWidget);
+  await revealFinder(tester, find.text('实点几瓶'));
+  expect(find.text('实点几瓶'), findsOneWidget);
+  expect(
+    find.byKey(const ValueKey<String>('stock-unpack-flow-hint')),
+    findsOneWidget,
   );
   await tapByKey(tester, 'stock-unpack-target-field');
   await tester.tap(
@@ -450,7 +454,7 @@ Future<void> recordStockUnpackViaUi(
   );
 }
 
-/// 断言库存页某库存单位的当前库存文本（如「10 条」）。
+/// 断言库存页某规格的当前库存文本（如「10 条」）。
 Future<void> expectStockQuantity(
   WidgetTester tester,
   String stockUnitId,

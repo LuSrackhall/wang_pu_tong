@@ -2,7 +2,7 @@
 //
 // 走真实 App（app.main()）与真实 SQLite 账本（getApplicationSupportDirectory 下
 // wang_pu_tong_ledger.db），不 override 任何 provider。
-// 覆盖 §5 拆箱单原子事件：库存单位 箱/瓶、可拆配对 箱→瓶 → 入库 10 箱 →
+// 覆盖 §5 拆箱单原子事件：规格 箱/瓶、拆箱搭配 箱→瓶 → 入库 10 箱 →
 // 拆箱单 箱→瓶 实点 24（9 箱 / 24 瓶）→ 拆箱单 箱→瓶 实点 0（空箱全损，必填
 // 备注）→ 拆箱单流水与实点 N 逐条可查。
 
@@ -43,7 +43,7 @@ void main() {
       await openShiftFromCheckout(tester, operatorId: '店员', openingCash: '0');
     });
 
-    await driver.step('新建商品娃哈哈（水）并建库存单位 箱 / 瓶', () async {
+    await driver.step('新建商品娃哈哈（水）并建规格 箱 / 瓶', () async {
       await createProductViaUi(
         tester,
         sku: _sku,
@@ -75,7 +75,7 @@ void main() {
       bottleId = stockUnitIdByBarcode(events, _barcodeBottle);
     });
 
-    await driver.step('建可拆配对：箱 → 瓶', () async {
+    await driver.step('添加拆箱搭配：箱 → 瓶', () async {
       await openStockUnitPageViaUi(tester, _productName);
       await addStockUnitPairViaUi(
         tester,
