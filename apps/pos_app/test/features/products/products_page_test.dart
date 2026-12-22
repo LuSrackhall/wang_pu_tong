@@ -112,6 +112,9 @@ void main() {
     expect(find.textContaining('操作人：王五'), findsOneWidget);
     expect(find.text('暂无改价记录'), findsNothing);
 
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
     await tester.tap(find.byKey(const ValueKey<String>('product-edit')));
     await tester.pumpAndSettle();
     await tester.enterText(
