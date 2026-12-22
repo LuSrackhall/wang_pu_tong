@@ -4,6 +4,8 @@
 
 LLM 用户视角 E2E GitHub Issue 记录沿用本表：`triage bead` 列填 GitHub Issue 编号（如 `#123`），`判定` 列填 github-issue-triage 的 verdict，`后续 bead` 列填后续处理/bead。新记录追加到表尾，已有 14 行不动。
 
+`设计/体验质疑` 为第四种发现类型：不套 defect 六值 verdict，按 `enhancement｜功能增强` 产品评估；`判定` 列记法填 `产品评估`（`enhancement｜功能增强` 产品评估）。
+
 | 日期 | LLM run | triage bead | 判定 | 后续 bead | 结论 |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-16 | 本机 agent 驱动 macOS desktop 走查（审计 wpt-ykvb，无 GitHub run 链接） | 待创建 | 待判定 | — | 待办 |
@@ -62,7 +64,7 @@ LLM 用户视角 E2E GitHub Issue 记录沿用本表：`triage bead` 列填 GitH
 - 日期：YYYY-MM-DD
 - LLM run：LLM 用户视角 E2E 的 run 链接或 run id
 - triage bead：LLM 用户视角 E2E GitHub Issue 记录填 GitHub Issue 编号（如 `#123`）
-- 判定：LLM 用户视角 E2E GitHub Issue 记录填 github-issue-triage 的 verdict
+- 判定：LLM 用户视角 E2E GitHub Issue 记录填 github-issue-triage 的 verdict；`设计/体验质疑`（第四种发现类型）不套 defect 六值 verdict，判定列记 `产品评估`（`enhancement｜功能增强` 产品评估）
 - 后续 bead：LLM 用户视角 E2E GitHub Issue 记录填后续处理/bead
 - 结论：已判定 / 待办
 

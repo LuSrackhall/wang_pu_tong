@@ -288,8 +288,8 @@ LLM 用户视角 E2E 只负责「把问题说清楚」：report.md / report.json
 
 1. 下载 LLM run 的 artifact `e2e-llm-<run_id>-<run_attempt>`，取出 `report.md` 与 `report.json`（四节固定标题：`## 建议固化的路径` / `## 过期应删的用例` / `## 应修的缺口` / `## 设计/体验质疑`）。
 2. GitHub Issue 入口：报告交回后逐条建 GitHub Issue——用 `dart run tools/e2e_llm/file_issue.dart <report.json> --run-url https://github.com/<owner>/<repo>/actions/runs/<run_id>`（或 `.github/ISSUE_TEMPLATE/llm_user_perspective.yml` 模板）；标题 `[LLM 用户视角] ...`，正文六要素（run 链接、场景卡/平台、现象、步骤、复现、证据），两个标签（`source:llm-user-perspective｜LLM 用户视角来源` + `needs-triage｜待分诊`）。
-3. 用 `github-issue-triage` + `docs/e2e/llm-issue-triage-rubric.md` 分诊：先按 report 的 steps 在 main 上独立复现（issue-triager），再按固定 verdict / priority / recommended_next_action 词表判定。
-4. 按固定词表映射处理：reproduced → fix；not_reproduced → test_hardening；needs_info → ask_reporter；not_a_bug → 解释清楚后 close；duplicate → 关联原 issue 关闭；security_sensitive → 安全流程；建议类 → enhancement 产品评估。
+3. 用 `github-issue-triage` + `docs/e2e/llm-issue-triage-rubric.md` 分诊：先按 report 的 steps 在 main 上独立复现（issue-triager），再按固定 verdict / priority / recommended_next_action 词表判定。发现类型为「设计/体验质疑」的 Issue 属第四种发现类型：不套 defect 六值 verdict、不做「按 steps 在 main 独立复现」，按 `enhancement｜功能增强` 产品评估。
+4. 按固定词表映射处理：reproduced → fix；not_reproduced → test_hardening；needs_info → ask_reporter；not_a_bug → 解释清楚后 close；duplicate → 关联原 issue 关闭；security_sensitive → 安全流程；建议类 → enhancement 产品评估；设计/体验质疑 → enhancement｜功能增强 产品评估。
 5. 关闭前必须评论解释（即使 not_a_bug）。
 6. 判定与后续记入 [loop-records.md](./e2e/loop-records.md) 的固定表（`日期 | LLM run | triage bead | 判定 | 后续 bead | 结论`）。
 

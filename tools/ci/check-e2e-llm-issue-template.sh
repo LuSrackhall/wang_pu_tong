@@ -71,6 +71,26 @@ for id in finding-type run-url scenario-platform symptom steps repro evidence pr
   fi
 done
 
+finding_options="$(awk '
+  /^    id: finding-type[[:space:]]*$/ { in_finding = 1; next }
+  in_finding && /^      options:[[:space:]]*$/ { in_options = 1; next }
+  in_options && /^        - / { sub(/^        - /, ""); print; next }
+  in_options { exit }
+' "$template")"
+
+if ! grep -qx '设计/体验质疑' <<<"$finding_options"; then
+  fail "finding-type dropdown missing option: 设计/体验质疑"
+fi
+
+finding_option_count="$(printf '%s\n' "$finding_options" | sed '/^$/d' | wc -l | tr -d ' ')"
+if [ "$finding_option_count" -ne 4 ]; then
+  fail "finding-type dropdown must have 4 options (got $finding_option_count)"
+fi
+
+if [ "$(printf '%s\n' "$finding_options" | sed -n '4p')" != "设计/体验质疑" ]; then
+  fail "finding-type dropdown 第 4 个 option must be 设计/体验质疑"
+fi
+
 if grep -Eq '^[[:space:]]+id:[[:space:]]*contact[[:space:]]*$' "$template"; then
   fail "template must not contain contact input"
 fi

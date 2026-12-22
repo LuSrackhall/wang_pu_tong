@@ -6,7 +6,7 @@
 
 ## 适用范围
 
-`source:llm-user-perspective｜LLM 用户视角来源` 标签的 `[LLM 用户视角]` Issue（来自 LLM 用户视角 E2E 的 report.md / report.json 发现）。发现类型包括：应修的缺口、建议固化的路径、过期应删的用例；建议类也要接（→ `enhancement｜功能增强` 产品评估，不套 defect verdict）。
+`source:llm-user-perspective｜LLM 用户视角来源` 标签的 `[LLM 用户视角]` Issue（来自 LLM 用户视角 E2E 的 report.md / report.json 发现）。发现类型包括：应修的缺口、建议固化的路径、过期应删的用例、设计/体验质疑（第四种发现类型）。设计/体验质疑不套 defect 的六值 verdict，按 `enhancement｜功能增强` 产品评估（沿用 :44），不做「按 steps 在 main 独立复现」。建议类也要接（→ `enhancement｜功能增强` 产品评估，不套 defect verdict）。
 
 ## 输入
 
@@ -17,7 +17,7 @@
 
 ## 分诊步骤
 
-1. **第一步：按 report 的 steps 在 main 上独立复现（issue-triager）**。从 main 最新 commit 出发，按 Issue 的步骤逐条执行；不得使用 PR 分支，不得只信报告。记录 commit、命令、结果。
+1. **第一步：按 report 的 steps 在 main 上独立复现（issue-triager）**。从 main 最新 commit 出发，按 Issue 的步骤逐条执行；不得使用 PR 分支，不得只信报告。记录 commit、命令、结果。**例外：发现类型为「设计/体验质疑」的 Issue 不做本步「按 steps 在 main 独立复现」，直接按 `enhancement｜功能增强` 产品评估。**
 2. **查重**：搜索相同现象或相同诉求的既有 Issue；确认为重复时判 `duplicate`，关联原 Issue 后关闭。
 3. **判定 verdict**：按下方「Verdict 映射」选择唯一 verdict。
 4. **确定 priority**：`reproduced` / `not_reproduced` 按业务影响定级；其余 verdict 默认 `p3`（`security_sensitive` 可 `p0`/`p1`）。priority 取值 `p0` | `p1` | `p2` | `p3`。
@@ -41,9 +41,11 @@
 | `duplicate` | 重复反馈 | 与既有 Issue 现象或诉求一致 | `close`（关联原 issue） |
 | `security_sensitive` | 疑似安全或隐私问题 | 涉及密钥、顾客数据、账目泄露或越权 | `security_process` |
 
-词表映射：`reproduced` → `fix`；`not_reproduced` → `test_hardening`；`needs_info` → `ask_reporter`；`not_a_bug` → `close`（解释清楚）；`duplicate` → 关联原 issue 后 `close`；`security_sensitive` → `security_process`；建议类 → `enhancement｜功能增强` 产品评估。
+词表映射：`reproduced` → `fix`；`not_reproduced` → `test_hardening`；`needs_info` → `ask_reporter`；`not_a_bug` → `close`（解释清楚）；`duplicate` → 关联原 issue 后 `close`；`security_sensitive` → `security_process`；建议类 → `enhancement｜功能增强` 产品评估；设计/体验质疑 → `enhancement｜功能增强` 产品评估。
 
 建议类 → `enhancement｜功能增强` 产品评估（不套 defect verdict）。
+
+设计/体验质疑 → `enhancement｜功能增强` 产品评估（不套 defect 六值 verdict，不做「按 steps 在 main 独立复现」）。
 
 ## Priority 映射
 
