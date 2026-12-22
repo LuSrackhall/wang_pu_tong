@@ -2,9 +2,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../products/product_editor_page.dart';
 import 'application/stock_controller.dart';
 import 'data/stock_repository.dart';
 import 'stock_formatters.dart';
+import 'widgets/stock_empty_action_view.dart';
 
 /// 库存变动录入页：入库、出库或盘点。
 class StockMovementPage extends ConsumerStatefulWidget {
@@ -64,11 +66,25 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
           ),
         ),
         data: (List<StockItem> list) => list.isEmpty
-            ? const Center(
-                child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('暂无库存单位，请先在商品详情页的“库存单位”中建档。'),
-                ),
+            ? StockEmptyActionView(
+                title: '还没有商品',
+                message: '先新建一个商品，再回来入库或盘点。',
+                actions: <StockEmptyAction>[
+                  StockEmptyAction(
+                    label: '新建商品',
+                    key: const ValueKey<String>(
+                      'stock-empty-create-product-button',
+                    ),
+                    onPressed: () async {
+                      await Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ProductEditorPage(),
+                        ),
+                      );
+                      ref.invalidate(stockProvider);
+                    },
+                  ),
+                ],
               )
             : _buildForm(context, list),
       ),

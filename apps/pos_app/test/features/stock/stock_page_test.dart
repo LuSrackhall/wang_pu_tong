@@ -3,11 +3,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/products/data/product_repository_provider.dart';
+import 'package:pos_app/features/products/product_detail_page.dart';
+import 'package:pos_app/features/products/product_editor_page.dart';
+import 'package:pos_app/features/scanner/barcode_scan_capability.dart';
 import 'package:pos_app/features/stock/data/stock_repository.dart';
 import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
+import 'package:pos_app/features/stock/stock_movement_page.dart';
 import 'package:pos_app/features/stock/stock_page.dart';
+import 'package:pos_app/features/stock/widgets/stock_empty_action_view.dart';
 
 void main() {
   late SqliteEventStore store;
@@ -65,6 +72,11 @@ void main() {
       ProviderScope(
         overrides: [
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+          productRepositoryProvider.overrideWith((Ref ref) async => products),
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          barcodeScanPlatformProvider.overrideWithValue(
+            const BarcodeScanPlatform(),
+          ),
         ],
         child: const MaterialApp(home: StockPage()),
       ),
@@ -250,7 +262,35 @@ void main() {
 
   testWidgets('无商品时显示空态引导', (WidgetTester tester) async {
     await pumpStockPage(tester);
-    expect(find.text('暂无库存单位'), findsOneWidget);
-    expect(find.textContaining('请先在商品详情页的“库存单位”中建档'), findsOneWidget);
+
+    expect(find.byType(StockEmptyActionView), findsOneWidget);
+    expect(find.text('还没有商品'), findsOneWidget);
+    expect(find.text('先新建一个商品，再回来入库或盘点。'), findsOneWidget);
+    expect(find.text('暂无库存单位'), findsNothing);
+    expect(find.textContaining('请先在商品详情页的“库存单位”中建档'), findsNothing);
+    expect(find.byType(ProductDetailPage), findsNothing);
+
+    final Finder createButton = find.byKey(
+      const ValueKey<String>('stock-empty-create-product-button'),
+    );
+    final Finder movementButton = find.byKey(
+      const ValueKey<String>('stock-empty-record-movement-button'),
+    );
+    expect(createButton, findsOneWidget);
+    expect(movementButton, findsOneWidget);
+    expect(tester.widget<FilledButton>(createButton).onPressed, isNotNull);
+    expect(tester.widget<FilledButton>(movementButton).onPressed, isNotNull);
+
+    await tester.tap(createButton);
+    await tester.pumpAndSettle();
+    expect(find.byType(ProductEditorPage), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(movementButton);
+    await tester.pumpAndSettle();
+    expect(find.byType(StockMovementPage), findsOneWidget);
+    expect(find.text('录入库存变动'), findsOneWidget);
   });
 }
