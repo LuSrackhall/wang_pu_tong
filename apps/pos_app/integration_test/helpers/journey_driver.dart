@@ -433,11 +433,7 @@ Future<void> recordStockUnpackViaUi(
     findsOneWidget,
   );
   await tapByKey(tester, 'stock-unpack-target-field');
-  await tester.tap(
-    find
-        .text(stockUnitOptionLabel(productName, targetBarcode, targetUnit))
-        .last,
-  );
+  await tester.tap(find.text('$targetUnit（条码 $targetBarcode）').last);
   await tester.pumpAndSettle();
   await enterTextByKey(tester, 'stock-unpack-actual-qty-field', actualQty);
   await enterTextByKey(tester, 'stock-unpack-note-field', note);
