@@ -39,6 +39,23 @@ class _CloseShiftDialogHostState extends State<_CloseShiftDialogHost> {
   }
 }
 
+class _OpenShiftDialogHost extends StatelessWidget {
+  const _OpenShiftDialogHost();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: FilledButton(
+          key: const ValueKey<String>('open-open-shift-dialog'),
+          onPressed: () => showOpenShiftDialog(context),
+          child: const Text('打开开班对话框'),
+        ),
+      ),
+    );
+  }
+}
+
 Future<_CloseShiftDialogHostState> _open(
   WidgetTester tester, {
   required Money expectedCash,
@@ -53,6 +70,15 @@ Future<_CloseShiftDialogHostState> _open(
   return tester.state<_CloseShiftDialogHostState>(
     find.byType(_CloseShiftDialogHost),
   );
+}
+
+void _usePhoneKeyboardViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(402 * 3, 874 * 3);
+  tester.view.devicePixelRatio = 3.0;
+  tester.view.viewInsets = const FakeViewPadding(bottom: 500 * 3);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetViewInsets);
 }
 
 void main() {
@@ -157,5 +183,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.result, isNotNull);
     expect(state.result!.closingCash, Money.fromYuan(507));
+  });
+
+  testWidgets('小屏键盘弹起时开班对话框可滚动不溢出', (WidgetTester tester) async {
+    _usePhoneKeyboardViewport(tester);
+    await tester.pumpWidget(const MaterialApp(home: _OpenShiftDialogHost()));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('open-open-shift-dialog')),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('shift-open-cash')),
+      '200',
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('小屏键盘弹起时关班对话框可滚动不溢出', (WidgetTester tester) async {
+    _usePhoneKeyboardViewport(tester);
+    await _open(tester, expectedCash: Money.fromYuan(507));
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('shift-close-cash')),
+      '500',
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey<String>('shift-close-submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('现金差异确认'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
