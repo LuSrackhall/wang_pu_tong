@@ -203,6 +203,42 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  android-smoke:
+    name: Edge / Android 安装启动冒烟
+    needs: [gate, android]
+    if: needs.gate.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Download Android edge artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: edge-android
+          path: dist
+
+      - name: Enable KVM
+        shell: bash
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install and launch Android edge APK smoke
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash "$GITHUB_WORKSPACE/tools/ci/android-edge-smoke.sh" "$GITHUB_WORKSPACE/dist"
+
   windows:
     name: Edge / Windows
     needs: gate
@@ -216,7 +252,7 @@ jobs:
 
   publish:
     name: Edge / Publish pre-release
-    needs: [gate, android, windows]
+    needs: [gate, android, android-smoke, windows]
     if: needs.gate.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     permissions:

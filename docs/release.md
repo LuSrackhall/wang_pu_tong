@@ -66,6 +66,8 @@ gh workflow run release.yml --repo <owner>/<repo> -f tag=vX.Y.Z
 
 `edge.yml` 的 Android job 在构建前解码密钥库到 `$RUNNER_TEMP`，生成 `apps/pos_app/android/key.properties`；`apps/pos_app/android/app/build.gradle.kts` 检测到该文件时使用 release 签名配置，否则回退 debug 签名并在构建日志与 `BUILD-INFO.txt` 中标注。stable 提升的是 edge 同一批签名产物，不会重新签名。
 
+Android edge 产物另在 `edge.yml` 的 `android-smoke` job 做安装启动冒烟（`tools/ci/android-edge-smoke.sh`）：Android 模拟器上全新安装 APK 启动并断言首屏「扫码或输入条码」出现；随后把 v4 时代旧库放进应用数据目录覆盖安装启动，确认旧库在 v5 迁移中自动重置后仍能到首屏。冒烟失败时 `publish` 不出包。
+
 ### Windows（已接入 edge.yml）
 
 Windows 客户端仅支持 Windows 10/11 x64。安装包与便携包都随包内置 Microsoft 官方签发的

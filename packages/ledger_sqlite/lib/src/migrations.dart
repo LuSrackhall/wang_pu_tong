@@ -3,8 +3,8 @@ import 'package:sqlite3/sqlite3.dart';
 /// 账本数据库当前 schema 版本，存储在 SQLite 的 `user_version` pragma 中。
 ///
 /// v5：库存模型重构新基线——W1–W4 包装形态回退后的新 schema（含
-/// projection_stock_units / projection_stock_unit_pairs 投影表），
-/// 无迁移，新库从零建。
+/// projection_stock_units / projection_stock_unit_pairs 投影表）。
+/// 旧 v1–v4 库与 v5 不兼容、无数据迁移：迁移时整库重置为新库（旧数据清空）。
 const int ledgerSchemaVersion = 5;
 
 const List<String> _migrationV1 = <String>[
@@ -80,6 +80,39 @@ CREATE TABLE IF NOT EXISTS sync_gaps (
 ''',
 ];
 
+/// 旧 v1–v4 账本的投影表是否还是新库存模型之前的旧结构。
+///
+/// v4 的 projection_stock_movements 只有 product_id、没有 stock_unit_id；
+/// v5 的 _ensureSchema 会在它上面建 stock_unit_id 索引时直接报
+/// `no such column: stock_unit_id`。命中该结构即视为无法原地升级的旧库。
+bool _hasLegacyProjectionSchema(Database db) {
+  final table = db.select(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'projection_stock_movements'",
+  );
+  if (table.isEmpty) {
+    return false;
+  }
+  final columns = db
+      .select('PRAGMA table_info(projection_stock_movements)')
+      .map((row) => row['name'] as String)
+      .toSet();
+  return !columns.contains('stock_unit_id');
+}
+
+/// 把 v5 之前的旧账本整库清空，按新库重建（ADR-0010：无数据迁移）。
+void _resetLegacyLedgerDatabase(Database db) {
+  final tableNames = db
+      .select(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+      )
+      .map((row) => row['name'] as String)
+      .toList(growable: false);
+  for (final name in tableNames) {
+    db.execute('DROP TABLE IF EXISTS "$name"');
+  }
+  db.userVersion = 0;
+}
+
 /// 应用待执行的 schema 迁移，可安全重复调用。
 ///
 /// [targetVersion] 默认迁移到最新版本；测试和排查时可只迁移到指定版本。
@@ -101,6 +134,14 @@ void migrateLedgerDatabase(
   }
   db.execute('BEGIN IMMEDIATE');
   try {
+    if (version > 0 &&
+        version < ledgerSchemaVersion &&
+        targetVersion >= ledgerSchemaVersion &&
+        _hasLegacyProjectionSchema(db)) {
+      // v5 是库存模型重构新基线：旧 v1–v4 投影结构不兼容，整库重置为新库。
+      _resetLegacyLedgerDatabase(db);
+      version = 0;
+    }
     if (version < 1 && targetVersion >= 1) {
       for (final statement in _migrationV1) {
         db.execute(statement);

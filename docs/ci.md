@@ -52,6 +52,10 @@ E2E 各工作流为独立 workflow，不改 `.github/workflows/ci.yml`，不改�
 
 **Edge 发布门禁**：`edge.yml` 不只看触发本次运行的单个 `workflow_run.conclusion`。`gate` job 用 GitHub API 按 `github.event.workflow_run.head_sha` 查询同一 `head_sha` 的 `CI`、`E2E / Android`、`E2E / Windows` 三条 workflow 最新结论（每条取 `created_at` 最新的一次 run），三条全部 `success` 才输出 `should_run=true` 放行 `android`、`windows`、`publish` job；任意一条非 `success` 则 `should_run=false` 跳过构建与发布。`workflow_dispatch` 保留手动直发（不经过查询）。
 
+**Edge Android 安装启动冒烟**：`edge.yml` 的 `android-smoke` job 下载 `edge-android` 产物，在 Android 模拟器上用 `tools/ci/android-edge-smoke.sh` 依次验证：全新安装 APK 启动后首屏出现「扫码或输入条码」，以及把 v4 旧库放入应用数据目录后覆盖安装启动仍能到首屏（v5 迁移自动重置旧库）。`publish` 依赖它，冒烟失败不出包。
+
+**门禁盲区记录（2026-12-22）**：无用户≠不用覆盖旧安装，用户本人就是旧版用户。Edge Android 此前只有 build 没有安装启动冒烟、E2E 全是全新模拟器 fresh install，漏掉了 c988776 的 ledger schema v4→v5 无迁移导致旧机覆盖安装后界面加载不出来的 P0；已补 v4→v5 开库回归测试与上述 Android edge 安装启动冒烟。
+
 ## 分支保护（main）
 
 必须在 GitHub 仓库 **Settings → Branches → Branch protection rules** 为 `main` 配置以下规则：
