@@ -64,7 +64,8 @@ dart run tools/e2e_llm/run_e2e.dart \
 1. 先 `dart run tools/e2e_llm/e2e_tool.dart observe` 读语义树 + 截图（用 Read 看 PNG）。
 2. 再 `dart run tools/e2e_llm/e2e_tool.dart act <tap|input|scroll|back|wait|done> ...` 执行单个动作；
    每 act 一次计 1 步，`e2e_tool.dart` 在超预算时提示并停。
-3. 走查结束用 Write 写 `report.agent.json`（四固定小节 + summary，含 `design_questions` 数组）。
+3. 走查结束用 Write 写 `report.agent.json`（四固定小节 + summary，含 `design_questions` 数组与顶层 `design_conclusion` 结论对象）。
+   `design_questions` 每项 title/why/steps/repro；`design_conclusion` 为 `{verdict, complexity, reason}`（判定口径见 `docs/e2e.md`「设计/体验结论判定口径」）。
 
 `e2e_tool.dart` 复用 `vm_service_client.dart` + `semantics.dart` 读语义树、用
 `WidgetsBinding.instance.handlePointerEvent` 注入点击/滚动、用 `flutter/textinput` 频道注入文本。
@@ -74,9 +75,9 @@ dart run tools/e2e_llm/run_e2e.dart \
 - `trajectory.jsonl` — 每一步的 thought / action / result / screenshot
 - `screenshots/step-NNN.png` — 每一步的截图（仅截图成功时生成；失败时 observe 输出「截图：不可用」并给出原因与重试命令，不写 `last_screenshot` 路径）
 - `observations/step-NNN.json|txt` — 每一步的语义树（原始节点 JSON + 摘要文本）
-- `report.agent.json` — CLI 写下的最终报告（四数组 + summary）
+- `report.agent.json` — CLI 写下的最终报告（四数组 + summary + `design_conclusion`）
 - `report.md` — 四固定小节：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`、`## 设计/体验质疑`（+ `## 未验证`）
-- `report.json` — 同四数组（每项 title/why/steps/repro）+ summary + unverified
+- `report.json` — 同四数组（每项 title/why/steps/repro）+ summary + unverified + 顶层 `design_conclusion`（`{verdict, complexity, reason}`）
 - `run-meta.json` — run_id、sha、model、agent_cli、goal、start/end、steps_used、outcome
 - `logs/run.log` — 脱敏后的运行日志（无 key）
 
@@ -88,6 +89,8 @@ dart run tools/e2e_llm/run_e2e.dart \
 ## 城市 triage：GitHub Issue 入口
 
 走查结束后，LLM 用户视角 E2E 只负责把问题说清楚：report.md / report.json 记录现象、步骤、证据、复现，报告交回城市（Gas City）后逐条建 GitHub Issue。用 `file_issue.dart` 从 `report.json` 为每条发现创建 GitHub Issue：
+
+「设计/体验质疑」的固定定义：LLM 用户视角 E2E 报告对流程设计或体验的质疑，落在 `design_questions` 字段与 `## 设计/体验质疑` 固定小节；全链路：report → file_issue → triage → loop-records。
 
 ```bash
 dart run tools/e2e_llm/file_issue.dart e2e-artifacts/llm/<run_id>/report.json \

@@ -140,6 +140,14 @@
 - `report.md` 必须含四节固定标题：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`、`## 设计/体验质疑`；`report.json` 同四数组，每项含 title/why/steps/repro。
 - 末尾把 report 摘要写入 `$GITHUB_STEP_SUMMARY`（含上述四个固定小节标题）。
 
+### 「设计/体验质疑」固定定义与全链路
+
+「设计/体验质疑」的固定定义：LLM 用户视角 E2E 报告对流程设计或体验的质疑，落在 report.agent.json / report.json 的 `design_questions` 数组（每项 title/why/steps/repro）与 report.md 的 `## 设计/体验质疑` 固定小节；全链路：report → file_issue → triage → loop-records。
+
+`design_questions` 是 report.agent.json / report.json 的数组字段：每项 `{title, why, steps, repro}`；`report.md` 的 `## 设计/体验质疑` 固定小节排在 `## 应修的缺口` 之后，空数组时写「（本次走查未提出）」。
+
+全链路各环节：report（`design_questions` 字段与 `## 设计/体验质疑` 固定小节）→ file_issue（`- 发现类型：设计/体验质疑` 的 GitHub Issue 草稿）→ triage（`docs/e2e/llm-issue-triage-rubric.md` 的第四种发现类型，按 `enhancement｜功能增强` 产品评估）→ loop-records（`docs/e2e/loop-records.md` 的判定记法）。
+
 ### 设计/体验结论判定口径
 
 `design_conclusion` 是 report.agent.json / report.json 的顶层对象：`{"verdict": "reasonable|questionable|unreasonable|not_evaluated", "complexity": "simple|acceptable|complex|not_evaluated", "reason": "一句话"}`。`report.md` 的 `- 设计结论：<verdict>（复杂度：<complexity>）` 行同步呈现（有 reason 时附 ` — <reason>`）。

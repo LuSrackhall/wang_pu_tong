@@ -115,8 +115,22 @@ fi
 
 if [ ! -f "$e2e_doc" ]; then
   fail "missing docs/e2e.md"
-elif ! grep -q 'GitHub Issue 入口' "$e2e_doc"; then
-  fail "docs/e2e.md missing GitHub Issue 入口"
+else
+  if ! grep -q 'GitHub Issue 入口' "$e2e_doc"; then
+    fail "docs/e2e.md missing GitHub Issue 入口"
+  fi
+  if ! grep -qF '「设计/体验质疑」的固定定义' "$e2e_doc"; then
+    fail "docs/e2e.md missing 设计/体验质疑 固定定义"
+  fi
+  if ! grep -qF 'report → file_issue → triage → loop-records' "$e2e_doc"; then
+    fail "docs/e2e.md missing 设计/体验质疑 全链路说明"
+  fi
+  if ! grep -qF 'design_questions' "$e2e_doc" || ! grep -qF 'design_conclusion' "$e2e_doc"; then
+    fail "docs/e2e.md missing design_questions / design_conclusion 说明"
+  fi
+  if grep -qF '三节固定' "$e2e_doc"; then
+    fail "docs/e2e.md still contains 三节固定"
+  fi
 fi
 
 if [ "$failed" -ne 0 ]; then

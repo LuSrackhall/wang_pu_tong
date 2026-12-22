@@ -451,6 +451,11 @@ Future<void> main() async {
         'repro': 'checkout_page.dart:1',
       },
     ],
+    'design_conclusion': <String, Object?>{
+      'verdict': 'questionable',
+      'complexity': 'acceptable',
+      'reason': '步骤偏多',
+    },
     'unverified': <Object?>['摄像头真扫码不作为 E2E 的验收项：用模拟条码数据代替（在扫描结果入口注入条码样本）'],
   };
   final String followup = renderFollowupMarkdown(
@@ -928,6 +933,46 @@ Future<void> main() async {
   } finally {
     fileIssueTmp.deleteSync(recursive: true);
   }
+
+  // 12) R-7 文档与自检闭环：全链路 grep 与固定定义/全链路说明、四节表述。
+  const List<String> designQuestionFiles = <String>[
+    'docs/e2e.md',
+    'tools/e2e_llm/README.md',
+    'docs/e2e/llm-issue-triage-rubric.md',
+    'tools/e2e_llm/report_writer.dart',
+    'tools/e2e_llm/prompt.dart',
+    'tools/e2e_llm/file_issue.dart',
+    'tools/e2e_llm/followup.dart',
+  ];
+  for (final String path in designQuestionFiles) {
+    _check(
+      File(path).readAsStringSync().contains('设计/体验质疑'),
+      '文档与自检闭环：$path 含「设计/体验质疑」',
+    );
+  }
+  final String e2eDoc = File('docs/e2e.md').readAsStringSync();
+  _check(
+    e2eDoc.contains('「设计/体验质疑」的固定定义') &&
+        e2eDoc.contains('report → file_issue → triage → loop-records'),
+    '文档与自检闭环：docs/e2e.md 有固定定义与全链路说明',
+  );
+  _check(
+    e2eDoc.contains('design_questions') && e2eDoc.contains('design_conclusion'),
+    '文档与自检闭环：docs/e2e.md 含 design_questions / design_conclusion 说明',
+  );
+  _check(
+    e2eDoc.contains('四节固定标题') &&
+        !e2eDoc.contains('三节固定') &&
+        !e2eDoc.contains('三固定小节'),
+    '文档与自检闭环：docs/e2e.md 四节表述无矛盾',
+  );
+  final String e2eReadme = File('tools/e2e_llm/README.md').readAsStringSync();
+  _check(
+    e2eReadme.contains('design_questions') &&
+        e2eReadme.contains('design_conclusion') &&
+        e2eReadme.contains('「设计/体验质疑」的固定定义'),
+    '文档与自检闭环：README 含 design_questions / design_conclusion 与固定定义说明',
+  );
 
   if (_failures > 0) {
     stderr.writeln('SELF-CHECK FAILED: $_failures');
