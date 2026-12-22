@@ -49,6 +49,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
   late final TextEditingController _unitController;
   late final TextEditingController _priceController;
   late final TextEditingController _initialStockController;
+  final List<_ProductSpecDraft> _specDrafts = <_ProductSpecDraft>[];
   bool _submitting = false;
   bool _skuScanArmed = false;
   String? _scannerError;
@@ -93,6 +94,9 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     _unitController.dispose();
     _priceController.dispose();
     _initialStockController.dispose();
+    for (final _ProductSpecDraft draft in _specDrafts) {
+      draft.dispose();
+    }
     super.dispose();
   }
 
@@ -218,6 +222,27 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
               ),
               const SizedBox(height: 16),
               ExpansionTile(
+                key: const ValueKey<String>('product-add-spec-entry'),
+                title: const Text('添加规格（可选）'),
+                initiallyExpanded: false,
+                children: <Widget>[
+                  for (int index = 0; index < _specDrafts.length; index++)
+                    _buildSpecRow(index),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      key: const ValueKey<String>(
+                        'product-add-spec-add-button',
+                      ),
+                      onPressed: _addSpecRow,
+                      icon: const Icon(Icons.add),
+                      label: const Text('添加一行规格'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              ExpansionTile(
                 key: const ValueKey<String>('product-advanced-options'),
                 title: const Text('高级选项（可选）'),
                 initiallyExpanded: false,
@@ -264,7 +289,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                 children: <Widget>[
                   Expanded(
                     child: Text(
-                      '库存单位',
+                      '规格',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
@@ -276,7 +301,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                             StockUnitPage(productId: widget.product!.productId),
                       ),
                     ),
-                    child: const Text('管理库存单位'),
+                    child: const Text('管理规格'),
                   ),
                 ],
               ),
@@ -437,6 +462,64 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     return null;
   }
 
+  void _addSpecRow() {
+    setState(() => _specDrafts.add(_ProductSpecDraft()));
+  }
+
+  void _removeSpecRow(int index) {
+    setState(() => _specDrafts.removeAt(index).dispose());
+  }
+
+  Widget _buildSpecRow(int index) {
+    final _ProductSpecDraft draft = _specDrafts[index];
+    return Padding(
+      key: ValueKey<String>('product-add-spec-row-$index'),
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(
+            child: TextFormField(
+              key: ValueKey<String>('product-add-spec-barcode-$index'),
+              controller: draft.barcodeController,
+              decoration: const InputDecoration(labelText: '条码'),
+              validator: (String? value) =>
+                  (value == null || value.trim().isEmpty) ? '请输入条码' : null,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextFormField(
+              key: ValueKey<String>('product-add-spec-unit-$index'),
+              controller: draft.unitController,
+              decoration: const InputDecoration(labelText: '单位'),
+              validator: (String? value) =>
+                  (value == null || value.trim().isEmpty) ? '请输入单位' : null,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextFormField(
+              key: ValueKey<String>('product-add-spec-price-$index'),
+              controller: draft.priceController,
+              decoration: const InputDecoration(labelText: '售价'),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              validator: _validatePrice,
+            ),
+          ),
+          IconButton(
+            key: ValueKey<String>('product-add-spec-remove-$index'),
+            tooltip: '删除规格',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _removeSpecRow(index),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -463,6 +546,19 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
           initialPrice: Money.tryParseYuan(_priceController.text.trim())!,
           initialStock: num.tryParse(_initialStockController.text.trim()) ?? 0,
         );
+        if (_specDrafts.isNotEmpty) {
+          final stockController = ref.read(stockProvider.notifier);
+          for (final _ProductSpecDraft draft in _specDrafts) {
+            await stockController.createStockUnit(
+              productId: created.productId,
+              barcode: draft.barcodeController.text.trim(),
+              unit: draft.unitController.text.trim(),
+              priceCents: Money.tryParseYuan(
+                draft.priceController.text.trim(),
+              )!.cents,
+            );
+          }
+        }
       }
       if (!mounted) {
         return;
@@ -496,6 +592,18 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
   }
 }
 
+class _ProductSpecDraft {
+  final TextEditingController barcodeController = TextEditingController();
+  final TextEditingController unitController = TextEditingController();
+  final TextEditingController priceController = TextEditingController();
+
+  void dispose() {
+    barcodeController.dispose();
+    unitController.dispose();
+    priceController.dispose();
+  }
+}
+
 class _EditorStockUnitList extends ConsumerWidget {
   const _EditorStockUnitList({required this.productId});
 
@@ -511,9 +619,9 @@ class _EditorStockUnitList extends ConsumerWidget {
         padding: EdgeInsets.all(8),
         child: LinearProgressIndicator(),
       ),
-      error: (Object error, StackTrace stackTrace) => Text('库存单位加载失败：$error'),
+      error: (Object error, StackTrace stackTrace) => Text('规格加载失败：$error'),
       data: (List<StockUnitRecord> list) => list.isEmpty
-          ? const Text('暂无库存单位')
+          ? const Text('暂无规格')
           : Column(
               children: <Widget>[
                 for (final StockUnitRecord unit in list)

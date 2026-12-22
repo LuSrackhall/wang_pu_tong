@@ -93,11 +93,11 @@ class ProductRepository {
     return List<ProductRecord>.unmodifiable(products);
   }
 
-  /// 指定库存单位当前投影库存；负库存照常返回。
+  /// 指定规格当前投影库存；负库存照常返回。
   num stockForStockUnit(String stockUnitId) =>
       _ledger().inventory.stockFor(stockUnitId);
 
-  /// 全部库存单位，按商品、条码与单位排序。
+  /// 全部规格，按商品、条码与单位排序。
   List<StockUnitRecord> listStockUnits() {
     final units = _ledger().stockUnits.stockUnits.values.toList()
       ..sort((a, b) {
@@ -111,7 +111,7 @@ class ProductRepository {
     return List<StockUnitRecord>.unmodifiable(units);
   }
 
-  /// 按条码精确查找库存单位候选。
+  /// 按条码精确查找规格候选。
   List<StockUnitRecord> findStockUnitsByBarcode(String barcode) {
     return _ledger().stockUnits.unitsForBarcode(barcode.trim());
   }
@@ -149,7 +149,7 @@ class ProductRepository {
     );
   }
 
-  /// 商品建档，追加 `product.created` 事件，并自动建立同条码同单位的库存单位。
+  /// 商品建档，追加 `product.created` 事件，并自动建立同条码同单位的规格。
   ///
   /// [initialStock] 大于 0 时追加一条 `stock.moved` 期初库存事件，
   /// 让新建商品可以同时录入期初库存；库存仍由事件投影计算。
@@ -176,7 +176,7 @@ class ProductRepository {
         ) !=
         null) {
       throw StockUnitConflictException(
-        '库存单位已存在：$normalizedSku / $normalizedUnit',
+        '规格已存在：$normalizedSku / $normalizedUnit',
       );
     }
     final productId = newEventId();

@@ -8,7 +8,7 @@ import 'data/stock_repository.dart';
 import 'stock_formatters.dart';
 import 'widgets/stock_empty_action_view.dart';
 
-/// 拆箱单录入页：选源库存单位扫码 → 目标库存单位 → 实点 N → 操作人 /
+/// 拆箱单录入页：选源规格扫码 → 目标规格 → 实点 N → 操作人 /
 /// 授权人 / 备注 → 确认。
 class StockUnpackPage extends ConsumerStatefulWidget {
   const StockUnpackPage({super.key, this.sourceStockUnitId});
@@ -59,7 +59,7 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
         error: (Object error, StackTrace stackTrace) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text('库存单位数据加载失败：$error', textAlign: TextAlign.center),
+            child: Text('规格数据加载失败：$error', textAlign: TextAlign.center),
           ),
         ),
         data: (List<StockItem> list) => list.isEmpty
@@ -139,10 +139,10 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
             initialValue: sourceId,
             isExpanded: true,
             decoration: const InputDecoration(
-              labelText: '源库存单位（扫码）',
+              labelText: '源规格（扫码）',
               border: OutlineInputBorder(),
             ),
-            hint: const Text('选择源库存单位'),
+            hint: const Text('选择源规格'),
             items: <DropdownMenuItem<String>>[
               for (final StockItem item in items)
                 DropdownMenuItem<String>(
@@ -153,7 +153,7 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
                   ),
                 ),
             ],
-            validator: (String? value) => value == null ? '请选择源库存单位' : null,
+            validator: (String? value) => value == null ? '请选择源规格' : null,
             onChanged: (String? value) => setState(() {
               _sourceStockUnitId = value;
               _targetStockUnitId = null;
@@ -165,10 +165,10 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
             initialValue: _targetStockUnitId,
             isExpanded: true,
             decoration: const InputDecoration(
-              labelText: '目标库存单位',
+              labelText: '目标规格',
               border: OutlineInputBorder(),
             ),
-            hint: const Text('选择目标库存单位'),
+            hint: const Text('选择目标规格'),
             items: <DropdownMenuItem<String>>[
               for (final StockItem item in targetCandidates)
                 DropdownMenuItem<String>(
@@ -179,7 +179,7 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
                   ),
                 ),
             ],
-            validator: (String? value) => value == null ? '请选择目标库存单位' : null,
+            validator: (String? value) => value == null ? '请选择目标规格' : null,
             onChanged: (String? value) =>
                 setState(() => _targetStockUnitId = value),
           ),

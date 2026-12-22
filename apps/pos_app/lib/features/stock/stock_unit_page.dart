@@ -22,13 +22,13 @@ class StockUnitPage extends ConsumerWidget {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('库存单位')),
+      appBar: AppBar(title: const Text('规格')),
       body: units.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (Object error, StackTrace stackTrace) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text('库存单位加载失败：$error', textAlign: TextAlign.center),
+            child: Text('规格加载失败：$error', textAlign: TextAlign.center),
           ),
         ),
         data: (List<StockUnitRecord> list) => ListView(
@@ -44,7 +44,7 @@ class StockUnitPage extends ConsumerWidget {
         key: const ValueKey<String>('stock-unit-add-button'),
         onPressed: () => _openEditor(context, ref),
         icon: const Icon(Icons.add),
-        label: const Text('新增库存单位'),
+        label: const Text('添加规格'),
       ),
     );
   }
@@ -327,7 +327,7 @@ class _StockUnitPairDialogState extends State<_StockUnitPairDialog> {
           DropdownButtonFormField<String>(
             key: const ValueKey<String>('stock-unit-pair-source-field'),
             initialValue: _sourceStockUnitId,
-            decoration: const InputDecoration(labelText: '源库存单位'),
+            decoration: const InputDecoration(labelText: '源规格'),
             items: <DropdownMenuItem<String>>[
               for (final StockUnitRecord unit in widget.units)
                 DropdownMenuItem<String>(
@@ -342,7 +342,7 @@ class _StockUnitPairDialogState extends State<_StockUnitPairDialog> {
           DropdownButtonFormField<String>(
             key: const ValueKey<String>('stock-unit-pair-target-field'),
             initialValue: _targetStockUnitId,
-            decoration: const InputDecoration(labelText: '目标库存单位'),
+            decoration: const InputDecoration(labelText: '目标规格'),
             items: <DropdownMenuItem<String>>[
               for (final StockUnitRecord unit in widget.units)
                 DropdownMenuItem<String>(
@@ -430,7 +430,7 @@ class _StockUnitDialogState extends State<_StockUnitDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.unit == null ? '新增库存单位' : '编辑库存单位'),
+      title: Text(widget.unit == null ? '添加规格' : '编辑规格'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[

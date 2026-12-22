@@ -10,7 +10,7 @@ import 'stock_formatters.dart';
 import 'stock_movement_page.dart';
 import 'stock_unpack_page.dart';
 
-/// 库存单位详情页：当前投影库存、负库存提示与完整库存流水。
+/// 规格详情页：当前投影库存、负库存提示与完整库存流水。
 class StockDetailPage extends ConsumerWidget {
   const StockDetailPage({super.key, required this.stockUnitId});
 
@@ -41,7 +41,7 @@ class StockDetailPage extends ConsumerWidget {
           ),
         ),
         data: (StockItem? value) => value == null
-            ? const Center(child: Text('库存单位不存在或已被移除'))
+            ? const Center(child: Text('规格不存在或已被移除'))
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: <Widget>[
@@ -303,8 +303,8 @@ class _StockUnpackCard extends StatelessWidget {
             ),
             Text('时间：${formatStockDateTime(record.occurredAt)}'),
             Text('商品：$productName'),
-            Text('源库存单位：$sourceLabel'),
-            Text('目标库存单位：$targetLabel'),
+            Text('源规格：$sourceLabel'),
+            Text('目标规格：$targetLabel'),
             Text('实点 N：${record.actualQty}'),
             Text('操作人：${record.operatorId}'),
             Text('授权人：${record.authorizedBy}'),
