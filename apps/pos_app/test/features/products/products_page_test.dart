@@ -118,6 +118,15 @@ void main() {
       find.byKey(const ValueKey<String>('product-name-field')),
       '可口可乐 500ml',
     );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 

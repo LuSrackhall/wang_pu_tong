@@ -17,6 +17,7 @@ void main() {
 
   setUp(() {
     store = SqliteEventStore(openInMemoryLedgerDatabase());
+    store.setMeta('device_id', 'device-test');
     repository = ProductRepository(
       eventStore: store,
       projectionStore: SqliteProjectionStore(store),
