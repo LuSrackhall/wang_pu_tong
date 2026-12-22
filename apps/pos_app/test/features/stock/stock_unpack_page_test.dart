@@ -38,23 +38,27 @@ void main() {
     store.database.dispose();
   });
 
-  ({StockUnitRecord source, StockUnitRecord target}) createPair() {
+  ({StockUnitRecord source, StockUnitRecord target}) createPair({
+    String productName = '可口可乐',
+    String sourceBarcode = 'BC-BOX',
+    String targetBarcode = 'BC-BOTTLE',
+  }) {
     final product = products.createProduct(
       sku: 'SKU-001',
-      name: '可口可乐',
+      name: productName,
       category: '饮料',
       unit: '瓶',
       initialPrice: Money.fromYuan(3.5),
     );
     final source = stock.createStockUnit(
       productId: product.productId,
-      barcode: 'BC-BOX',
+      barcode: sourceBarcode,
       unit: '箱',
       priceCents: 3500,
     );
     final target = stock.createStockUnit(
       productId: product.productId,
-      barcode: 'BC-BOTTLE',
+      barcode: targetBarcode,
       unit: '瓶',
       priceCents: 350,
     );
@@ -169,5 +173,28 @@ void main() {
     await tester.tap(entry);
     await tester.pumpAndSettle();
     expect(find.text('拆箱单'), findsWidgets);
+  });
+
+  testWidgets('窄屏下拆箱单两个库存单位下拉不溢出', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(402 * 3, 874 * 3);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final pair = createPair(
+      productName: '中华（烟）',
+      sourceBarcode: '6900000000201',
+      targetBarcode: '6900000000202',
+    );
+    await pumpPage(tester, pair.source.stockUnitId);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('中华（烟）（条码 6900000000202 · 瓶）').last);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }

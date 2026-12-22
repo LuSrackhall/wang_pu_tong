@@ -84,6 +84,7 @@ class _OpenShiftDialogState extends State<_OpenShiftDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('开班'),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -189,6 +190,7 @@ class _CloseShiftDialogState extends State<_CloseShiftDialog> {
     final Money? variance = _variance;
     return AlertDialog(
       title: const Text('关班'),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -280,6 +282,7 @@ class _CloseShiftVarianceDialogState extends State<_CloseShiftVarianceDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('现金差异确认'),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[

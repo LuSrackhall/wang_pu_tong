@@ -121,6 +121,7 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
           DropdownButtonFormField<String>(
             key: const ValueKey<String>('stock-unpack-source-field'),
             initialValue: sourceId,
+            isExpanded: true,
             decoration: const InputDecoration(
               labelText: '源库存单位（扫码）',
               border: OutlineInputBorder(),
@@ -146,6 +147,7 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
           DropdownButtonFormField<String>(
             key: const ValueKey<String>('stock-unpack-target-field'),
             initialValue: _targetStockUnitId,
+            isExpanded: true,
             decoration: const InputDecoration(
               labelText: '目标库存单位',
               border: OutlineInputBorder(),
