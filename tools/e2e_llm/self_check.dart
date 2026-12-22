@@ -115,6 +115,12 @@ Future<void> main() async {
     'CLI 提示词说明截图失败时勿读取路径并可重试',
   );
   _check(prompt.contains('Android 手机'), 'CLI 提示词默认 Android 平台描述');
+  _check(
+    prompt.contains('design_conclusion') &&
+        prompt.contains('reasonable|questionable|unreasonable|not_evaluated') &&
+        prompt.contains('simple|acceptable|complex|not_evaluated'),
+    'CLI 提示词含 design_conclusion 模板与枚举值',
+  );
   final String windowsPrompt = buildCliPrompt(
     goal: '新店开张',
     maxSteps: 12,
@@ -281,6 +287,83 @@ Future<void> main() async {
     );
   } finally {
     designTmp.deleteSync(recursive: true);
+  }
+
+  // 4b) design_conclusion：缺字段 → not_evaluated 不报错；枚举外归一；roundtrip 一致。
+  _check(
+    parsed.designConclusion.verdict == 'not_evaluated' &&
+        parsed.designConclusion.complexity == 'not_evaluated' &&
+        parsed.designConclusion.reason == '',
+    'LlmReportData.fromJson 缺 design_conclusion → not_evaluated 不报错',
+  );
+
+  final LlmReportData conclusionParsed = LlmReportData.fromJson(
+    <String, Object?>{
+      'summary': '结论',
+      'design_conclusion': <String, Object?>{
+        'verdict': 'unreasonable',
+        'complexity': 'complex',
+        'reason': '流程要绕路',
+      },
+    },
+  );
+  _check(
+    conclusionParsed.designConclusion.verdict == 'unreasonable' &&
+        conclusionParsed.designConclusion.complexity == 'complex' &&
+        conclusionParsed.designConclusion.reason == '流程要绕路',
+    'LlmReportData.fromJson 解析 design_conclusion',
+  );
+
+  final DesignConclusion invalidConclusion = DesignConclusion.fromJson(
+    <String, Object?>{'verdict': 'bogus', 'complexity': 'bogus', 'reason': 'x'},
+  );
+  _check(
+    invalidConclusion.verdict == 'not_evaluated' &&
+        invalidConclusion.complexity == 'not_evaluated',
+    'design_conclusion 枚举外归一 not_evaluated',
+  );
+  _check(
+    DesignConclusion.fromJson('not-a-map').verdict == 'not_evaluated',
+    'design_conclusion 非对象 → not_evaluated 不报错',
+  );
+
+  final Directory conclusionTmp = Directory.systemTemp.createTempSync(
+    'e2e-design-conclusion-',
+  );
+  try {
+    await ReportWriter(conclusionTmp.path).writeReport(
+      goal: '目标',
+      outcome: 'done',
+      stepsUsed: 3,
+      model: 'test-model',
+      startedAt: '2026-01-01T00:00:00Z',
+      endedAt: '2026-01-01T00:01:00Z',
+      report: conclusionParsed,
+    );
+    final Map<String, Object?> conclusionJson =
+        jsonDecode(File('${conclusionTmp.path}/report.json').readAsStringSync())
+            as Map<String, Object?>;
+    final Map<String, Object?> conclusionField =
+        conclusionJson['design_conclusion'] as Map<String, Object?>;
+    _check(
+      conclusionField['verdict'] == 'unreasonable' &&
+          conclusionField['complexity'] == 'complex' &&
+          conclusionField['reason'] == '流程要绕路',
+      'writeReport 顶层写入 design_conclusion',
+    );
+    final String conclusionMarkdown = File(
+      '${conclusionTmp.path}/report.md',
+    ).readAsStringSync();
+    _check(
+      conclusionMarkdown.contains('设计结论：unreasonable（复杂度：complex）'),
+      'report.md 结论行可 grep design_conclusion',
+    );
+    _check(
+      conclusionMarkdown.contains('设计结论：unreasonable（复杂度：complex） — 流程要绕路'),
+      'report.md 设计结论行含 reason',
+    );
+  } finally {
+    conclusionTmp.deleteSync(recursive: true);
   }
 
   // 5) 脱敏：假 key 不出现在输出里。

@@ -55,6 +55,59 @@ class ReportFinding {
   }
 }
 
+/// 「设计是否合理 / 是否复杂」的结论（report.json 顶层 design_conclusion）。
+class DesignConclusion {
+  const DesignConclusion({
+    this.verdict = 'not_evaluated',
+    this.complexity = 'not_evaluated',
+    this.reason = '',
+  });
+
+  static const Set<String> allowedVerdicts = <String>{
+    'reasonable',
+    'questionable',
+    'unreasonable',
+    'not_evaluated',
+  };
+  static const Set<String> allowedComplexities = <String>{
+    'simple',
+    'acceptable',
+    'complex',
+    'not_evaluated',
+  };
+
+  final String verdict;
+  final String complexity;
+  final String reason;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'verdict': verdict,
+      'complexity': complexity,
+      'reason': reason,
+    };
+  }
+
+  static DesignConclusion fromJson(Object? value) {
+    if (value is! Map<String, Object?>) {
+      return const DesignConclusion();
+    }
+    final Object? verdict = value['verdict'];
+    final Object? complexity = value['complexity'];
+    final Object? reason = value['reason'];
+    return DesignConclusion(
+      verdict: verdict is String && allowedVerdicts.contains(verdict)
+          ? verdict
+          : 'not_evaluated',
+      complexity:
+          complexity is String && allowedComplexities.contains(complexity)
+          ? complexity
+          : 'not_evaluated',
+      reason: reason is String ? reason : '',
+    );
+  }
+}
+
 /// 走查报告数据（四个固定小节 + 未验证清单）。
 class LlmReportData {
   LlmReportData({
@@ -63,6 +116,7 @@ class LlmReportData {
     required this.obsoleteCases,
     required this.gaps,
     this.designQuestions = const <ReportFinding>[],
+    this.designConclusion = const DesignConclusion(),
     this.unverified = defaultUnverified,
   });
 
@@ -71,6 +125,7 @@ class LlmReportData {
   final List<ReportFinding> obsoleteCases;
   final List<ReportFinding> gaps;
   final List<ReportFinding> designQuestions;
+  final DesignConclusion designConclusion;
   final List<String> unverified;
 
   static const List<String> defaultUnverified = <String>[
@@ -96,6 +151,7 @@ class LlmReportData {
       obsoleteCases: ReportFinding.listFromJson(json['obsolete_cases']),
       gaps: ReportFinding.listFromJson(json['gaps']),
       designQuestions: ReportFinding.listFromJson(json['design_questions']),
+      designConclusion: DesignConclusion.fromJson(json['design_conclusion']),
     );
   }
 }
@@ -121,6 +177,10 @@ String renderReportMarkdown({
   if (report.summary.isNotEmpty) {
     buffer.writeln('- 结论：${report.summary}');
   }
+  buffer.writeln(
+    '- 设计结论：${report.designConclusion.verdict}（复杂度：${report.designConclusion.complexity}）'
+    '${report.designConclusion.reason.isNotEmpty ? ' — ${report.designConclusion.reason}' : ''}',
+  );
   buffer.writeln();
   _writeSection(buffer, '建议固化的路径', report.suggestedPaths);
   _writeSection(buffer, '过期应删的用例', report.obsoleteCases);
@@ -208,6 +268,7 @@ class ReportWriter {
         'started_at': startedAt,
         'ended_at': endedAt,
         'summary': report.summary,
+        'design_conclusion': report.designConclusion.toJson(),
         'suggested_paths': <Object?>[
           for (final ReportFinding f in report.suggestedPaths) f.toJson(),
         ],

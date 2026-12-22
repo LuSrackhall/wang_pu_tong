@@ -139,6 +139,28 @@
 - `report.md` 必须含四节固定标题：`## 建议固化的路径`、`## 过期应删的用例`、`## 应修的缺口`、`## 设计/体验质疑`；`report.json` 同四数组，每项含 title/why/steps/repro。
 - 末尾把 report 摘要写入 `$GITHUB_STEP_SUMMARY`（含上述四个固定小节标题）。
 
+### 设计/体验结论判定口径
+
+`design_conclusion` 是 report.agent.json / report.json 的顶层对象：`{"verdict": "reasonable|questionable|unreasonable|not_evaluated", "complexity": "simple|acceptable|complex|not_evaluated", "reason": "一句话"}`。`report.md` 的 `- 设计结论：<verdict>（复杂度：<complexity>）` 行同步呈现（有 reason 时附 ` — <reason>`）。
+
+verdict 三档（设计是否合理），按四个维度判定：流程是否需绕路、步骤数是否相称、术语是否易懂、是否有冗余确认。
+
+| verdict | 含义 | 判定阈值 |
+| --- | --- | --- |
+| `reasonable` | 合理 | 四个维度全部通过：无需绕路、步骤数相称、术语易懂、无冗余确认 |
+| `questionable` | 存疑 | 四个维度中有 1 项轻微问题 |
+| `unreasonable` | 不合理 | 四个维度中 ≥2 项有问题，或存在强制绕路 |
+
+complexity（是否复杂）：
+
+| complexity | 含义 | 判定阈值 |
+| --- | --- | --- |
+| `simple` | 简单 | 主流程 ≤5 步，无需切换页面，术语全部易懂 |
+| `acceptable` | 可接受 | 主流程 6–10 步，或需 1–2 次页面切换 |
+| `complex` | 复杂 | 主流程 >10 步，或需 ≥3 次页面切换，或存在需额外解释的术语 |
+
+枚举之外的字符串一律归为 `not_evaluated`（fromJson 不报错）：verdict 仅接受 `reasonable|questionable|unreasonable|not_evaluated`，complexity 仅接受 `simple|acceptable|complex|not_evaluated`。与 triage 的 priority 衔接：`unreasonable` → 建议 p1/p2，`questionable` → 建议 p2/p3，最终以 github-issue-triage 的 Priority 映射为准。
+
 ## LLM 用户视角 E2E 场景卡覆盖（J1–J9）
 
 基线：`apps/pos_app/integration_test/README.md` J1–J9
