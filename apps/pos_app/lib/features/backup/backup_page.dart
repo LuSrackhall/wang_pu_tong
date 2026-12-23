@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,7 @@ import 'package:ledger_sqlite/ledger_sqlite.dart';
 
 import 'application/backup_controller.dart';
 import 'backup_passphrase_dialog.dart';
+import 'backup_path_dialog.dart';
 import 'data/backup_service.dart';
 
 /// 备份与恢复页：全量/时间范围导出、文件分享、备份导入与批次报告。
@@ -17,38 +20,107 @@ class BackupPage extends ConsumerStatefulWidget {
 }
 
 class _BackupPageState extends ConsumerState<BackupPage> {
+  static const String _timeoutErrorMessage = '系统文件对话框等待超时，请点击「重试」重新操作，或点击「返回」。';
+
   DateTime? _rangeFrom;
   DateTime? _rangeTo;
   String? _errorText;
+  VoidCallback? _retryAction;
+
+  bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+
+  void _resetError() {
+    if (_errorText == null && _retryAction == null) {
+      return;
+    }
+    setState(() {
+      _errorText = null;
+      _retryAction = null;
+    });
+  }
+
+  String _errorMessageFor(Object error, String prefix) {
+    final String text = error.toString();
+    if (text.contains('已取消等待系统文件对话框')) {
+      return '已取消等待系统文件对话框';
+    }
+    if (text.contains('对话框等待超时')) {
+      return _timeoutErrorMessage;
+    }
+    return '$prefix$error';
+  }
+
+  String _suggestedBackupName({
+    DateTime? from,
+    DateTime? to,
+    required bool encrypted,
+  }) {
+    final DateTime now = DateTime.now();
+    String two(int value) => value.toString().padLeft(2, '0');
+    final String stamp =
+        '${now.year}${two(now.month)}${two(now.day)}-'
+        '${two(now.hour)}${two(now.minute)}${two(now.second)}';
+    final String suffix = encrypted ? '.wptbak' : '.json';
+    return from == null && to == null
+        ? 'wang_pu_tong_backup_$stamp$suffix'
+        : 'wang_pu_tong_backup_${stamp}_range$suffix';
+  }
 
   Future<void> _export({
     DateTime? from,
     DateTime? to,
     String? passphrase,
   }) async {
-    setState(() => _errorText = null);
+    _resetError();
     try {
+      String? savePath;
+      if (_isWindows) {
+        savePath = await showBackupSavePathDialog(
+          context,
+          suggestedName: _suggestedBackupName(
+            from: from,
+            to: to,
+            encrypted: passphrase != null && passphrase.isNotEmpty,
+          ),
+        );
+        if (savePath == null || savePath.isEmpty) {
+          return;
+        }
+      }
       await ref
           .read(backupControllerProvider.notifier)
-          .export(from: from, to: to, passphrase: passphrase);
+          .export(
+            from: from,
+            to: to,
+            passphrase: passphrase,
+            savePath: savePath,
+          );
     } catch (error) {
       if (mounted) {
-        final String text = error.toString();
-        setState(
-          () => _errorText = text.contains('已取消等待系统文件对话框')
-              ? '已取消等待系统文件对话框'
-              : text.contains('对话框等待超时')
-              ? '系统文件对话框等待超时，请在系统窗口中取消后重试'
-              : '导出失败：$error',
-        );
+        final bool timedOut = error.toString().contains('对话框等待超时');
+        setState(() {
+          _errorText = _errorMessageFor(error, '导出失败：');
+          _retryAction = timedOut
+              ? () => _export(from: from, to: to, passphrase: passphrase)
+              : null;
+        });
       }
     }
   }
 
   Future<void> _import() async {
-    setState(() => _errorText = null);
+    _resetError();
+    String? filePath;
     try {
-      await ref.read(backupControllerProvider.notifier).importBackup();
+      if (_isWindows) {
+        filePath = await showBackupImportPathDialog(context);
+        if (filePath == null || filePath.isEmpty) {
+          return;
+        }
+      }
+      await ref
+          .read(backupControllerProvider.notifier)
+          .importBackup(filePath: filePath);
     } on BackupException catch (error) {
       if (error.message.contains('已加密') && mounted) {
         final String? passphrase = await showBackupPassphraseDialog(
@@ -62,14 +134,18 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         try {
           await ref
               .read(backupControllerProvider.notifier)
-              .importBackup(passphrase: passphrase);
+              .importBackup(passphrase: passphrase, filePath: filePath);
         } on BackupException catch (retryError) {
           if (mounted) {
             setState(() => _errorText = retryError.message);
           }
         } catch (retryError) {
           if (mounted) {
-            setState(() => _errorText = '导入失败：$retryError');
+            final bool timedOut = retryError.toString().contains('对话框等待超时');
+            setState(() {
+              _errorText = _errorMessageFor(retryError, '导入失败：');
+              _retryAction = timedOut ? _import : null;
+            });
           }
         }
         return;
@@ -80,14 +156,11 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       }
     } catch (error) {
       if (mounted) {
-        final String text = error.toString();
-        setState(
-          () => _errorText = text.contains('已取消等待系统文件对话框')
-              ? '已取消等待系统文件对话框'
-              : text.contains('对话框等待超时')
-              ? '系统文件对话框等待超时，请在系统窗口中取消后重试'
-              : '导入失败：$error',
-        );
+        final bool timedOut = error.toString().contains('对话框等待超时');
+        setState(() {
+          _errorText = _errorMessageFor(error, '导入失败：');
+          _retryAction = timedOut ? _import : null;
+        });
       }
     }
   }
@@ -297,10 +370,36 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           if (_errorText != null)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                _errorText!,
-                key: const ValueKey<String>('backup-error'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    _errorText!,
+                    key: const ValueKey<String>('backup-error'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  if (_retryAction != null)
+                    Row(
+                      children: <Widget>[
+                        TextButton(
+                          key: const ValueKey<String>('backup-error-retry'),
+                          onPressed: () {
+                            final VoidCallback retry = _retryAction!;
+                            _resetError();
+                            retry();
+                          },
+                          child: const Text('重试'),
+                        ),
+                        TextButton(
+                          key: const ValueKey<String>('backup-error-return'),
+                          onPressed: _resetError,
+                          child: const Text('返回'),
+                        ),
+                      ],
+                    ),
+                ],
               ),
             ),
           const SizedBox(height: 8),

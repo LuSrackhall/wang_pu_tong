@@ -27,6 +27,9 @@ abstract class BackupFileService {
   /// 把导出内容保存为文件，返回最终文件路径。
   Future<String> saveExport(String suggestedName, String content);
 
+  /// 把导出内容写入指定路径，返回该路径。
+  Future<String> saveExportToPath(String path, String content);
+
   /// 选择要导入的备份文件，返回文件路径；取消时返回 null。
   Future<String?> pickImportFile();
 
@@ -119,6 +122,14 @@ class SystemBackupFileService implements BackupFileService {
     );
     await file.saveTo(location.path);
     return location.path;
+  }
+
+  @override
+  Future<String> saveExportToPath(String path, String content) async {
+    final File file = File(path);
+    await file.parent.create(recursive: true);
+    await file.writeAsString(content, flush: true);
+    return path;
   }
 
   Future<String> _saveExportToAppDirectory(

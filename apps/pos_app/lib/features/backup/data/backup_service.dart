@@ -66,11 +66,13 @@ class BackupService {
   /// [fileNamePrefix] 允许店主机换机备份等场景使用不同文件名前缀。
   /// [passphrase] 非空时备份内容以 AES-256-GCM 口令加密信封写入文件，
   /// 导入时必须提供同一口令；为空时保持旧版明文导出格式。
+  /// [savePath] 非空时直接写入该路径，不打开系统保存对话框。
   Future<BackupExportResult> export({
     DateTime? from,
     DateTime? to,
     String fileNamePrefix = 'wang_pu_tong_backup',
     String? passphrase,
+    String? savePath,
   }) async {
     final String storeId = _effectiveStoreId();
     final String? deviceId = _eventStore.meta('device_id');
@@ -93,7 +95,9 @@ class BackupService {
             passphrase: passphrase,
           )
         : bundle.encode();
-    final String path = await _fileService.saveExport(suggestedName, content);
+    final String path = savePath != null
+        ? await _fileService.saveExportToPath(savePath, content)
+        : await _fileService.saveExport(suggestedName, content);
     return BackupExportResult(
       filePath: path,
       eventCount: bundle.events.length,
@@ -105,8 +109,13 @@ class BackupService {
   }
 
   /// 选择备份文件并导入，返回导入报告。
-  Future<ImportReport> importFromFile({String? passphrase}) async {
-    final String? path = await _fileService.pickImportFile();
+  ///
+  /// [filePath] 非空时直接读取该路径，不打开系统文件选择对话框。
+  Future<ImportReport> importFromFile({
+    String? passphrase,
+    String? filePath,
+  }) async {
+    final String? path = filePath ?? await _fileService.pickImportFile();
     if (path == null) {
       throw BackupException('未选择备份文件');
     }

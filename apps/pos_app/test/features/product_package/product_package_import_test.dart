@@ -20,6 +20,13 @@ class _FakeBackupFileService implements BackupFileService {
   }
 
   @override
+  Future<String> saveExportToPath(String path, String content) async {
+    savedName = path;
+    savedContent = content;
+    return path;
+  }
+
+  @override
   Future<String?> pickImportFile() async => null;
 
   @override

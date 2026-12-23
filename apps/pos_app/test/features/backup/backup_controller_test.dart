@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
@@ -19,6 +21,12 @@ class _FakeBackupFileService implements BackupFileService {
   }
 
   @override
+  Future<String> saveExportToPath(String path, String content) async {
+    files[path] = content;
+    return path;
+  }
+
+  @override
   Future<String?> pickImportFile() async => nextImportPath;
 
   @override
@@ -32,6 +40,27 @@ class _FakeBackupFileService implements BackupFileService {
 
   @override
   Future<void> shareFile(String path) async {}
+}
+
+class _BlockingBackupFileService extends _FakeBackupFileService {
+  final Completer<String> save = Completer<String>();
+  final Completer<String> saveToPath = Completer<String>();
+  final Completer<String?> pick = Completer<String?>();
+  final Completer<String> read = Completer<String>();
+
+  @override
+  Future<String> saveExport(String suggestedName, String content) =>
+      save.future;
+
+  @override
+  Future<String> saveExportToPath(String path, String content) =>
+      saveToPath.future;
+
+  @override
+  Future<String?> pickImportFile() => pick.future;
+
+  @override
+  Future<String> readFile(String path) => read.future;
 }
 
 void main() {
@@ -96,5 +125,82 @@ void main() {
     final backupService = await container.read(backupServiceProvider.future);
     final reExported = await backupService.export();
     expect(reExported.eventCount, 2);
+  });
+
+  test('仅系统对话框路径置等待提示标志，应用内路径不置位', () async {
+    final blocking = _BlockingBackupFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final container = ProviderContainer(
+      overrides: [
+        eventStoreProvider.overrideWith((Ref ref) async => store),
+        backupServiceProvider.overrideWith(
+          (Ref ref) async =>
+              BackupService(eventStore: store, fileService: blocking),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(backupControllerProvider.future);
+    final BackupController controller = container.read(
+      backupControllerProvider.notifier,
+    );
+
+    final Future<BackupExportResult> exportToPath = controller.export(
+      savePath: '/fake/x.wptbak',
+    );
+    await Future<void>.delayed(Duration.zero);
+    BackupState state = container.read(backupControllerProvider).value!;
+    expect(state.busy, isTrue);
+    expect(state.waitingForExportPicker, isFalse);
+    expect(state.waitingForImportPicker, isFalse);
+    blocking.saveToPath.complete('/fake/x.wptbak');
+    final BackupExportResult exported = await exportToPath;
+    expect(exported.filePath, '/fake/x.wptbak');
+    state = container.read(backupControllerProvider).value!;
+    expect(state.busy, isFalse);
+    expect(state.lastExport, same(exported));
+    expect(state.waitingForExportPicker, isFalse);
+
+    final Future<ImportReport> importFromPath = controller.importBackup(
+      filePath: '/fake/x.json',
+    );
+    await Future<void>.delayed(Duration.zero);
+    state = container.read(backupControllerProvider).value!;
+    expect(state.busy, isTrue);
+    expect(state.waitingForImportPicker, isFalse);
+    expect(state.waitingForExportPicker, isFalse);
+    blocking.read.complete('not-json');
+    await expectLater(importFromPath, throwsA(isA<BackupException>()));
+    state = container.read(backupControllerProvider).value!;
+    expect(state.busy, isFalse);
+    expect(state.waitingForImportPicker, isFalse);
+
+    final Future<BackupExportResult> exportDialog = controller.export();
+    await Future<void>.delayed(Duration.zero);
+    state = container.read(backupControllerProvider).value!;
+    expect(state.busy, isTrue);
+    expect(state.waitingForExportPicker, isTrue);
+    expect(state.waitingForImportPicker, isFalse);
+    blocking.save.complete('/fake/system.wptbak');
+    final BackupExportResult dialogExported = await exportDialog;
+    expect(dialogExported.filePath, '/fake/system.wptbak');
+    state = container.read(backupControllerProvider).value!;
+    expect(state.busy, isFalse);
+    expect(state.waitingForExportPicker, isFalse);
+
+    final Future<ImportReport> importDialog = controller.importBackup();
+    await Future<void>.delayed(Duration.zero);
+    state = container.read(backupControllerProvider).value!;
+    expect(state.busy, isTrue);
+    expect(state.waitingForImportPicker, isTrue);
+    expect(state.waitingForExportPicker, isFalse);
+    blocking.pick.complete(null);
+    await expectLater(importDialog, throwsA(isA<BackupException>()));
+    state = container.read(backupControllerProvider).value!;
+    expect(state.busy, isFalse);
+    expect(state.waitingForImportPicker, isFalse);
   });
 }

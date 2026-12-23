@@ -8,10 +8,11 @@
 // 「已导出 N 条事件 文件：…wptbak」→ 点 backup-share → 在 share_plus 边界装
 // 记录型替身断言收到该文件路径（不断言真实系统分享面板）。
 //
-// 系统保存文件对话框与系统分享面板都是系统 UI：固定 E2E 在 FileSelectorPlatform
-// 与 SharePlatform 边界装记录型替身，不拉起真实对话框/面板。FileSelectorPlatform
-// 的 getSaveLocation 按 Android 的未实现形态抛 UnimplementedError，
-// SystemBackupFileService 回退到应用文档目录 wang_pu_tong_backups 落盘。
+// 系统保存文件对话框与系统分享面板都是系统 UI：Windows 走备份页的应用内保存路径
+// 对话框（预填应用文档目录 wang_pu_tong_backups 下的路径，直接确认即可，不调用
+// FileSelectorPlatform）；其它平台在 FileSelectorPlatform 与 SharePlatform 边界
+// 装记录型替身，不拉起真实对话框/面板：getSaveLocation 按 Android 的未实现形态
+// 抛 UnimplementedError，SystemBackupFileService 回退到应用文档目录落盘。
 
 import 'dart:io';
 
@@ -104,13 +105,29 @@ void main() {
       await pumpUntilVisible(tester, find.text('设置备份密码'));
       await enterTextByKey(tester, 'backup-passphrase-input', '1234');
       await tapByKey(tester, 'backup-passphrase-confirm');
+      if (Platform.isWindows) {
+        await pumpUntilVisible(
+          tester,
+          find.byKey(const ValueKey<String>('backup-save-path-input')),
+        );
+        final String prefilledPath = await pumpUntilTextFieldText(
+          tester,
+          'backup-save-path-input',
+        );
+        expect(prefilledPath, endsWith('.wptbak'));
+        await tapByKey(tester, 'backup-save-path-confirm');
+      }
       await pumpUntilVisible(
         tester,
         find.byKey(const ValueKey<String>('backup-export-result')),
       );
 
-      expect(selector.getSaveLocationCalls, 1);
-      expect(selector.suggestedName, endsWith('.wptbak'));
+      if (Platform.isWindows) {
+        expect(selector.getSaveLocationCalls, 0);
+      } else {
+        expect(selector.getSaveLocationCalls, 1);
+        expect(selector.suggestedName, endsWith('.wptbak'));
+      }
     });
 
     await driver.step(
