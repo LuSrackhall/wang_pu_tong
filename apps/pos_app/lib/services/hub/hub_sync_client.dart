@@ -66,8 +66,8 @@ final class HubSyncClient {
       addresses: addresses,
       connector: _connector,
       emptyMessage: parseError == null
-          ? '店主机没有可用同步地址'
-          : '店主机没有可用同步地址：$parseError',
+          ? '主收银机没有可用同步地址'
+          : '主收银机没有可用同步地址：$parseError',
     );
     return _service.syncWith(
       peerIdFor(hub),
@@ -118,7 +118,7 @@ final class _MultiAddressSyncChannel implements SyncMessageChannel {
     }
     throw SyncException(
       SyncErrorCode.transportClosed,
-      '无法连接店主机（已尝试 ${_addresses.length} 个地址）：$lastError',
+      '无法连接主收银机（已尝试 ${_addresses.length} 个地址）：$lastError',
     );
   }
 

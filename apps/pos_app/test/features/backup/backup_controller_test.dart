@@ -39,6 +39,10 @@ class _FakeBackupFileService implements BackupFileService {
   }
 
   @override
+  Future<List<RecentBackupFile>> listRecentBackups() async =>
+      const <RecentBackupFile>[];
+
+  @override
   Future<void> shareFile(String path) async {}
 }
 
@@ -202,5 +206,94 @@ void main() {
     state = container.read(backupControllerProvider).value!;
     expect(state.busy, isFalse);
     expect(state.waitingForImportPicker, isFalse);
+  });
+
+  test('等待系统文件对话框标志按导出/导入分别置位与清除，取消后置 PickerRecover', () async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final fileService = _BlockingBackupFileService();
+    final container = ProviderContainer(
+      overrides: [
+        eventStoreProvider.overrideWith((Ref ref) async => store),
+        backupServiceProvider.overrideWith(
+          (Ref ref) async =>
+              BackupService(eventStore: store, fileService: fileService),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(backupControllerProvider.future);
+    final BackupController controller = container.read(
+      backupControllerProvider.notifier,
+    );
+
+    final Future<BackupExportResult> exportFuture = controller.export();
+    await Future<void>.delayed(Duration.zero);
+    BackupState state = container.read(backupControllerProvider).value!;
+    expect(state.busy, isTrue);
+    expect(state.waitingForExportPicker, isTrue);
+    expect(state.waitingForImportPicker, isFalse);
+    fileService.save.complete('/fake/backup.json');
+    await exportFuture;
+    state = container.read(backupControllerProvider).value!;
+    expect(state.waitingForExportPicker, isFalse);
+    expect(state.waitingForImportPicker, isFalse);
+
+    final Future<ImportReport> importFuture = controller.importBackup();
+    await Future<void>.delayed(Duration.zero);
+    state = container.read(backupControllerProvider).value!;
+    expect(state.waitingForImportPicker, isTrue);
+    expect(state.waitingForExportPicker, isFalse);
+    fileService.pick.completeError(const BackupPickerCancelled());
+    await expectLater(importFuture, throwsA(isA<BackupPickerCancelled>()));
+    state = container.read(backupControllerProvider).value!;
+    expect(state.waitingForImportPicker, isFalse);
+    expect(state.pickerRecover?.operation, BackupPickerOperation.import);
+    expect(state.pickerRecover?.message, isNotEmpty);
+
+    controller.dismissPickerRecover();
+    state = container.read(backupControllerProvider).value!;
+    expect(state.pickerRecover, isNull);
+  });
+
+  test('系统文件对话框超时会自动退出等待态且不置 PickerRecover', () async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final fileService = _BlockingBackupFileService();
+    final container = ProviderContainer(
+      overrides: [
+        eventStoreProvider.overrideWith((Ref ref) async => store),
+        backupServiceProvider.overrideWith(
+          (Ref ref) async =>
+              BackupService(eventStore: store, fileService: fileService),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(backupControllerProvider.future);
+
+    final exportFuture = container
+        .read(backupControllerProvider.notifier)
+        .export();
+    await Future<void>.delayed(Duration.zero);
+    fileService.save.completeError(
+      const SystemFilePickerTimeout('系统保存对话框等待超时'),
+    );
+    await expectLater(exportFuture, throwsA(isA<SystemFilePickerTimeout>()));
+    final BackupState state = container.read(backupControllerProvider).value!;
+    expect(state.busy, isFalse);
+    expect(state.waitingForExportPicker, isFalse);
+    expect(state.pickerRecover, isNull);
+  });
+
+  test('SystemBackupFileService.filePickerTimeout 默认 30 秒', () {
+    expect(
+      SystemBackupFileService().filePickerTimeout,
+      const Duration(seconds: 30),
+    );
   });
 }

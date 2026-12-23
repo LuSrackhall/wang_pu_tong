@@ -93,9 +93,9 @@ void main() {
       await pumpUntilVisible(tester, find.text('尚未配对设备'));
       await revealFinder(tester, find.textContaining('请先在“设备配对”中添加同店设备'));
       expect(find.textContaining('请先在“设备配对”中添加同店设备'), findsOneWidget);
-      await revealFinder(tester, find.textContaining('本地账本已保存全部收银事件'));
+      await revealFinder(tester, find.textContaining('本地店铺数据已保存全部收银事件'));
       expect(
-        find.text('本地账本已保存全部收银事件，断网也能正常使用；配对设备后可回到本页手动同步。'),
+        find.text('本地店铺数据已保存全部收银事件，断网也能正常使用；配对设备后可回到本页手动同步。'),
         findsOneWidget,
       );
     });

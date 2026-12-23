@@ -82,6 +82,9 @@ jobs:
       - name: Check app version parsing
         run: bash tools/ci/check-version-parse.sh
 
+      - name: Check backup restore UI copy
+        run: bash tools/ci/check-ui-copy.sh
+
       - name: Test ledger_core coverage gate script
         run: bash tools/ci/test_check_coverage.sh
 

@@ -72,12 +72,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('默认显示单机档终端配置', (WidgetTester tester) async {
+  testWidgets('默认显示单机档收银机配置', (WidgetTester tester) async {
     await pumpPage(tester);
 
-    expect(find.text('店主机角色'), findsOneWidget);
-    expect(find.text('当前角色：终端'), findsOneWidget);
-    expect(find.textContaining('拓扑：单机档'), findsOneWidget);
+    expect(find.text('主收银机角色'), findsOneWidget);
+    expect(find.text('当前角色：收银机'), findsOneWidget);
+    expect(find.textContaining('多机使用方式：单机档'), findsOneWidget);
     expect(find.textContaining('店铺：store-1'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('hub-multi-device-blocked')),
@@ -90,7 +90,7 @@ void main() {
     );
   });
 
-  testWidgets('local-store 占位身份禁用多机拓扑并显示原因', (WidgetTester tester) async {
+  testWidgets('local-store 占位身份禁用多机使用方式并显示原因', (WidgetTester tester) async {
     configRepository = StoreConfigRepository(
       localStore: configLocalStore,
       storeId: 'local-store',
@@ -110,18 +110,18 @@ void main() {
     );
     await tester.tap(find.text('同店多机档'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('拓扑：单机档'), findsOneWidget);
+    expect(find.textContaining('多机使用方式：单机档'), findsOneWidget);
     expect((await configRepository.load()).topology, StoreTopology.standalone);
   });
 
-  testWidgets('可将本机切换为店主机并持久化角色', (WidgetTester tester) async {
+  testWidgets('可将本机切换为主收银机并持久化角色', (WidgetTester tester) async {
     await pumpPage(tester);
 
-    await tester.tap(find.text('店主机档'));
+    await tester.tap(find.text('主收银机档'));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey<String>('hub-role-card')), findsOneWidget);
-    expect(find.text('当前角色：终端'), findsOneWidget);
+    expect(find.text('当前角色：收银机'), findsOneWidget);
     expect(discovery.lastRole, StoreRole.terminal);
 
     await tester.tap(
@@ -129,8 +129,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('当前角色：店主机'), findsOneWidget);
-    expect(find.text('本机已设为店主机'), findsOneWidget);
+    expect(find.text('当前角色：主收银机'), findsOneWidget);
+    expect(find.text('本机已设为主收银机'), findsOneWidget);
     expect(discovery.lastRole, StoreRole.storeHost);
     expect(presenceServer.running, isTrue);
     expect(presenceServer.lastConfig?.isStoreHost, isTrue);
@@ -151,15 +151,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('当前角色：终端'), findsOneWidget);
-    expect(find.text('本机已切换为终端'), findsOneWidget);
+    expect(find.text('当前角色：收银机'), findsOneWidget);
+    expect(find.text('本机已切换为收银机'), findsOneWidget);
     expect(discovery.lastRole, StoreRole.terminal);
     expect(presenceServer.running, isFalse);
   });
 
-  testWidgets('终端可发现并连接店主机', (WidgetTester tester) async {
+  testWidgets('收银机可发现并连接主收银机', (WidgetTester tester) async {
     await pumpPage(tester);
-    await tester.tap(find.text('店主机档'));
+    await tester.tap(find.text('主收银机档'));
     await tester.pumpAndSettle();
 
     discovery.emit(
@@ -188,7 +188,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('已连接店主机：收银主机'), findsWidgets);
+    expect(find.text('已连接主收银机：收银主机'), findsWidgets);
     expect(find.byKey(const ValueKey<String>('hub-connected')), findsOneWidget);
     expect(probe.probed, hasLength(1));
     expect(probe.probed.single.deviceId, 'device-host');
@@ -206,9 +206,9 @@ void main() {
     expect((await configRepository.load()).hub, isNull);
   });
 
-  testWidgets('手动添加店主机地址可连接', (WidgetTester tester) async {
+  testWidgets('手动添加主收银机地址可连接', (WidgetTester tester) async {
     await pumpPage(tester);
-    await tester.tap(find.text('店主机档'));
+    await tester.tap(find.text('主收银机档'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey<String>('hub-manual-add')));
@@ -220,16 +220,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('hub-manual-submit')));
     await tester.pumpAndSettle();
 
-    expect(find.text('已连接店主机：192.168.1.30:8765'), findsWidgets);
+    expect(find.text('已连接主收银机：192.168.1.30:8765'), findsWidgets);
     final StoreConfig saved = await configRepository.load();
     expect(saved.hub?.addresses, <String>['192.168.1.30:8765']);
     expect(saved.hub?.deviceId, isNull);
   });
 
-  testWidgets('店主机连接不可达时不保存配置', (WidgetTester tester) async {
+  testWidgets('主收银机连接不可达时不保存配置', (WidgetTester tester) async {
     probe.reachable = false;
     await pumpPage(tester);
-    await tester.tap(find.text('店主机档'));
+    await tester.tap(find.text('主收银机档'));
     await tester.pumpAndSettle();
 
     discovery.emit(
@@ -253,5 +253,48 @@ void main() {
     expect(find.textContaining('连接失败'), findsOneWidget);
     final StoreConfig saved = await configRepository.load();
     expect(saved.hub, isNull);
+  });
+
+  testWidgets('界面统一新术语：新词覆盖且旧词 UI 0 命中', (WidgetTester tester) async {
+    await pumpPage(tester);
+
+    Iterable<String> visibleTexts() => tester
+        .widgetList<Text>(find.byType(Text))
+        .map((Text widget) => widget.data ?? '')
+        .where((String text) => text.isNotEmpty);
+
+    for (final String oldTerm in <String>[
+      '店主机',
+      '终端',
+      '账本',
+      '拓扑模式',
+      '校验信息',
+      '全量备份',
+    ]) {
+      expect(
+        visibleTexts().where((String text) => text.contains(oldTerm)),
+        isEmpty,
+        reason: '旧术语不应出现在 UI：$oldTerm',
+      );
+    }
+    expect(find.textContaining('多机使用方式'), findsWidgets);
+
+    await tester.tap(find.text('主收银机档'));
+    await tester.pumpAndSettle();
+    for (final String oldTerm in <String>[
+      '店主机',
+      '终端',
+      '账本',
+      '拓扑模式',
+      '校验信息',
+      '全量备份',
+    ]) {
+      expect(
+        visibleTexts().where((String text) => text.contains(oldTerm)),
+        isEmpty,
+        reason: '旧术语不应出现在 UI：$oldTerm',
+      );
+    }
+    expect(find.textContaining('主收银机'), findsWidgets);
   });
 }

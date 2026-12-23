@@ -42,7 +42,7 @@
 - 文件：`.github/workflows/e2e-android.yml`；工作流名称与 job 名称：`E2E / Android`。
 - 触发：`pull_request`（branches: [main]）、`push`（branches: [main]）、`workflow_dispatch`。
 - 权限：`permissions: contents: read`（顶层）。
-- 超时：job `timeout-minutes: 60`；`Run E2E tests on Android emulator` step `timeout-minutes: 45`（`tools/ci/e2e-watchdog.sh`：总 2400s / 静默 300s / 失败标记即杀 → 退出 124；第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调；补 J24 后 1500s 不够，2026-12-23 上调）。
+- 超时：job `timeout-minutes: 60`；`Run E2E tests on Android emulator` step `timeout-minutes: 45`（`tools/ci/e2e-watchdog.sh`：总 2400s / 静默 300s / 失败标记即杀 → 退出 124；第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调；补 J24/J25/J26 后 1500s 不够，2026-12-23 上调）。
 - 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
 - 运行环境：`ubuntu-latest` + 开启 KVM + `reactivecircus/android-emulator-runner@v2`（api-level 34、arch x86_64、target google_apis、profile pixel_6）。
 - 步骤：`actions/checkout@v4` → `./.github/actions/e2e-android-env` → `reactivecircus/android-emulator-runner@v2` → `actions/upload-artifact@v4`（`if: always()`）。
@@ -105,9 +105,9 @@
 | J10 | `j10_first_shift_test.dart` | 首次开班（收银页入口）：无班次提示 → 开班弹窗 → 当前班次信息与关班 |
 | J11 | `j11_settings_shift_test.dart` | 设置 → 班次管理：当前班次卡片与历史班次列表 |
 | J12 | `j12_reports_shift_test.dart` | 报表 → 班结：进行中当前班次卡片完整字段（班次 UUID、操作员、开班现金、应有现金、实收现金、现金差异、申报差异、销售汇总、支付方式汇总） |
-| J13 | `j13_host_recovery_picker_test.dart` | 设置 → 备份与恢复 → 店主机备份与换机恢复：选择备份文件并恢复按钮 → 系统文件选择器入口 → 取消选择后停留本页 / 显示「未选择备份文件」/ 恢复按钮恢复可点 → 再次点击才重新打开选择器 |
-| J14 | `j14_backup_host_recovery_test.dart` | 设置 → 备份与恢复 → 店主机备份与换机恢复：新装空账本不出现 device_id 配置读取错误 → 非店主机导出禁用提示 → 设为店主机后导出可点 |
-| J15 | `j15_owner_role_empty_ledger_test.dart` | 设置 → 店主机角色：新装空账本（无 device_id）角色 UI 正常渲染，不出现配置读取错误/重试态 |
+| J13 | `j13_host_recovery_picker_test.dart` | 设置 → 备份与恢复 → 换机到新设备：选择备份文件并恢复按钮 → 系统文件选择器入口 → 取消选择后停留本页 / 显示可恢复提示「已取消选择文件」/ 恢复按钮恢复可点 → 再次点击才重新打开选择器 |
+| J14 | `j14_backup_host_recovery_test.dart` | 设置 → 备份与恢复 → 换机到新设备：新装空账本不出现 device_id 配置读取错误 → 非主收银机导出禁用提示 → 设为主收银机后导出可点 |
+| J15 | `j15_owner_role_empty_ledger_test.dart` | 设置 → 主收银机角色：新装空账本（无 device_id）角色 UI 正常渲染，不出现配置读取错误/重试态 |
 | J15 | `j15_offline_cash_sale_flow_test.dart` | 断网现金收银全流程：开班现金 0 → 建品 6901234567890/可乐/3.5 → 条码加购 → 现金结账 ¥3.50 → 日结 3.50/1 收/现金 3.50 → 班结应有现金 3.50 |
 | J16 | `j16_unpaired_sync_discrepancy_empty_test.dart` | 未配对设备离线收银 → 底部「报表」Tab → 「同步差异」Tab：「未发现同步差异」空状态与「待同步事件队列」卡片存在、无 seq 缺口条目 |
 | J18 | `j18_zero_stock_checkout_test.dart` | 新建商品不填初始库存 → 条码加购 → 收银行显示「库存不足：当前库存 0 件，本单 1 件，请先拆箱」→ 现金结账被拒绝 → 库存页仍 0 瓶、无负库存 |
@@ -115,10 +115,10 @@
 | J20 | `j20_packaging_cigarette_test.dart` | 拆箱单烟（中华（烟））：库存单位 条/盒/支、可拆配对 条→盒 / 盒→支 → 入库 10 条 → 拆箱单 条→盒 实点 10 → 9 条 / 10 盒 → 拆箱单 盒→支 实点 20 → 9 盒 / 20 支 → 拆箱单流水（拆箱单号、时间、商品、源库存单位、目标库存单位、实点 N、操作人、授权人、备注） |
 | J21 | `j21_packaging_water_test.dart` | 拆箱单水（娃哈哈（水））：库存单位 箱/瓶、可拆配对 箱→瓶（新增拆箱搭配门控：库存单位 <2 → =2）→ 入库 10 箱 → 拆箱单 箱→瓶 实点 24 → 9 箱 / 24 瓶 → 拆箱单 箱→瓶 实点 0 空箱全损（必填备注）→ 8 箱 / 24 瓶 → 拆箱单流水核对；补库存 Tab「拆箱单」入口当前库存与拆箱单必填项 |
 | J22 | `j22_multi_unit_product_test.dart` | 多单位商品：商品 Tab → 新建商品（SKU 6900000000011、矿泉水、单位瓶、初始售价 2、初始库存 24）→ 商品详情 → 管理规格 → 添加规格（条码 6900000000028、单位箱、售价 48）→ 列表出现「条码 6900000000028 · 箱」及「售价 ¥48.00」 |
-| J23 | `j23_backup_export_share_test.dart` | 设置 → 备份与恢复 → 全量导出 →「设置备份密码」输入密码 → 确定 → 断言 backup-export-result「已导出 N 条事件 文件：…wptbak」→ 点 backup-share → share_plus 边界记录型替身收到该文件路径 |
-| J24 | `j24_backup_export_import_restore_test.dart` | 设置 → 备份与恢复 → 设置密码全量导出 →「设置备份密码」输入密码 → 确定 → 断言 backup-export-result →「选择备份文件导入」→ FileSelectorPlatform 边界记录型替身返回刚导出的 `.wptbak` → 输入同一密码 → 断言 backup-import-report →「最近导入批次」的 backup-batch-<batchId> 卡片出现导入记录 |
-| J25 | `j25_backup_empty_state_entry_test.dart` | 设置 → 备份与恢复 → 首次进入空态入口巡检：导出备份（标题 + 说明 + 全量导出/按时间范围导出可点）→ 导入备份（标题 + 说明 + 选择备份文件导入可点）→ 店主机备份与换机恢复可点 → 最近导入批次「暂无导入批次」 |
-| J26 | `j26_backup_range_export_audit_test.dart` | 设置 → 备份与恢复 → 按时间范围导出（仅审计，不可导入恢复）：点 backup-export-range → 日期范围选择器选区间 → 断言 backup-export-result 与审计提示 → 点 backup-import 尝试导入该文件 → 断言 backup-error 显示拒绝文案且账本不变 |
+| J23 | `j23_backup_export_share_test.dart` | 设置 → 备份与恢复 → 备份本机数据 →「设置备份密码」输入密码并确认 → 确定 → 断言 backup-export-result「已备份 N 条记录 / 已保存在本机：…wptbak」与备份成功提示 → 点 backup-share「分享/另存」→ share_plus 边界记录型替身收到该文件路径 |
+| J24 | `j24_backup_export_import_restore_test.dart` | 设置 → 备份与恢复 → 备份本机数据（设置密码并确认）→「设置备份密码」输入密码并确认 → 确定 → 断言 backup-export-result 与成功提示 →「从备份恢复」→ FileSelectorPlatform 边界记录型替身返回刚导出的 `.wptbak` → 输入同一密码 → 断言 backup-import-report →「最近导入批次」的 backup-batch-<batchId> 卡片出现导入记录 |
+| J25 | `j25_backup_empty_state_entry_test.dart` | 设置 → 备份与恢复 → 首次进入空态入口巡检：备份本机数据（标题 + 说明 + 备份本机数据/审计导出（不可恢复）可点）→ 从备份恢复（标题 + 说明 + 从备份恢复可点）→ 换机到新设备可点 → 最近导入批次「还没有导入过备份」与下一步提示 |
+| J26 | `j26_backup_range_export_audit_test.dart` | 设置 → 备份与恢复 → 审计导出（不可恢复）（仅审计，不可导入恢复）：点 backup-export-range → 日期范围选择器选区间 → 断言 backup-export-result 与审计提示 → 点 backup-import 尝试导入该文件 → 断言 backup-error 显示拒绝文案且账本不变 |
 
 ## E2E / LLM 用户视角（探索式）
 
@@ -275,7 +275,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 
 ## Fail-fast 与 CI 等待纪律
 
-- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android step 自身 `timeout-minutes: 45`、watchdog 总时 2400 秒（第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调；补 J24 后 1500s 不够，2026-12-23 上调）；Windows step 自身 `timeout-minutes: 30`、watchdog 总时 1500 秒（新增 J19 后原 15 分钟不够，2026-12-20 上调）；Apple step `timeout-minutes: 75`、watchdog 总时 4500 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调；补 J22–J26 后 iOS 26 个文件累计超 45 分钟，2026-12-23 上调预算并拆 2 个 iOS 分片）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
+- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android step 自身 `timeout-minutes: 45`、watchdog 总时 2400 秒（第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调；补 J24/J25/J26 后 1500s 不够，2026-12-23 上调）；Windows step 自身 `timeout-minutes: 30`、watchdog 总时 1500 秒（新增 J19 后原 15 分钟不够，2026-12-20 上调）；Apple step `timeout-minutes: 75`、watchdog 总时 4500 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调；补 J22–J26 后 iOS 26 个文件累计超 45 分钟，2026-12-23 上调预算并拆 2 个 iOS 分片）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
 - CI 等待纪律：等待 E2E 结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`）；一看到失败或 watchdog 终止，立即读取日志（或下载 artifact）并派人处理，不能等 job timeout 自动取消才知道。
 
 ## 失败复现步骤

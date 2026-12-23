@@ -48,9 +48,9 @@ void main() {
     expect(markdown, contains('| 设备型号 | Pixel 7 |'));
     expect(markdown, contains('| 店铺 ID（哈希） | aaaaaaaaaaaa |'));
     expect(markdown, contains('| 设备 ID（哈希） | bbbbbbbbbbbb |'));
-    expect(markdown, contains('| 店铺拓扑 | 店主机档 |'));
-    expect(markdown, contains('| 设备角色 | 店主机 |'));
-    expect(markdown, contains('| 账本事件总数 | 42 |'));
+    expect(markdown, contains('| 店铺拓扑 | 主收银机档 |'));
+    expect(markdown, contains('| 设备角色 | 主收银机 |'));
+    expect(markdown, contains('| 店铺数据事件总数 | 42 |'));
     expect(markdown, contains('## 最近日志（最多 100 条）'));
     expect(markdown, contains('INFO 应用启动'));
   });

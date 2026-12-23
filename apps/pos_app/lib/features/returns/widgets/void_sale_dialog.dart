@@ -91,7 +91,7 @@ class _VoidSaleDialogState extends State<_VoidSaleDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              const Text('作废后原单保留在账本中，并生成一条 sale.voided 冲正事件。'),
+              const Text('作废后原单保留在店铺数据中，并生成一条 sale.voided 冲正事件。'),
               const SizedBox(height: 16),
               TextField(
                 key: const ValueKey<String>('void-reason-field'),

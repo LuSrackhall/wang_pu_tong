@@ -39,6 +39,10 @@ class _FakeBackupFileService implements BackupFileService {
   Future<String> readFile(String path) async => importContent;
 
   @override
+  Future<List<RecentBackupFile>> listRecentBackups() async =>
+      const <RecentBackupFile>[];
+
+  @override
   Future<void> shareFile(String path) async {
     shared.add(path);
   }

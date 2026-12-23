@@ -33,6 +33,10 @@ class _FakeBackupFileService implements BackupFileService {
   }
 
   @override
+  Future<List<RecentBackupFile>> listRecentBackups() async =>
+      const <RecentBackupFile>[];
+
+  @override
   Future<void> shareFile(String path) async {}
 }
 
@@ -231,7 +235,7 @@ void main() {
       throwsA(
         predicate<BackupException>(
           (BackupException error) =>
-              error.message == '按时间范围导出仅用于审计与人工核对，不得作为恢复包导入',
+              error.message == '审计导出（不可恢复）仅用于审计与人工核对，不得作为恢复包导入',
         ),
       ),
     );
@@ -241,7 +245,7 @@ void main() {
       throwsA(
         predicate<BackupException>(
           (BackupException error) =>
-              error.message == '按时间范围导出仅用于审计与人工核对，不得作为恢复包导入',
+              error.message == '审计导出（不可恢复）仅用于审计与人工核对，不得作为恢复包导入',
         ),
       ),
     );

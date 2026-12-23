@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:pos_app/app/ledger/ledger_providers.dart';
@@ -20,6 +21,7 @@ import 'package:pos_app/features/backup/data/backup_service.dart';
 class _FakeBackupFileService implements BackupFileService {
   final Map<String, String> files = <String, String>{};
   String? nextImportPath;
+  List<RecentBackupFile> recentBackups = <RecentBackupFile>[];
 
   @override
   Future<String> saveExport(String suggestedName, String content) async {
@@ -36,6 +38,9 @@ class _FakeBackupFileService implements BackupFileService {
 
   @override
   Future<String?> pickImportFile() async => nextImportPath;
+
+  @override
+  Future<List<RecentBackupFile>> listRecentBackups() async => recentBackups;
 
   @override
   Future<String> readFile(String path) async => files[path]!;
@@ -61,11 +66,30 @@ class _PendingSaveFileService extends _FakeBackupFileService {
       save.future;
 }
 
-class _PendingImportFileService extends _FakeBackupFileService {
-  final Completer<String?> pickImport = Completer<String?>();
+class _TimeoutOnceSaveFileService extends _FakeBackupFileService {
+  int saveCalls = 0;
 
   @override
-  Future<String?> pickImportFile() => pickImport.future;
+  Future<String> saveExport(String suggestedName, String content) async {
+    saveCalls += 1;
+    if (saveCalls == 1) {
+      throw const SystemFilePickerTimeout('系统保存对话框等待超时');
+    }
+    return super.saveExport(suggestedName, content);
+  }
+}
+
+class _PendingImportFileService extends _FakeBackupFileService {
+  final Completer<String?> pick = Completer<String?>();
+
+  @override
+  Future<String?> pickImportFile() async {
+    final String? path = await pick.future;
+    if (path == null) {
+      throw const BackupPickerCancelled();
+    }
+    return path;
+  }
 }
 
 class _PendingSavePathFileService extends _FakeBackupFileService {
@@ -173,6 +197,10 @@ class _DiskSyncBackupFileService implements BackupFileService {
   }
 
   @override
+  Future<List<RecentBackupFile>> listRecentBackups() async =>
+      const <RecentBackupFile>[];
+
+  @override
   Future<String> readFile(String path) async {
     importedPaths.add(path);
     return File(path).readAsStringSync();
@@ -214,22 +242,30 @@ Future<void> _pumpUntil(WidgetTester tester, bool Function() ready) async {
   }
 }
 
-/// 在测试体内设置 Windows 平台覆盖，并在测试体结束前恢复。
+/// 在测试体内设置平台覆盖，并在测试体结束前恢复。
 ///
 /// flutter_test 会在测试体返回后、addTearDown 之前校验 foundation debug
 /// 变量未被改动，因此不能用 addTearDown 延迟还原。
-void _testWidgetsAsWindows(
+void _testWidgetsAsPlatform(
+  TargetPlatform platform,
   String description,
   Future<void> Function(WidgetTester tester) body,
 ) {
   testWidgets(description, (WidgetTester tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    debugDefaultTargetPlatformOverride = platform;
     try {
       await body(tester);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
   });
+}
+
+void _testWidgetsAsWindows(
+  String description,
+  Future<void> Function(WidgetTester tester) body,
+) {
+  _testWidgetsAsPlatform(TargetPlatform.windows, description, body);
 }
 
 void main() {
@@ -272,6 +308,11 @@ void main() {
       find.byKey(const ValueKey<String>('backup-passphrase-input')),
       'backup-pass-1',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'backup-pass-1',
+    );
+    await tester.pump();
     await tester.tap(
       find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
     );
@@ -280,7 +321,8 @@ void main() {
       find.byKey(const ValueKey<String>('backup-export-result')),
       findsOneWidget,
     );
-    expect(find.textContaining('2 条事件'), findsOneWidget);
+    expect(find.textContaining('已备份 2 条记录'), findsOneWidget);
+    expect(find.textContaining('已保存在本机：'), findsOneWidget);
     expect(fileService.files, hasLength(1));
     expect(isEncryptedBackupContent(fileService.files.values.single), isTrue);
     final String exportPath = fileService.files.keys.single;
@@ -289,6 +331,10 @@ void main() {
     fileService.nextImportPath = exportPath;
     await tester.tap(find.byKey(const ValueKey<String>('backup-import')));
     await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      findsNothing,
+    );
     await tester.enterText(
       find.byKey(const ValueKey<String>('backup-passphrase-input')),
       'backup-pass-1',
@@ -298,7 +344,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.textContaining('总事件 2 · 导入 0 · 重复 2 · 冲突 0 · 拒绝 0'),
+      find.textContaining('总记录 2 · 导入 0 · 重复 2 · 冲突 0 · 拒绝 0'),
       findsOneWidget,
     );
 
@@ -319,7 +365,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('backup-import')));
     await tester.pumpAndSettle();
     expect(
-      find.textContaining('总事件 1 · 导入 0 · 重复 0 · 冲突 1 · 拒绝 0'),
+      find.textContaining('总记录 1 · 导入 0 · 重复 0 · 冲突 1 · 拒绝 0'),
       findsOneWidget,
     );
     expect(find.textContaining('冲突：content_mismatch'), findsOneWidget);
@@ -371,13 +417,13 @@ void main() {
     expect(errorFinder, findsOneWidget);
     expect(
       tester.widget<Text>(errorFinder).data,
-      contains('按时间范围导出仅用于审计与人工核对，不得作为恢复包导入'),
+      contains('审计导出（不可恢复）仅用于审计与人工核对，不得作为恢复包导入'),
     );
     expect(targetStore.count(), 0);
     expect(targetStore.meta('store_id'), isNull);
   });
 
-  testWidgets('原生保存对话框未完成时显示等待提示并可取消等待', (WidgetTester tester) async {
+  testWidgets('导出等待提示只在导出卡显示，超时自动退出并显示重试/返回', (WidgetTester tester) async {
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
     addTearDown(store.database.dispose);
     store.setMeta('store_id', 'store-1');
@@ -406,6 +452,11 @@ void main() {
       find.byKey(const ValueKey<String>('backup-passphrase-input')),
       'shop1234',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
     await tester.tap(
       find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
     );
@@ -414,10 +465,19 @@ void main() {
     }
 
     expect(
-      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      find.byKey(const ValueKey<String>('backup-picker-waiting-export')),
       findsOneWidget,
     );
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting-import')),
+      findsNothing,
+    );
     expect(find.textContaining('正在等待系统文件对话框'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-cancel')),
+      findsOneWidget,
+    );
+    expect(find.text('取消等待'), findsOneWidget);
     final FilledButton exportAll = tester.widget<FilledButton>(
       find.byKey(const ValueKey<String>('backup-export-all')),
     );
@@ -427,32 +487,170 @@ void main() {
     expect(exportAll.onPressed, isNull);
     expect(importButton.onPressed, isNull);
 
-    await tester.tap(
-      find.byKey(const ValueKey<String>('backup-picker-cancel')),
+    fileService.save.completeError(
+      const SystemFilePickerTimeout('系统保存对话框等待超时'),
     );
     await tester.pumpAndSettle();
 
     expect(
-      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      find.byKey(const ValueKey<String>('backup-picker-waiting-export')),
       findsNothing,
     );
     expect(
-      tester
-          .widget<Text>(find.byKey(const ValueKey<String>('backup-error')))
-          .data,
-      '已取消等待系统文件对话框',
+      find.byKey(const ValueKey<String>('backup-picker-waiting-import')),
+      findsNothing,
     );
     expect(
-      tester
-          .widget<FilledButton>(
-            find.byKey(const ValueKey<String>('backup-export-all')),
-          )
-          .onPressed,
-      isNotNull,
+      find.byKey(const ValueKey<String>('backup-picker-recover')),
+      findsNothing,
+    );
+    final Finder errorFinder = find.byKey(
+      const ValueKey<String>('backup-error'),
+    );
+    expect(errorFinder, findsOneWidget);
+    expect(
+      tester.widget<Text>(errorFinder).data,
+      '系统文件对话框等待超时，请点击「重试」重新操作，或点击「返回」。',
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-error-retry')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-error-return')),
+      findsOneWidget,
+    );
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('返回'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-error-return')));
+    await tester.pumpAndSettle();
+    expect(errorFinder, findsNothing);
+  });
+
+  testWidgets('超时后点重试重跑同一导出操作', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+
+    final fileService = _TimeoutOnceSaveFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'shop1234',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(fileService.saveCalls, 1);
+    expect(find.byKey(const ValueKey<String>('backup-error')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-recover')),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-error-retry')));
+    await tester.pumpAndSettle();
+
+    expect(fileService.saveCalls, 2);
+    expect(
+      find.byKey(const ValueKey<String>('backup-export-result')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey<String>('backup-error')), findsNothing);
+  });
+
+  testWidgets('导入等待提示只在导入卡，取消后自动退出并显示重试/返回', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+
+    final fileService = _PendingImportFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-import')));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting-import')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting-export')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-cancel')),
+      findsOneWidget,
+    );
+    expect(find.text('取消等待'), findsOneWidget);
+
+    fileService.pick.complete(null);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-recover')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-retry')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-back')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('已取消选择文件'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-picker-back')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-recover')),
+      findsNothing,
     );
   });
 
-  testWidgets('导入等待系统文件对话框时等待提示位于导入备份卡片内并可取消等待', (WidgetTester tester) async {
+  testWidgets('导入等待系统文件对话框时等待提示位于从备份恢复卡片内并可取消等待', (WidgetTester tester) async {
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
     addTearDown(store.database.dispose);
     store.setMeta('store_id', 'store-1');
@@ -484,14 +682,18 @@ void main() {
       find.byKey(const ValueKey<String>('backup-picker-waiting')),
       findsOneWidget,
     );
-    final Finder importCard = find.ancestor(
-      of: find.text('导入备份'),
-      matching: find.byType(Card),
-    );
-    final Finder exportCard = find.ancestor(
-      of: find.text('导出备份'),
-      matching: find.byType(Card),
-    );
+    final Finder importCard = find
+        .ancestor(
+          of: find.byKey(const ValueKey<String>('backup-import')),
+          matching: find.byType(Card),
+        )
+        .first;
+    final Finder exportCard = find
+        .ancestor(
+          of: find.byKey(const ValueKey<String>('backup-export-all')),
+          matching: find.byType(Card),
+        )
+        .first;
     expect(importCard, findsOneWidget);
     expect(exportCard, findsOneWidget);
     expect(
@@ -576,6 +778,661 @@ void main() {
     expect(find.textContaining('sha256:deadbeef'), findsOneWidget);
   });
 
+  testWidgets('备份页入口概念收敛：主路径文案、换机入口与适用场景指引', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [eventStoreProvider.overrideWith((Ref ref) async => store)],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('backup-export-all')),
+        matching: find.text('备份本机数据'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('backup-import')),
+        matching: find.text('从备份恢复'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('backup-host-recovery-entry')),
+        matching: find.text('换机到新设备'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-scenario-guide')),
+      findsOneWidget,
+    );
+    expect(find.text('同一台设备：备份本机数据 / 从备份恢复。换到新设备：换机到新设备。'), findsOneWidget);
+    expect(find.textContaining('全量导出'), findsNothing);
+    expect(find.textContaining('店主机全量备份'), findsNothing);
+    Iterable<String> visibleTexts() => tester
+        .widgetList<Text>(find.byType(Text))
+        .map((Text widget) => widget.data ?? '')
+        .where((String text) => text.isNotEmpty);
+    for (final String oldTerm in <String>['店主机', '终端', '账本', '全量备份']) {
+      expect(
+        visibleTexts().where((String text) => text.contains(oldTerm)),
+        isEmpty,
+        reason: '旧术语不应出现在备份页 UI：$oldTerm',
+      );
+    }
+  });
+
+  testWidgets('备份密码设置弹窗：确认密码、显隐切换、强度与警示', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [eventStoreProvider.overrideWith((Ref ref) async => store)],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('备份本机数据将使用该密码加密，导入时需要输入同一密码。'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      findsOneWidget,
+    );
+    expect(find.text('确认密码'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-warning')),
+      findsOneWidget,
+    );
+    expect(find.text('忘记密码将无法恢复，请务必妥善保管。'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-strength')),
+      findsOneWidget,
+    );
+    expect(find.text('已输入 0 位，建议至少 8 位'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-visibility-toggle')),
+      findsNWidgets(2),
+    );
+
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey<String>('backup-passphrase-input')),
+          )
+          .obscureText,
+      isTrue,
+    );
+    await tester.tap(
+      find
+          .byKey(const ValueKey<String>('backup-passphrase-visibility-toggle'))
+          .first,
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const ValueKey<String>('backup-passphrase-input')),
+          )
+          .obscureText,
+      isFalse,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      '12345678',
+    );
+    await tester.pump();
+    expect(find.text('已输入 8 位，建议至少 8 位'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      '12345679',
+    );
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-mismatch')),
+      findsOneWidget,
+    );
+    expect(find.text('两次输入的密码不一致'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      '12345678',
+    );
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-mismatch')),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  test('backupFileBaseName 取路径的 basename', () {
+    expect(
+      backupFileBaseName(
+        '/data/user/0/dev.wangputong.pos_app/files/'
+        'wang_pu_tong_backups/backup.wptbak',
+      ),
+      'backup.wptbak',
+    );
+    expect(backupFileBaseName(r'C:\Users\shop\backup.json'), 'backup.json');
+    expect(backupFileBaseName('backup.json'), 'backup.json');
+  });
+
+  testWidgets('导出结果只显示文件名与已保存在本机，并显示分享/另存引导', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+    );
+
+    final fileService = _FakeBackupFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'backup-pass-1',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'backup-pass-1',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    final Text result = tester.widget<Text>(
+      find.byKey(const ValueKey<String>('backup-export-result')),
+    );
+    expect(result.data, isNot(contains('/fake')));
+    expect(result.data, contains('已保存在本机：'));
+    expect(result.data, contains('已备份 1 条记录'));
+    expect(result.data, contains('wang_pu_tong_backup_'));
+    expect(find.text('备份文件已生成，可分享或另存到系统可见位置'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('backup-share')),
+        matching: find.text('分享/另存'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('backup-share')),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('最近备份列表显示并点击可导入', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+    );
+
+    final fileService = _FakeBackupFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+    final exported = await service.export();
+    fileService.recentBackups = <RecentBackupFile>[
+      RecentBackupFile(
+        path: exported.filePath,
+        fileName: backupFileBaseName(exported.filePath),
+        modifiedAt: DateTime.utc(2026, 6, 1, 8),
+      ),
+    ];
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-recent-list')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-recent-item-0')),
+      findsOneWidget,
+    );
+    expect(find.text(backupFileBaseName(exported.filePath)), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-recent-item-0')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-import-report')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('最近备份为空显示 backup-recent-empty', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    final service = BackupService(
+      eventStore: store,
+      fileService: _FakeBackupFileService(),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _pumpUntilVisible(
+      tester,
+      find.byKey(const ValueKey<String>('backup-recent-empty')),
+    );
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-recent-empty')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('W6 审计导出（不可恢复）降为次要文字入口且备份主按钮独占', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [eventStoreProvider.overrideWith((Ref ref) async => store)],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Finder exportRange = find.byKey(
+      const ValueKey<String>('backup-export-range'),
+    );
+    expect(exportRange, findsOneWidget);
+    expect(tester.widget<TextButton>(exportRange), isA<TextButton>());
+    expect(
+      find.descendant(of: exportRange, matching: find.byType(Icon)),
+      findsNothing,
+    );
+    expect(
+      find.ancestor(of: exportRange, matching: find.byType(Row)),
+      findsNothing,
+    );
+    expect(
+      tester.getTopLeft(exportRange).dy,
+      greaterThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey<String>('backup-export-all')))
+            .dy,
+      ),
+    );
+    expect(find.text('审计导出（不可恢复）'), findsOneWidget);
+    expect(find.text('按时间范围导出'), findsNothing);
+    expect(find.text('审计导出（不可恢复）仅用于审计与人工核对，不得作为恢复包导入。'), findsOneWidget);
+    expect(
+      find.text('审计导出（不可恢复）的文件仅用于审计与人工核对，导入端会直接拒绝，不能作为恢复包导入。'),
+      findsOneWidget,
+    );
+
+    final Finder exportCard = find
+        .ancestor(
+          of: find.byKey(const ValueKey<String>('backup-export-all')),
+          matching: find.byType(Card),
+        )
+        .first;
+    final Finder filledButtons = find.descendant(
+      of: exportCard,
+      matching: find.byWidgetPredicate(
+        (Widget widget) => widget is FilledButton,
+      ),
+    );
+    expect(filledButtons, findsOneWidget);
+    expect(
+      tester.widget(filledButtons),
+      same(
+        tester.widget(find.byKey(const ValueKey<String>('backup-export-all'))),
+      ),
+    );
+  });
+
+  testWidgets('W7 首次使用空态：0 条记录文案、备份成功提示与两个下一步', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+
+    final fileService = _FakeBackupFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _pumpUntilVisible(tester, find.text('还没有导入过备份'));
+
+    expect(find.text('还没有导入过备份'), findsOneWidget);
+    expect(find.text('下一步：先点上方「备份本机数据」做第一次备份。'), findsOneWidget);
+    expect(find.text('暂无导入批次'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'backup-pass-1',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'backup-pass-1',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    final Text result = tester.widget<Text>(
+      find.byKey(const ValueKey<String>('backup-export-result')),
+    );
+    expect(result.data, contains('已备份 0 条记录（新店暂无数据，属正常）'));
+    expect(result.data, contains('已保存在本机：'));
+    expect(
+      find.byKey(const ValueKey<String>('backup-success-hint')),
+      findsOneWidget,
+    );
+    expect(find.text('备份成功'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('backup-next-step-products')),
+      findsOneWidget,
+    );
+    expect(find.text('去建商品'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('backup-next-step-checkout')),
+      findsOneWidget,
+    );
+    expect(find.text('去开单'), findsOneWidget);
+    expect(find.textContaining('事件'), findsNothing);
+  });
+
+  testWidgets('W7 下一步按钮跳转：去建商品 → /products，去开单 → /', (
+    WidgetTester tester,
+  ) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+    );
+
+    final fileService = _FakeBackupFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+    final GoRouter router = GoRouter(
+      initialLocation: '/settings/backup',
+      routes: <RouteBase>[
+        GoRoute(
+          path: '/settings/backup',
+          builder: (BuildContext context, GoRouterState state) =>
+              const BackupPage(),
+        ),
+        GoRoute(
+          path: '/products',
+          builder: (BuildContext context, GoRouterState state) =>
+              const Scaffold(body: Text('products-page')),
+        ),
+        GoRoute(
+          path: '/',
+          builder: (BuildContext context, GoRouterState state) =>
+              const Scaffold(body: Text('checkout-page')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'backup-pass-1',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'backup-pass-1',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-next-step-products')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('products-page'), findsOneWidget);
+
+    router.go('/settings/backup');
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-next-step-checkout')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('checkout-page'), findsOneWidget);
+  });
+
+  test('SystemBackupFileService.filePickerTimeout 默认 30 秒不变', () {
+    expect(
+      SystemBackupFileService().filePickerTimeout,
+      const Duration(seconds: 30),
+    );
+  });
+
+  testWidgets('原生保存对话框未完成时显示等待提示并可取消等待', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+
+    final fileService = _PendingSaveFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'shop1234',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('正在等待系统文件对话框'), findsOneWidget);
+    final FilledButton exportAll = tester.widget<FilledButton>(
+      find.byKey(const ValueKey<String>('backup-export-all')),
+    );
+    final FilledButton importButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey<String>('backup-import')),
+    );
+    expect(exportAll.onPressed, isNull);
+    expect(importButton.onPressed, isNull);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-picker-cancel')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey<String>('backup-error')))
+          .data,
+      '已取消等待系统文件对话框',
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('backup-export-all')),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
+
   testWidgets('pickImportFile 超时后显示超时提示与「重试」「返回」入口', (
     WidgetTester tester,
   ) async {
@@ -594,7 +1451,7 @@ void main() {
 
     final service = BackupService(
       eventStore: store,
-      fileService: const SystemBackupFileService(
+      fileService: SystemBackupFileService(
         filePickerTimeout: Duration(milliseconds: 10),
       ),
       clock: () => DateTime.utc(2026, 6, 1, 8),
@@ -719,6 +1576,11 @@ void main() {
       find.byKey(const ValueKey<String>('backup-passphrase-input')),
       'shop1234',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
     await tester.tap(
       find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
     );
@@ -869,7 +1731,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('总事件 0 · 导入 0 · 重复 0 · 冲突 0 · 拒绝 0'),
+      find.textContaining('总记录 0 · 导入 0 · 重复 0 · 冲突 0 · 拒绝 0'),
       findsOneWidget,
     );
     expect(fileService.importedPaths, <String>[
@@ -917,7 +1779,7 @@ void main() {
 
     final service = BackupService(
       eventStore: store,
-      fileService: const SystemBackupFileService(),
+      fileService: SystemBackupFileService(),
       clock: () => DateTime.utc(2026, 6, 1, 8),
     );
     await tester.pumpWidget(
@@ -943,6 +1805,11 @@ void main() {
       find.byKey(const ValueKey<String>('backup-passphrase-input')),
       'shop1234',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
     await tester.tap(
       find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
     );
@@ -1058,6 +1925,11 @@ void main() {
       find.byKey(const ValueKey<String>('backup-passphrase-input')),
       'shop1234',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
     await tester.tap(
       find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
     );
@@ -1153,7 +2025,7 @@ void main() {
 
     final service = BackupService(
       eventStore: store,
-      fileService: const SystemBackupFileService(),
+      fileService: SystemBackupFileService(),
       clock: () => DateTime.utc(2026, 12, 19, 12),
     );
     await tester.pumpWidget(
@@ -1250,7 +2122,7 @@ void main() {
     await tester.runAsync(() async {
       await BackupService(
         eventStore: sourceStore,
-        fileService: const SystemBackupFileService(),
+        fileService: SystemBackupFileService(),
         clock: () => DateTime.utc(2026, 6, 1, 8),
       ).export(passphrase: 'shop1234', savePath: encryptedPath);
     });
@@ -1278,7 +2150,7 @@ void main() {
     addTearDown(targetStore.database.dispose);
     final service = BackupService(
       eventStore: targetStore,
-      fileService: const SystemBackupFileService(),
+      fileService: SystemBackupFileService(),
       clock: () => DateTime.utc(2026, 6, 1, 8),
     );
     await tester.pumpWidget(
@@ -1326,7 +2198,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('总事件 1 · 导入 1 · 重复 0 · 冲突 0 · 拒绝 0'),
+      find.textContaining('总记录 1 · 导入 1 · 重复 0 · 冲突 0 · 拒绝 0'),
       findsOneWidget,
     );
     expect(
@@ -1339,7 +2211,9 @@ void main() {
     expect(targetStore.meta('store_id'), 'store-1');
   });
 
-  testWidgets('导出系统对话框超时后显示超时提示与「重试」「返回」入口', (WidgetTester tester) async {
+  _testWidgetsAsPlatform(TargetPlatform.linux, '导出系统对话框超时后显示超时提示与「重试」「返回」入口', (
+    WidgetTester tester,
+  ) async {
     final FileSelectorPlatform originalFileSelector =
         FileSelectorPlatform.instance;
     FileSelectorPlatform.instance = _PendingSaveFileSelector(
@@ -1354,7 +2228,7 @@ void main() {
 
     final service = BackupService(
       eventStore: store,
-      fileService: const SystemBackupFileService(
+      fileService: SystemBackupFileService(
         filePickerTimeout: Duration(milliseconds: 10),
       ),
       clock: () => DateTime.utc(2026, 6, 1, 8),
@@ -1376,6 +2250,11 @@ void main() {
       find.byKey(const ValueKey<String>('backup-passphrase-input')),
       'shop1234',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
     await tester.tap(
       find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
     );

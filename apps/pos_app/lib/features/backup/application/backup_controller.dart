@@ -14,12 +14,25 @@ import '../../stock/data/stock_repository_provider.dart';
 import '../data/backup_file_service.dart';
 import '../data/backup_service.dart';
 
+/// 触发系统文件对话框的备份操作。
+enum BackupPickerOperation { export, import }
+
+/// 系统文件对话框等待超时或取消后的可恢复提示。
+class BackupPickerRecover {
+  const BackupPickerRecover(this.operation, this.message);
+
+  final BackupPickerOperation operation;
+  final String message;
+}
+
+const Object _unset = Object();
+
 /// 备份服务 Provider：共享应用账本，默认使用系统文件选择与分享。
 final backupServiceProvider = FutureProvider<BackupService>((Ref ref) async {
   final eventStore = await ref.watch(eventStoreProvider.future);
   return BackupService(
     eventStore: eventStore,
-    fileService: const SystemBackupFileService(),
+    fileService: SystemBackupFileService(),
   );
 });
 
@@ -31,6 +44,14 @@ final importBatchesProvider = FutureProvider<List<ImportBatchRecord>>((
   return eventStore.importBatches();
 });
 
+/// 最近可导入的备份文件列表。
+final recentBackupsProvider = FutureProvider<List<RecentBackupFile>>((
+  Ref ref,
+) async {
+  final BackupService service = await ref.watch(backupServiceProvider.future);
+  return service.listRecentBackups();
+});
+
 /// 备份页状态：最近一次导出与导入结果。
 class BackupState {
   const BackupState({
@@ -39,6 +60,7 @@ class BackupState {
     this.busy = false,
     this.waitingForExportPicker = false,
     this.waitingForImportPicker = false,
+    this.pickerRecover,
   });
 
   final BackupExportResult? lastExport;
@@ -51,12 +73,16 @@ class BackupState {
   /// 导入路径的原生文件对话框已打开但未完成，界面需显示提示与取消入口。
   final bool waitingForImportPicker;
 
+  /// 原生文件对话框被用户取消后的可恢复提示；null 表示没有提示。
+  final BackupPickerRecover? pickerRecover;
+
   BackupState copyWith({
     BackupExportResult? lastExport,
     ImportReport? lastImport,
     bool? busy,
     bool? waitingForExportPicker,
     bool? waitingForImportPicker,
+    Object? pickerRecover = _unset,
   }) {
     return BackupState(
       lastExport: lastExport ?? this.lastExport,
@@ -66,8 +92,21 @@ class BackupState {
           waitingForExportPicker ?? this.waitingForExportPicker,
       waitingForImportPicker:
           waitingForImportPicker ?? this.waitingForImportPicker,
+      pickerRecover: identical(pickerRecover, _unset)
+          ? this.pickerRecover
+          : pickerRecover as BackupPickerRecover?,
     );
   }
+}
+
+BackupPickerRecover? _pickerRecoverFor(
+  Object error,
+  BackupPickerOperation operation,
+) {
+  if (error is BackupPickerCancelled) {
+    return BackupPickerRecover(operation, error.toString());
+  }
+  return null;
 }
 
 /// 备份与恢复页面控制器。
@@ -102,6 +141,13 @@ class BackupController extends AsyncNotifier<BackupState> {
     return pending;
   }
 
+  /// 清掉原生文件对话框取消后的可恢复提示，回到待机态。
+  void dismissPickerRecover() {
+    state = AsyncData(
+      (state.value ?? const BackupState()).copyWith(pickerRecover: null),
+    );
+  }
+
   Future<BackupExportResult> export({
     DateTime? from,
     DateTime? to,
@@ -114,6 +160,7 @@ class BackupController extends AsyncNotifier<BackupState> {
       (state.value ?? const BackupState()).copyWith(
         busy: true,
         waitingForExportPicker: savePath == null,
+        pickerRecover: null,
       ),
     );
     try {
@@ -125,6 +172,7 @@ class BackupController extends AsyncNotifier<BackupState> {
           savePath: savePath,
         ),
       );
+      ref.invalidate(recentBackupsProvider);
       if (operationId == _operationId) {
         state = AsyncData(
           (state.value ?? const BackupState()).copyWith(
@@ -135,12 +183,16 @@ class BackupController extends AsyncNotifier<BackupState> {
         );
       }
       return result;
-    } catch (_) {
+    } catch (error) {
       if (operationId == _operationId) {
         state = AsyncData(
           (state.value ?? const BackupState()).copyWith(
             busy: false,
             waitingForExportPicker: false,
+            pickerRecover: _pickerRecoverFor(
+              error,
+              BackupPickerOperation.export,
+            ),
           ),
         );
       }
@@ -150,20 +202,25 @@ class BackupController extends AsyncNotifier<BackupState> {
 
   Future<ImportReport> importBackup({
     String? passphrase,
+    String? path,
     String? filePath,
   }) async {
+    final String? importPath = path ?? filePath;
     final BackupService service = await ref.read(backupServiceProvider.future);
     final int operationId = ++_operationId;
     state = AsyncData(
       (state.value ?? const BackupState()).copyWith(
         busy: true,
-        waitingForImportPicker: filePath == null,
+        waitingForImportPicker: importPath == null,
+        pickerRecover: null,
       ),
     );
     try {
       final ImportReport report = await _withPickerCancellation(
-        () =>
-            service.importFromFile(passphrase: passphrase, filePath: filePath),
+        () => service.importFromFile(
+          passphrase: passphrase,
+          filePath: importPath,
+        ),
       );
       // 导入可能恢复了店铺身份并写入大量事件：刷新所有仓储与报表缓存。
       ref.invalidate(productRepositoryProvider);
@@ -174,6 +231,7 @@ class BackupController extends AsyncNotifier<BackupState> {
       ref.invalidate(reportDataSourceProvider);
       ref.invalidate(checkoutControllerProvider);
       ref.invalidate(importBatchesProvider);
+      ref.invalidate(recentBackupsProvider);
       state = AsyncData(
         (state.value ?? const BackupState()).copyWith(
           lastImport: report,
@@ -182,12 +240,16 @@ class BackupController extends AsyncNotifier<BackupState> {
         ),
       );
       return report;
-    } catch (_) {
+    } catch (error) {
       if (operationId == _operationId) {
         state = AsyncData(
           (state.value ?? const BackupState()).copyWith(
             busy: false,
             waitingForImportPicker: false,
+            pickerRecover: _pickerRecoverFor(
+              error,
+              BackupPickerOperation.import,
+            ),
           ),
         );
       }

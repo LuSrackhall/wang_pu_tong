@@ -86,8 +86,8 @@ class SettingsPage extends ConsumerWidget {
               child: ListTile(
                 key: const ValueKey<String>('settings-hub'),
                 leading: const Icon(Icons.dns_outlined),
-                title: const Text('店主机角色'),
-                subtitle: const Text('店主机模式、终端发现与连接'),
+                title: const Text('主收银机角色'),
+                subtitle: const Text('主收银机模式、收银机发现与连接'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/settings/hub'),
               ),
@@ -368,8 +368,8 @@ class _StoreIdentityBody extends ConsumerWidget {
             const SizedBox(height: 8),
             Text(
               identity.isLegacyLocal
-                  ? '当前账本为历史 local-store 数据，不能使用多机配对/同步；请先导出备份并创建店铺。'
-                  : '尚未建立真实店铺身份，请先创建店铺或加入店主机店铺。',
+                  ? '当前店铺数据为历史 local-store 数据，不能使用多机配对/同步；请先导出备份并创建店铺。'
+                  : '尚未建立真实店铺身份，请先创建店铺或加入主收银机店铺。',
               key: const ValueKey<String>('store-identity-legacy-warning'),
               style: TextStyle(
                 color: Theme.of(context).colorScheme.error,
@@ -427,7 +427,7 @@ String _sourceLabel(StoreIdentitySource source) {
   return switch (source) {
     StoreIdentitySource.created => '本机创建',
     StoreIdentitySource.joined => '已加入店铺',
-    StoreIdentitySource.legacyLocal => '历史 local-store 账本',
+    StoreIdentitySource.legacyLocal => '历史 local-store 店铺数据',
   };
 }
 
@@ -453,7 +453,7 @@ class _JoinStoreDialogState extends ConsumerState<_JoinStoreDialog> {
   Future<void> _submit() async {
     final String raw = _controller.text.trim();
     if (raw.isEmpty) {
-      setState(() => _errorText = '请输入店主机邀请码或店铺 ID');
+      setState(() => _errorText = '请输入主收银机邀请码或店铺 ID');
       return;
     }
     setState(() {
@@ -496,7 +496,7 @@ class _JoinStoreDialogState extends ConsumerState<_JoinStoreDialog> {
             minLines: 1,
             maxLines: 3,
             decoration: InputDecoration(
-              labelText: '店主机邀请码 / 店铺 ID',
+              labelText: '主收银机邀请码 / 店铺 ID',
               hintText: '粘贴配对邀请码，或直接输入店铺 ID',
               errorText: _errorText,
               border: const OutlineInputBorder(),
@@ -504,7 +504,7 @@ class _JoinStoreDialogState extends ConsumerState<_JoinStoreDialog> {
           ),
           const SizedBox(height: 8),
           Text(
-            '仅空账本允许加入店铺；已有业务数据时请先导出备份。',
+            '仅店铺数据为空时允许加入店铺；已有业务数据时请先导出备份。',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],

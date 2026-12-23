@@ -690,13 +690,13 @@ class _SyncDiscrepancyTab extends ConsumerWidget {
                   ),
                 ),
                 Text(
-                  '本地账本 $eventCount 条',
+                  '本地店铺数据 $eventCount 条',
                   key: const ValueKey<String>('sync-pending-count'),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            const Text('本地账本事件已保存在本机，断网也能正常收银；到「设置 → 同步状态」可查看各设备链路并手动同步。'),
+            const Text('本地店铺数据事件已保存在本机，断网也能正常收银；到「设置 → 同步状态」可查看各设备链路并手动同步。'),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(

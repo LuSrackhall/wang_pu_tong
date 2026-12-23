@@ -18,7 +18,7 @@ class HubRolePage extends ConsumerWidget {
       storeRoleControllerProvider,
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('店主机角色')),
+      appBar: AppBar(title: const Text('主收银机角色')),
       body: asyncState.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (Object error, StackTrace stackTrace) => Center(
@@ -95,7 +95,7 @@ class _StatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String roleLabel = config.isStoreHost ? '店主机' : '终端';
+    final String roleLabel = config.isStoreHost ? '主收银机' : '收银机';
     return Card(
       key: const ValueKey<String>('hub-role-status'),
       child: ListTile(
@@ -106,7 +106,7 @@ class _StatusCard extends StatelessWidget {
         ),
         title: Text('当前角色：$roleLabel'),
         subtitle: Text(
-          '拓扑：${_topologyLabel(config.topology)}\n'
+          '多机使用方式：${_topologyLabel(config.topology)}\n'
           '店铺：${config.storeId} · 设备：${_shortDeviceId(config.deviceId)}',
         ),
         isThreeLine: true,
@@ -129,16 +129,17 @@ class _TopologyCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text('拓扑模式', style: Theme.of(context).textTheme.titleMedium),
+            Text('多机使用方式', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 4),
             Text(
-              '单机档仅本地使用；同店多机档设备两两同步；店主机档由一台常开设备作为同步中枢。',
+              '一台收银机单独用，还是多台收银机一起用。\n'
+              '单机档仅本地使用；同店多机档设备两两同步；主收银机档由一台常开设备作为同步中枢。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             if (!multiDeviceAllowed) ...<Widget>[
               const SizedBox(height: 8),
               Text(
-                '当前店铺为 local-store 占位身份，不能使用多机拓扑；请先在设置页“店铺身份”中创建店铺或加入店铺。',
+                '当前店铺为 local-store 占位身份，不能使用多机使用方式；请先在设置页“店铺身份”中创建店铺或加入店铺。',
                 key: const ValueKey<String>('hub-multi-device-blocked'),
                 style: TextStyle(
                   color: Theme.of(context).colorScheme.error,
@@ -161,7 +162,7 @@ class _TopologyCard extends ConsumerWidget {
                 ),
                 ButtonSegment<StoreTopology>(
                   value: StoreTopology.hub,
-                  label: const Text('店主机档'),
+                  label: const Text('主收银机档'),
                   enabled: multiDeviceAllowed,
                 ),
               ],
@@ -195,13 +196,13 @@ class _RoleCard extends ConsumerWidget {
       child: SwitchListTile(
         key: const ValueKey<String>('hub-store-host-switch'),
         secondary: const Icon(Icons.settings_ethernet_outlined),
-        title: const Text('本机作为店主机'),
+        title: const Text('本机作为主收银机'),
         subtitle: Text(
           !multiDeviceAllowed
-              ? '当前店铺为 local-store 占位身份，不能启用多机角色；请先创建或加入店铺'
+              ? '当前店铺为 local-store 占位身份，不能启用多机使用方式；请先创建或加入店铺'
               : state.config.isStoreHost
-              ? '本机将作为店内同步中枢，向终端广播店主机身份'
-              : '关闭时本机作为终端，只与店主机同步',
+              ? '本机将作为店内同步中枢，向收银机广播主收银机身份。主收银机是店里那台保存全店数据、给其他收银机同步数据的设备。'
+              : '关闭时本机作为收银机，只与主收银机同步。收银机是和主收银机连在一起使用的收银设备。',
         ),
         value: state.config.isStoreHost,
         onChanged: state.busy || !multiDeviceAllowed
@@ -218,7 +219,9 @@ class _RoleCard extends ConsumerWidget {
                   }
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(value ? '本机已设为店主机' : '本机已切换为终端')),
+                      SnackBar(
+                        content: Text(value ? '本机已设为主收银机' : '本机已切换为收银机'),
+                      ),
                     );
                   }
                 } catch (error) {
@@ -243,8 +246,8 @@ class _HostBroadcastCard extends StatelessWidget {
       key: const ValueKey<String>('hub-host-broadcast'),
       child: ListTile(
         leading: const Icon(Icons.wifi_tethering),
-        title: const Text('本机正在广播店主机身份'),
-        subtitle: const Text('店内终端可在“店主机角色”页发现并连接本机'),
+        title: const Text('本机正在广播主收银机身份'),
+        subtitle: const Text('店内收银机可在“主收银机角色”页发现并连接本机'),
       ),
     );
   }
@@ -262,7 +265,7 @@ class _ConnectedHubCard extends ConsumerWidget {
       key: const ValueKey<String>('hub-connected'),
       child: ListTile(
         leading: const Icon(Icons.dns_outlined),
-        title: Text('已连接店主机：$title'),
+        title: Text('已连接主收银机：$title'),
         subtitle: Text(hub.addresses.join('、')),
         trailing: TextButton(
           key: const ValueKey<String>('hub-disconnect'),
@@ -294,7 +297,7 @@ class _DiscoveryCard extends ConsumerWidget {
               children: <Widget>[
                 Expanded(
                   child: Text(
-                    '发现店主机',
+                    '发现主收银机',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
@@ -314,7 +317,7 @@ class _DiscoveryCard extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text(
-                  '暂未发现店主机，请确认店主机已开启并处于同一局域网',
+                  '暂未发现主收银机，请确认主收银机已开启并处于同一局域网',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               )
@@ -340,7 +343,9 @@ class _DiscoveryCard extends ConsumerWidget {
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text('已连接店主机：${host.displayName}'),
+                                    content: Text(
+                                      '已连接主收银机：${host.displayName}',
+                                    ),
                                   ),
                                 );
                               }
@@ -412,7 +417,7 @@ class _ManualHubDialogState extends ConsumerState<_ManualHubDialog> {
       }
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已连接店主机：${endpoint.addresses.first}')),
+        SnackBar(content: Text('已连接主收银机：${endpoint.addresses.first}')),
       );
     } catch (error) {
       if (!mounted) {
@@ -428,7 +433,7 @@ class _ManualHubDialogState extends ConsumerState<_ManualHubDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('手动添加店主机地址'),
+      title: const Text('手动添加主收银机地址'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -437,7 +442,7 @@ class _ManualHubDialogState extends ConsumerState<_ManualHubDialog> {
             controller: _controller,
             autofocus: true,
             decoration: InputDecoration(
-              labelText: '店主机地址',
+              labelText: '主收银机地址',
               hintText: '192.168.1.20:8765',
               errorText: _errorText,
               border: const OutlineInputBorder(),
@@ -464,7 +469,7 @@ String _topologyLabel(StoreTopology topology) {
   return switch (topology) {
     StoreTopology.standalone => '单机档',
     StoreTopology.peer => '同店多机档',
-    StoreTopology.hub => '店主机档',
+    StoreTopology.hub => '主收银机档',
     StoreTopology.cloudRelay => '云中继档（预留）',
   };
 }

@@ -279,7 +279,7 @@ final class HubSyncCoordinator {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
     }
-    throw lastError ?? StateError('无法启动店主机同步服务');
+    throw lastError ?? StateError('无法启动主收银机同步服务');
   }
 
   Future<T> _enqueue<T>(Future<T> Function() action) {
