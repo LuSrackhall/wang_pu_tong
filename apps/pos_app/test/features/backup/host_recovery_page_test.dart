@@ -5,11 +5,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/backup/application/host_recovery_controller.dart';
 import 'package:pos_app/features/backup/data/backup_file_service.dart';
 import 'package:pos_app/features/backup/data/backup_service.dart';
 import 'package:pos_app/features/backup/data/host_recovery_service.dart';
 import 'package:pos_app/features/backup/host_recovery_page.dart';
+import 'package:pos_app/features/pairing/application/pairing_controller.dart';
+import 'package:pos_app/features/pairing/data/pairing_repository.dart';
+import 'package:pos_app/features/settings/application/store_role_controller.dart';
+import 'package:pos_app/features/settings/data/store_host_discovery_service.dart';
+
+import '../pairing/pairing_test_support.dart';
+import '../settings/store_role_test_support.dart';
 
 StoreConfig _storeHostConfig({String deviceId = 'device-old-host'}) =>
     StoreConfig(
@@ -399,5 +407,97 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('无法读取当前账本状态'), findsOneWidget);
+  });
+
+  testWidgets('设为店主机后返回店主机备份页导出可点（不手工 invalidate）', (
+    WidgetTester tester,
+  ) async {
+    final SqliteEventStore store = SqliteEventStore(
+      openInMemoryLedgerDatabase(),
+    );
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+
+    final InMemoryStoreConfigLocalStore configLocalStore =
+        InMemoryStoreConfigLocalStore();
+    final PairingRepository pairingRepository = PairingRepository(
+      localStore: InMemoryPairingLocalStore(),
+      storeId: 'store-1',
+      ledgerDeviceId: 'device-a',
+      defaultDisplayName: '测试设备',
+    );
+    final FakePeerDiscoveryService discovery = FakePeerDiscoveryService();
+    addTearDown(discovery.dispose);
+    final FakeStoreHostPresenceServer presenceServer =
+        FakeStoreHostPresenceServer();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          storeConfigLocalStoreProvider.overrideWithValue(configLocalStore),
+          pairingRepositoryProvider.overrideWith(
+            (Ref ref) async => pairingRepository,
+          ),
+          localAddressesProvider.overrideWith(
+            (Ref ref) async => <String>['192.168.1.10:8765'],
+          ),
+          storeHostDiscoveryServiceProvider.overrideWithValue(
+            StoreHostDiscoveryService(delegate: discovery),
+          ),
+          storeHostPresenceServerProvider.overrideWithValue(presenceServer),
+        ],
+        child: const MaterialApp(home: HostRecoveryPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(
+        const ValueKey<String>('host-recovery-export-disabled-reason'),
+      ),
+      findsOneWidget,
+    );
+    final FilledButton disabledExportButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey<String>('host-recovery-export')),
+    );
+    expect(disabledExportButton.onPressed, isNull);
+
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(HostRecoveryPage)),
+      listen: false,
+    );
+    final NavigatorState navigator = tester.state<NavigatorState>(
+      find.byType(Navigator),
+    );
+    unawaited(
+      navigator.push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Center(child: Text('店主机角色'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await container.read(storeRoleControllerProvider.future);
+    await container
+        .read(storeRoleControllerProvider.notifier)
+        .becomeStoreHost();
+    await tester.pumpAndSettle();
+
+    navigator.pop();
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(
+        const ValueKey<String>('host-recovery-export-disabled-reason'),
+      ),
+      findsNothing,
+    );
+    final FilledButton exportButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey<String>('host-recovery-export')),
+    );
+    expect(exportButton.onPressed, isNotNull);
   });
 }
