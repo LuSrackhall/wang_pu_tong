@@ -105,6 +105,27 @@ Future<void> pumpUntilGone(
   fail('pumpUntilGone 超时（${timeout.inSeconds} 秒）：$finder');
 }
 
+/// 轮询等待按 `ValueKey<String>` 的输入框出现且预填文本非空，返回文本。
+Future<String> pumpUntilTextFieldText(
+  WidgetTester tester,
+  String key, {
+  Duration timeout = const Duration(seconds: 30),
+}) async {
+  final Finder finder = find.byKey(ValueKey<String>(key));
+  final int attempts = timeout.inMilliseconds ~/ 100;
+  for (int i = 0; i < attempts; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+    if (finder.evaluate().isNotEmpty) {
+      final String text =
+          tester.widget<TextField>(finder).controller?.text ?? '';
+      if (text.isNotEmpty) {
+        return text;
+      }
+    }
+  }
+  fail('pumpUntilTextFieldText 超时（${timeout.inSeconds} 秒）：$key');
+}
+
 /// 当前页第一个纵向滚动容器（跳过 TabBarView 这类横向 Scrollable）。
 ///
 /// 多行 TextField（maxLines > 1）的 EditableText 内部也有一个 AxisDirection.down
