@@ -163,44 +163,41 @@ void main() {
       },
     );
 
-    await driver.step(
-      '选择备份文件导入 → 输入刚导出的 .wptbak 路径 → 输入同一密码',
-      () async {
-        if (Platform.isWindows) {
-          await tapByKey(tester, 'backup-import');
-          await pumpUntilVisible(
-            tester,
-            find.byKey(const ValueKey<String>('backup-import-path-input')),
-          );
-          await enterTextByKey(tester, 'backup-import-path-input', exportPath);
-          await tapByKey(tester, 'backup-import-path-confirm');
-        } else {
-          selector.openFilePath = exportPath;
+    await driver.step('选择备份文件导入 → 输入刚导出的 .wptbak 路径 → 输入同一密码', () async {
+      if (Platform.isWindows) {
+        await tapByKey(tester, 'backup-import');
+        await pumpUntilVisible(
+          tester,
+          find.byKey(const ValueKey<String>('backup-import-path-input')),
+        );
+        await enterTextByKey(tester, 'backup-import-path-input', exportPath);
+        await tapByKey(tester, 'backup-import-path-confirm');
+      } else {
+        selector.openFilePath = exportPath;
 
-          await tapByKey(tester, 'backup-import');
-        }
-        await pumpUntilVisible(tester, find.text('输入备份密码'));
+        await tapByKey(tester, 'backup-import');
+      }
+      await pumpUntilVisible(tester, find.text('输入备份密码'));
 
-        if (Platform.isWindows) {
-          expect(selector.openFileCalls, 0);
-          expect(selector.getSaveLocationCalls, 0);
-        } else {
-          expect(selector.openFileCalls, 1);
-          final List<XTypeGroup>? groups = selector.acceptedTypeGroups;
-          expect(groups, isNotNull);
-          expect(groups, hasLength(1));
-          expect(groups!.single.label, '账本备份 / 商品档案包');
-          expect(
-            groups.single.extensions,
-            containsAll(<String>['json', 'csv', 'wptbak']),
-          );
-        }
+      if (Platform.isWindows) {
+        expect(selector.openFileCalls, 0);
+        expect(selector.getSaveLocationCalls, 0);
+      } else {
+        expect(selector.openFileCalls, 1);
+        final List<XTypeGroup>? groups = selector.acceptedTypeGroups;
+        expect(groups, isNotNull);
+        expect(groups, hasLength(1));
+        expect(groups!.single.label, '账本备份 / 商品档案包');
+        expect(
+          groups.single.extensions,
+          containsAll(<String>['json', 'csv', 'wptbak']),
+        );
+      }
 
-        await enterTextByKey(tester, 'backup-passphrase-input', '1234');
-        await tapByKey(tester, 'backup-passphrase-confirm');
-        await revealByKey(tester, 'backup-import-report');
-      },
-    );
+      await enterTextByKey(tester, 'backup-passphrase-input', '1234');
+      await tapByKey(tester, 'backup-passphrase-confirm');
+      await revealByKey(tester, 'backup-import-report');
+    });
 
     await driver.step('断言 backup-import-report 与「最近导入批次」的导入记录', () async {
       final Text report = tester.widget<Text>(
