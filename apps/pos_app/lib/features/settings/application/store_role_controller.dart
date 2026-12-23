@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
 import '../../../app/ledger/ledger_providers.dart';
+import '../../backup/application/host_recovery_controller.dart';
 import '../../pairing/application/pairing_controller.dart';
 import '../../pairing/data/mdns_peer_discovery_service.dart';
 import '../../pairing/data/pairing_repository.dart';
@@ -277,6 +278,7 @@ class StoreRoleController extends AsyncNotifier<StoreRoleState> {
     state = AsyncData(current.copyWith(busy: true));
     try {
       await repository.save(config);
+      ref.invalidate(hostRecoveryStoreConfigProvider);
       _config = config;
       state = AsyncData(
         StoreRoleState(

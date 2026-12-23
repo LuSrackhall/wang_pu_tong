@@ -9,11 +9,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:pos_app/features/backup/application/host_recovery_controller.dart';
 
 import 'helpers/e2e_harness.dart';
 import 'helpers/journey_driver.dart';
@@ -115,11 +113,6 @@ void main() {
       });
 
       await driver.step('设为店主机后导出可点', () async {
-        ProviderScope.containerOf(
-          tester.element(find.byType(MaterialApp).first),
-          listen: false,
-        ).invalidate(hostRecoveryStoreConfigProvider);
-
         await tester.pageBack();
         await tester.pumpAndSettle();
         await tapByKey(tester, 'settings-backup');
