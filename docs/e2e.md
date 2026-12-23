@@ -42,7 +42,7 @@
 - 文件：`.github/workflows/e2e-android.yml`；工作流名称与 job 名称：`E2E / Android`。
 - 触发：`pull_request`（branches: [main]）、`push`（branches: [main]）、`workflow_dispatch`。
 - 权限：`permissions: contents: read`（顶层）。
-- 超时：job `timeout-minutes: 45`；`Run E2E tests on Android emulator` step `timeout-minutes: 30`（`tools/ci/e2e-watchdog.sh`：总 1500s / 静默 300s / 失败标记即杀 → 退出 124；第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调）。
+- 超时：job `timeout-minutes: 60`；`Run E2E tests on Android emulator` step `timeout-minutes: 45`（`tools/ci/e2e-watchdog.sh`：总 2400s / 静默 300s / 失败标记即杀 → 退出 124；第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调；补 J24 后 1500s 不够，2026-12-23 上调）。
 - 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
 - 运行环境：`ubuntu-latest` + 开启 KVM + `reactivecircus/android-emulator-runner@v2`（api-level 34、arch x86_64、target google_apis、profile pixel_6）。
 - 步骤：`actions/checkout@v4` → `./.github/actions/e2e-android-env` → `reactivecircus/android-emulator-runner@v2` → `actions/upload-artifact@v4`（`if: always()`）。
@@ -116,6 +116,7 @@
 | J21 | `j21_packaging_water_test.dart` | 拆箱单水（娃哈哈（水））：库存单位 箱/瓶、可拆配对 箱→瓶（新增拆箱搭配门控：库存单位 <2 → =2）→ 入库 10 箱 → 拆箱单 箱→瓶 实点 24 → 9 箱 / 24 瓶 → 拆箱单 箱→瓶 实点 0 空箱全损（必填备注）→ 8 箱 / 24 瓶 → 拆箱单流水核对；补库存 Tab「拆箱单」入口当前库存与拆箱单必填项 |
 | J22 | `j22_multi_unit_product_test.dart` | 多单位商品：商品 Tab → 新建商品（SKU 6900000000011、矿泉水、单位瓶、初始售价 2、初始库存 24）→ 商品详情 → 管理规格 → 添加规格（条码 6900000000028、单位箱、售价 48）→ 列表出现「条码 6900000000028 · 箱」及「售价 ¥48.00」 |
 | J23 | `j23_backup_export_share_test.dart` | 设置 → 备份与恢复 → 全量导出 →「设置备份密码」输入密码 → 确定 → 断言 backup-export-result「已导出 N 条事件 文件：…wptbak」→ 点 backup-share → share_plus 边界记录型替身收到该文件路径 |
+| J24 | `j24_backup_export_import_restore_test.dart` | 设置 → 备份与恢复 → 设置密码全量导出 →「设置备份密码」输入密码 → 确定 → 断言 backup-export-result →「选择备份文件导入」→ FileSelectorPlatform 边界记录型替身返回刚导出的 `.wptbak` → 输入同一密码 → 断言 backup-import-report →「最近导入批次」的 backup-batch-<batchId> 卡片出现导入记录 |
 | J25 | `j25_backup_empty_state_entry_test.dart` | 设置 → 备份与恢复 → 首次进入空态入口巡检：导出备份（标题 + 说明 + 全量导出/按时间范围导出可点）→ 导入备份（标题 + 说明 + 选择备份文件导入可点）→ 店主机备份与换机恢复可点 → 最近导入批次「暂无导入批次」 |
 
 ## E2E / LLM 用户视角（探索式）
@@ -273,7 +274,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 
 ## Fail-fast 与 CI 等待纪律
 
-- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android step 自身 `timeout-minutes: 30`、watchdog 总时 1500 秒（第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调）；Windows step 自身 `timeout-minutes: 30`、watchdog 总时 1500 秒（新增 J19 后原 15 分钟不够，2026-12-20 上调）；Apple step `timeout-minutes: 45`、watchdog 总时 2700 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
+- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android step 自身 `timeout-minutes: 45`、watchdog 总时 2400 秒（第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调；补 J24 后 1500s 不够，2026-12-23 上调）；Windows step 自身 `timeout-minutes: 30`、watchdog 总时 1500 秒（新增 J19 后原 15 分钟不够，2026-12-20 上调）；Apple step `timeout-minutes: 45`、watchdog 总时 2700 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
 - CI 等待纪律：等待 E2E 结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`）；一看到失败或 watchdog 终止，立即读取日志（或下载 artifact）并派人处理，不能等 job timeout 自动取消才知道。
 
 ## 失败复现步骤
