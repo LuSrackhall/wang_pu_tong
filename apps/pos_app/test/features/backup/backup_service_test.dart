@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/features/backup/data/backup_file_service.dart';
@@ -58,6 +60,80 @@ Map<String, Object?> _productPayload({String productId = 'product-1'}) =>
       'unit': '瓶',
       'initial_price': 3.5,
     };
+
+Map<String, Object?> _shiftPayload({String shiftId = 'shift-1'}) =>
+    <String, Object?>{
+      'shift_id': shiftId,
+      'operator_id': 'operator-1',
+      'opening_cash': 200.0,
+    };
+
+Map<String, Object?> _salePayload({String saleId = 'sale-1'}) =>
+    <String, Object?>{
+      'sale_id': saleId,
+      'lines': <Object?>[
+        <String, Object?>{
+          'product_id': 'product-1',
+          'sku': 'SKU-product-1',
+          'name': '可乐',
+          'qty': 1,
+          'unit_price': 3.5,
+          'discount': 0,
+        },
+      ],
+      'payments': <Object?>[
+        <String, Object?>{'method': 'cash', 'amount': 3.5},
+      ],
+      'total': 3.5,
+      'operator_id': 'operator-1',
+      'shift_id': 'shift-1',
+    };
+
+Map<String, Object?> _stockUnitCreatedPayload({
+  String stockUnitId = 'su-1',
+  String productId = 'product-1',
+  String barcode = '6901234567890',
+  String unit = '瓶',
+  int priceCents = 350,
+  String operatorId = 'operator-1',
+}) => <String, Object?>{
+  'stock_unit_id': stockUnitId,
+  'product_id': productId,
+  'barcode': barcode,
+  'unit': unit,
+  'price_cents': priceCents,
+  'operator_id': operatorId,
+};
+
+Map<String, Object?> _stockUnitPairCreatedPayload({
+  String pairId = 'pair-1',
+  String sourceStockUnitId = 'su-2',
+  String targetStockUnitId = 'su-1',
+  String operatorId = 'operator-1',
+}) => <String, Object?>{
+  'pair_id': pairId,
+  'source_stock_unit_id': sourceStockUnitId,
+  'target_stock_unit_id': targetStockUnitId,
+  'operator_id': operatorId,
+};
+
+Map<String, Object?> _stockUnpackedPayload({
+  String unpackId = 'unpack-1',
+  String sourceStockUnitId = 'su-2',
+  String targetStockUnitId = 'su-1',
+  int actualQty = 3,
+  String operatorId = 'operator-1',
+  String authorizedBy = 'mgr-1',
+  String? note,
+}) => <String, Object?>{
+  'unpack_id': unpackId,
+  'source_stock_unit_id': sourceStockUnitId,
+  'target_stock_unit_id': targetStockUnitId,
+  'actual_qty': actualQty,
+  'operator_id': operatorId,
+  'authorized_by': authorizedBy,
+  'note': ?note,
+};
 
 Future<String> _exportStoreOneBackup(_FakeBackupFileService fileService) async {
   final sourceStore = SqliteEventStore(openInMemoryLedgerDatabase());
@@ -425,5 +501,179 @@ void main() {
     );
     expect(targetStore.count(), 0);
     expect(targetStore.meta('store_id'), isNull);
+  });
+
+  test('导出结果按投影统计商品、订单与班次业务数量', () async {
+    final fileService = _FakeBackupFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'product.created',
+      payload: _productPayload(productId: 'product-1'),
+    );
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'product.created',
+      payload: _productPayload(productId: 'product-2'),
+    );
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'shift.opened',
+      payload: _shiftPayload(),
+    );
+    for (var index = 1; index <= 3; index++) {
+      store.appendNew(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        type: 'sale.committed',
+        payload: _salePayload(saleId: 'sale-$index'),
+      );
+    }
+
+    final exported = await BackupService(
+      eventStore: store,
+      fileService: fileService,
+    ).export();
+
+    expect(exported.eventCount, 6);
+    expect(exported.productCount, 2);
+    expect(exported.orderCount, 3);
+    expect(exported.shiftCount, 1);
+  });
+
+  test('按时间范围导出含拆箱/配对事件的局部区间不抛错且不统计业务数量', () async {
+    final fileService = _FakeBackupFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final DateTime early = DateTime.utc(2026, 1, 1);
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'product.created',
+      payload: _productPayload(productId: 'product-1'),
+      now: early,
+    );
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unit.created',
+      payload: _stockUnitCreatedPayload(
+        stockUnitId: 'su-1',
+        productId: 'product-1',
+        barcode: '6901234567890',
+        unit: '瓶',
+        priceCents: 350,
+        operatorId: 'operator-1',
+      ),
+      now: early,
+    );
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unit.created',
+      payload: _stockUnitCreatedPayload(
+        stockUnitId: 'su-2',
+        productId: 'product-1',
+        barcode: '6901234567890',
+        unit: '箱',
+        priceCents: 3500,
+        operatorId: 'operator-1',
+      ),
+      now: early,
+    );
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unit.pair.created',
+      payload: _stockUnitPairCreatedPayload(
+        pairId: 'pair-1',
+        sourceStockUnitId: 'su-2',
+        targetStockUnitId: 'su-1',
+        operatorId: 'operator-1',
+      ),
+      now: early,
+    );
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unpacked',
+      payload: _stockUnpackedPayload(
+        unpackId: 'unpack-1',
+        sourceStockUnitId: 'su-2',
+        targetStockUnitId: 'su-1',
+        actualQty: 3,
+        operatorId: 'operator-1',
+        authorizedBy: 'mgr-1',
+      ),
+      now: DateTime.utc(2026, 6, 1),
+    );
+
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 2),
+    );
+
+    final rangeResult = await service.export(
+      from: DateTime.utc(2026, 5, 1),
+      to: DateTime.utc(2026, 7, 1),
+    );
+    expect(rangeResult.eventCount, 1);
+    expect(rangeResult.from, isNotNull);
+    expect(rangeResult.to, isNotNull);
+    expect(rangeResult.productCount, 0);
+    expect(rangeResult.orderCount, 0);
+    expect(rangeResult.shiftCount, 0);
+    final Map<String, Object?> rangeBundle =
+        jsonDecode(fileService.files[rangeResult.filePath]!)
+            as Map<String, Object?>;
+    final Map<String, Object?> rangeManifest = Map<String, Object?>.from(
+      rangeBundle['manifest']! as Map,
+    );
+    expect(rangeManifest['range_from'], isNotNull);
+    expect(rangeManifest['range_to'], isNotNull);
+
+    final fullResult = await service.export();
+    expect(fullResult.eventCount, 5);
+    expect(fullResult.productCount, 1);
+    expect(fullResult.orderCount, 0);
+    expect(fullResult.shiftCount, 0);
+  });
+
+  test('全量导出投影抛错时在写文件前失败且不残留文件', () async {
+    final fileService = _FakeBackupFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unit.pair.created',
+      payload: _stockUnitPairCreatedPayload(
+        pairId: 'pair-1',
+        sourceStockUnitId: 'su-2',
+        targetStockUnitId: 'su-1',
+        operatorId: 'operator-1',
+      ),
+      now: DateTime.utc(2026, 1, 1),
+    );
+
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 2),
+    );
+
+    await expectLater(service.export(), throwsA(isA<StockUnitPairException>()));
+    expect(fileService.files, isEmpty);
   });
 }

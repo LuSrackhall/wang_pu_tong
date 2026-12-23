@@ -321,6 +321,16 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                       '已保存在本机：${backupFileBaseName(state.lastExport!.filePath)}',
                       key: const ValueKey<String>('backup-export-result'),
                     ),
+                    if (state.lastExport!.from == null &&
+                        state.lastExport!.to == null) ...<Widget>[
+                      const SizedBox(height: 4),
+                      Text(
+                        '本次备份：商品 ${state.lastExport!.productCount} 个 · '
+                        '订单 ${state.lastExport!.orderCount} 笔 · '
+                        '班次 ${state.lastExport!.shiftCount} 个',
+                        key: const ValueKey<String>('backup-export-counts'),
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     const Text(
                       '备份成功',
@@ -331,6 +341,33 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                       '备份文件已生成，可分享或另存到系统可见位置',
                       key: ValueKey<String>('backup-share-hint'),
                     ),
+                    if (state.lastExport!.from == null &&
+                        state.lastExport!.to == null) ...<Widget>[
+                      const SizedBox(height: 8),
+                      Text(
+                        '备份文件保存在本机应用数据目录'
+                        '（${backupFileBaseName(state.lastExport!.filePath)}）。'
+                        '请点下方「分享/另存」发送到外部存储（U 盘/网盘等）；'
+                        '恢复时用「从备份恢复」选择该文件。',
+                        key: const ValueKey<String>(
+                          'backup-export-location-guidance',
+                        ),
+                      ),
+                      if (state.lastExport!.eventCount == 0) ...<Widget>[
+                        const SizedBox(height: 8),
+                        const Text(
+                          '当前还没有可备份的数据。'
+                          '请先去「商品」页建商品，'
+                          '或去「收银」页开单后再回来备份。',
+                          key: ValueKey<String>('backup-export-empty-guidance'),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      const Text(
+                        '请先「分享/另存」到外部存储，才能用于恢复',
+                        key: ValueKey<String>('backup-export-share-hint'),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     FilledButton.icon(
                       key: const ValueKey<String>('backup-share'),

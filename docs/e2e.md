@@ -115,7 +115,7 @@
 | J20 | `j20_packaging_cigarette_test.dart` | 拆箱单烟（中华（烟））：库存单位 条/盒/支、可拆配对 条→盒 / 盒→支 → 入库 10 条 → 拆箱单 条→盒 实点 10 → 9 条 / 10 盒 → 拆箱单 盒→支 实点 20 → 9 盒 / 20 支 → 拆箱单流水（拆箱单号、时间、商品、源库存单位、目标库存单位、实点 N、操作人、授权人、备注） |
 | J21 | `j21_packaging_water_test.dart` | 拆箱单水（娃哈哈（水））：库存单位 箱/瓶、可拆配对 箱→瓶（新增拆箱搭配门控：库存单位 <2 → =2）→ 入库 10 箱 → 拆箱单 箱→瓶 实点 24 → 9 箱 / 24 瓶 → 拆箱单 箱→瓶 实点 0 空箱全损（必填备注）→ 8 箱 / 24 瓶 → 拆箱单流水核对；补库存 Tab「拆箱单」入口当前库存与拆箱单必填项 |
 | J22 | `j22_multi_unit_product_test.dart` | 多单位商品：商品 Tab → 新建商品（SKU 6900000000011、矿泉水、单位瓶、初始售价 2、初始库存 24）→ 商品详情 → 管理规格 → 添加规格（条码 6900000000028、单位箱、售价 48）→ 列表出现「条码 6900000000028 · 箱」及「售价 ¥48.00」 |
-| J23 | `j23_backup_export_share_test.dart` | 设置 → 备份与恢复 → 备份本机数据 →「设置备份密码」输入密码并确认 → 确定 → 断言 backup-export-result「已备份 N 条记录 / 已保存在本机：…wptbak」与备份成功提示 → 点 backup-share「分享/另存」→ share_plus 边界记录型替身收到该文件路径 |
+| J23 | `j23_backup_export_share_test.dart` | 设置 → 备份与恢复 → 备份本机数据 →「设置备份密码」输入密码并确认 → 确定 → 断言 backup-success-hint「备份成功」、backup-export-counts「本次备份：商品 1 个 · 订单 0 笔 · 班次 0 个」与 backup-export-result「已备份 N 条记录 / 已保存在本机：…wptbak」→ 点 backup-share「分享/另存」→ share_plus 边界记录型替身收到该文件路径 |
 | J24 | `j24_backup_export_import_restore_test.dart` | 设置 → 备份与恢复 → 备份本机数据（设置密码并确认）→「设置备份密码」输入密码并确认 → 确定 → 断言 backup-export-result 与成功提示 →「从备份恢复」→ FileSelectorPlatform 边界记录型替身返回刚导出的 `.wptbak` → 输入同一密码 → 断言 backup-import-report →「最近导入批次」的 backup-batch-<batchId> 卡片出现导入记录 |
 | J25 | `j25_backup_empty_state_entry_test.dart` | 设置 → 备份与恢复 → 首次进入空态入口巡检：备份本机数据（标题 + 说明 + 备份本机数据/审计导出（不可恢复）可点）→ 从备份恢复（标题 + 说明 + 从备份恢复可点）→ 换机到新设备可点 → 最近导入批次「还没有导入过备份」与下一步提示 |
 | J26 | `j26_backup_range_export_audit_test.dart` | 设置 → 备份与恢复 → 审计导出（不可恢复）（仅审计，不可导入恢复）：点 backup-export-range → 日期范围选择器选区间 → 断言 backup-export-result 与审计提示 → 点 backup-import 尝试导入该文件 → 断言 backup-error 显示拒绝文案且账本不变 |

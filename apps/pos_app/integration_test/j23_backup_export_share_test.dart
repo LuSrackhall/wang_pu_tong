@@ -4,9 +4,10 @@
 // wang_pu_tong_ledger.db），不 override 任何 provider。
 //
 // 覆盖 LLM 用户视角 E2E #165 的「建议固化的路径」：设置 → 备份与恢复 → 备份本机数据
-// →「设置备份密码」输入密码并确认 → 确定 → 断言 backup-export-result 的
-// 「已备份 N 条记录 已保存在本机：…wptbak」→ 点 backup-share → 在 share_plus 边界装
-// 记录型替身断言收到该文件路径（不断言真实系统分享面板）。
+// →「设置备份密码」输入密码并确认 → 确定 → 断言 backup-success-hint「备份成功」、
+// backup-export-counts「本次备份：商品 1 个 · 订单 0 笔 · 班次 0 个」与
+// backup-export-result 的「已备份 N 条记录 已保存在本机：…wptbak」→ 点 backup-share
+// → 在 share_plus 边界装记录型替身断言收到该文件路径（不断言真实系统分享面板）。
 //
 // 系统保存文件对话框、系统分享面板与 Android SAF 都是系统 UI：
 // - Windows 走备份页的应用内保存路径对话框（预填应用文档目录 wang_pu_tong_backups 下的
@@ -213,7 +214,7 @@ void main() {
     });
 
     await driver.step(
-      '断言 backup-export-result 的「已备份 N 条记录 已保存在本机：…wptbak」',
+      '断言备份成功提示、业务数量与 backup-export-result 的「已备份 N 条记录 已保存在本机：…wptbak」',
       () async {
         final Text result = tester.widget<Text>(
           find.byKey(const ValueKey<String>('backup-export-result')),
@@ -242,6 +243,10 @@ void main() {
           isEncryptedBackupContent(backingFile.readAsStringSync()),
           isTrue,
         );
+        final Text counts = tester.widget<Text>(
+          find.byKey(const ValueKey<String>('backup-export-counts')),
+        );
+        expect(counts.data, '本次备份：商品 1 个 · 订单 0 笔 · 班次 0 个');
         expect(
           find.byKey(const ValueKey<String>('backup-success-hint')),
           findsOneWidget,
