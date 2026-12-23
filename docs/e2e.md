@@ -116,6 +116,7 @@
 | J21 | `j21_packaging_water_test.dart` | 拆箱单水（娃哈哈（水））：库存单位 箱/瓶、可拆配对 箱→瓶（新增拆箱搭配门控：库存单位 <2 → =2）→ 入库 10 箱 → 拆箱单 箱→瓶 实点 24 → 9 箱 / 24 瓶 → 拆箱单 箱→瓶 实点 0 空箱全损（必填备注）→ 8 箱 / 24 瓶 → 拆箱单流水核对；补库存 Tab「拆箱单」入口当前库存与拆箱单必填项 |
 | J22 | `j22_multi_unit_product_test.dart` | 多单位商品：商品 Tab → 新建商品（SKU 6900000000011、矿泉水、单位瓶、初始售价 2、初始库存 24）→ 商品详情 → 管理规格 → 添加规格（条码 6900000000028、单位箱、售价 48）→ 列表出现「条码 6900000000028 · 箱」及「售价 ¥48.00」 |
 | J23 | `j23_backup_export_share_test.dart` | 设置 → 备份与恢复 → 全量导出 →「设置备份密码」输入密码 → 确定 → 断言 backup-export-result「已导出 N 条事件 文件：…wptbak」→ 点 backup-share → share_plus 边界记录型替身收到该文件路径 |
+| J24 | `j24_backup_export_import_restore_test.dart` | 设置 → 备份与恢复 → 设置密码全量导出 →「设置备份密码」输入密码 → 确定 → 断言 backup-export-result →「选择备份文件导入」→ FileSelectorPlatform 边界记录型替身返回刚导出的 `.wptbak` → 输入同一密码 → 断言 backup-import-report →「最近导入批次」的 backup-batch-<batchId> 卡片出现导入记录 |
 | J25 | `j25_backup_empty_state_entry_test.dart` | 设置 → 备份与恢复 → 首次进入空态入口巡检：导出备份（标题 + 说明 + 全量导出/按时间范围导出可点）→ 导入备份（标题 + 说明 + 选择备份文件导入可点）→ 店主机备份与换机恢复可点 → 最近导入批次「暂无导入批次」 |
 
 ## E2E / LLM 用户视角（探索式）
