@@ -27,7 +27,7 @@
 | `tools/ci/e2e-llm-windows-run.sh` | `E2E / LLM 用户视角（Windows）` 的 Windows 执行入口：建 `e2e-artifacts/llm/<run_id>/logs` 并调 `tools/e2e_llm/run_e2e.dart --device windows`（与 `e2e-llm-run.sh` 同构） |
 | `tools/ci/e2e-llm-check-config.sh` | `E2E / LLM 用户视角` 的模型配置预检：缺 `LLM_E2E_API_KEY` / `LLM_E2E_BASE_URL` / `LLM_E2E_MODEL` 时 fail-fast 并指明缺项（不打印值） |
 | `tools/ci/e2e-windows-run.sh` | `E2E / Windows` 的桌面执行脚本：逐文件 `flutter test <file> -d windows`（绕开 flutter/flutter#135673 多文件 desktop 启动失败） |
-| `tools/ci/e2e-apple-run.sh` | `E2E / Apple` 的 Apple 执行脚本：逐文件 `flutter test <file> -d $E2E_DEVICE`（macOS 同 flutter/flutter#135673），并从应用容器拷回 macOS/iOS 截图 |
+| `tools/ci/e2e-apple-run.sh` | `E2E / Apple` 的 Apple 执行脚本：逐文件 `flutter test <file> -d $E2E_DEVICE`（macOS 同 flutter/flutter#135673），支持 `E2E_SHARD_INDEX`/`E2E_SHARD_COUNT` 按文件轮转分片（iOS 2 片），并从应用容器拷回 macOS/iOS 截图 |
 | `.github/PULL_REQUEST_TEMPLATE/e2e-followup.md` | LLM 用户视角 E2E 报告的 triage 记录模板 |
 | `docs/e2e/loop-records.md` | LLM 用户视角 E2E triage 记录表 |
 | `.github/ISSUE_TEMPLATE/llm_user_perspective.yml` | LLM 用户视角 E2E 发现的 GitHub Issue 模板 |
@@ -69,17 +69,17 @@
 - 触发：`workflow_run`（`E2E / Android` 完成后、branches: [main]）+ `workflow_dispatch`；只在 `E2E / Android` 成功后运行。
 - 按 commit SHA 追踪：`concurrency.group` 含 `github.event.workflow_run.head_sha`，`cancel-in-progress: false`；checkout 用 `ref: ${{ github.event.workflow_run.head_sha || github.sha }}`。
 - 非 required、不阻塞合并；异步不等于不管：失败要记录并排期修复。
-- Apple：`macos-latest`，`flutter config --enable-macos-desktop`，macOS 桌面 + iOS 模拟器 integration_test。
-- iOS 模拟器不写死设备名：`xcrun simctl list devices available --json` 动态选可用 iPhone 模拟器并 `xcrun simctl boot <UDID>`，`flutter test integration_test -d <UDID>` 用其 UDID（2026-12-16 run 49769200970 写死 `iPhone 16` 报 `Invalid device or device pair: iPhone 16`）。
-- 执行：`tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d "$E2E_DEVICE" --reporter expanded`（macOS 桌面同 flutter/flutter#135673：多文件一次跑从第二个文件起 `Unable to start the app on the device`，必须逐文件单独调用）。
+- Apple：`macos-latest`，`flutter config --enable-macos-desktop`，macOS 桌面 + iOS 模拟器 integration_test；matrix 为 macOS 1 个 job + iOS 2 个分片 job（`shard_name`：`macos`/`ios-1`/`ios-2`，job 名 `E2E / Apple (<shard>)`）。
+- iOS 模拟器不写死设备名：`xcrun simctl list devices available --json` 动态选可用 iPhone 模拟器并 `xcrun simctl boot <UDID>`，`flutter test integration_test -d <UDID>` 用其 UDID（2026-12-16 run 49769200970 写死 `iPhone 16` 报 `Invalid device or device pair: iPhone 16`）；iOS 分片各自在独立 runner 上按同样方式选并 boot 模拟器。
+- 执行：`tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d "$E2E_DEVICE" --reporter expanded`（macOS 桌面同 flutter/flutter#135673：多文件一次跑从第二个文件起 `Unable to start the app on the device`，必须逐文件单独调用）；`E2E_SHARD_INDEX`/`E2E_SHARD_COUNT` 按文件轮转分片（CI 的 iOS 为 0/2、1/2 两片，macOS 0/1）。
 - macOS 的 App Sandbox 写不了 `E2E_ARTIFACT_DIR`（`PathAccessException ... Operation not permitted, errno = 1`）：macOS 截图改写入 `getApplicationSupportDirectory()/e2e-artifacts/screenshots/<journey>/<NN>.png` 应用容器，由 `e2e-apple-run.sh` 拷回 `e2e-artifacts/screenshots/**`；iOS 模拟器从 `xcrun simctl get_app_container <UDID> dev.wangputong.posApp data` 的 `Library/Application Support/e2e-artifacts/screenshots` 拷回。
 - `Failed to foreground app; open returned 1` 是 flutter/flutter#176850（macOS 26 的 `open` 竞态）的已知告警，不是失败原因：同 run 的 j03 照常 00:31 +1 通过（macOS runner 有 GUI，不是 GUI 限制）。
 - 2026-12-17 run 49940029053（main f66266d）首次真正运行双失败已修复：macOS J5 的 `stock-submit-button` 在 800×600 窗口的 ListView 懒构建区外（pumpUntilVisible 30 秒超时）→ j05 改用 revealByKey 滚动扫描；iOS 的 mobile_scanner 6.0.11 podspec 把 arm64 从 iphonesimulator 的 EXCLUDED_ARCHS 排除，Apple Silicon 模拟器报 Module 'mobile_scanner' not found → 升级 mobile_scanner 7.5.1（Vision API）并适配 errorBuilder 新签名。
 - 2026-12-17 复跑 49958197609 暴露的 macOS J7：`MdnsPeerDiscoveryService._announceNow` 的 `RawDatagramSocket.send` SocketException 由 dart:io 经 microtask 从 socket 流异步上报（try/catch 捕不到）→ `socket.listen` 增 onError 静默降级为仅 mDNS。
 - 2026-12-17 复跑 49963576342：macOS 全绿；iOS 又在 Xcode build done 后 300s 无输出（flutter/flutter#181771 的 flutter_tools iOS 模拟器 log stream 竞态）→ e2e-apple 的 Flutter 固定版本从 3.41.9 升到含 #193142 修复的 3.51.0-0.3.pre。
 - 3.51.0-0.3.pre 默认启用 Swift Package Manager，与现有 CocoaPods Podfile 冲突（`The sandbox is not in sync with the Podfile.lock`）→ e2e-apple 在 Install dependencies 后 `flutter config --no-enable-swift-package-manager` 关闭 SPM 继续走 CocoaPods。
-- 超时：job `timeout-minutes: 60`；`Run Apple E2E` step `timeout-minutes: 45`（`tools/ci/e2e-watchdog.sh`：总 2700s / 静默 300s / 失败标记即杀 → 退出 124）；逐文件重跑 9 个文件累计超原 15 分钟（run 49960844875 到 j08 耗尽 900s），且 iOS 30 分钟只跑到 j09 build（run 49971083652），2026-12-17 两次上调。
-- 产物：`e2e-apple-<run_id>-<run_attempt>`，`e2e-artifacts/**`，14 天。
+- 超时：job `timeout-minutes: 90`；`Run Apple E2E` step `timeout-minutes: 75`（`tools/ci/e2e-watchdog.sh`：总 4500s / 静默 300s / 失败标记即杀 → 退出 124）；逐文件重跑 9 个文件累计超原 15 分钟（run 49960844875 到 j08 耗尽 900s），且 iOS 30 分钟只跑到 j09 build（run 49971083652），2026-12-17 两次上调；2026-12-23 补 J22–J26 后 iOS 26 个文件累计超 45 分钟（run 51411462594 j01–j18 全过、j19 build 后被杀）→ iOS 拆 2 个分片 + 预算上调。
+- 产物：`e2e-apple-<run_id>-<run_attempt>-<shard>`（`<shard>` 为 `macos`/`ios-1`/`ios-2`），`e2e-artifacts/**`，14 天。
 
 ## HarmonyOS（真机验收，不做 GitHub-hosted E2E）
 
@@ -264,25 +264,25 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 | --- | --- | --- | --- |
 | E2E / Android | `e2e-android-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
 | E2E / Windows | `e2e-windows-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
-| E2E / Apple | `e2e-apple-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/**` | 14 天 |
+| E2E / Apple | `e2e-apple-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard_name }}` | `e2e-artifacts/**` | 14 天 |
 | E2E / LLM 用户视角 | `e2e-llm-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/llm/**` | 14 天 |
 | E2E / LLM 用户视角（Windows） | `e2e-llm-windows-${{ github.run_id }}-${{ github.run_attempt }}` | `e2e-artifacts/llm/**` | 14 天 |
 
 - 上传步骤均为 `actions/upload-artifact@v4` 且 `if: always()`：失败 run 也保留 artifact。
-- 固定 E2E artifact 内容：`e2e-artifacts/android-e2e.log`、`e2e-artifacts/windows-e2e.log`、`e2e-artifacts/screenshots/<journey>/<NN>.png`（`E2E_ARTIFACT_DIR: e2e-artifacts`）。
+- 固定 E2E artifact 内容：`e2e-artifacts/android-e2e.log`、`e2e-artifacts/windows-e2e.log`、`e2e-artifacts/apple-<shard>-e2e.log`（`macos`/`ios-1`/`ios-2`，每个分片 artifact 各一份）、`e2e-artifacts/screenshots/<journey>/<NN>.png`（`E2E_ARTIFACT_DIR: e2e-artifacts`）。
 - 固定 E2E 截图：Android 的测试进程在设备内，截图写应用文件目录（`files/e2e-artifacts/screenshots/<journey>/<NN>.png`），workflow 在测试后用 `adb exec-out run-as dev.wangputong.pos_app tar` 拉回 `e2e-artifacts/screenshots/**`；macOS 的 App 有 App Sandbox，写不了 `E2E_ARTIFACT_DIR`（`Operation not permitted`），截图写应用容器 `getApplicationSupportDirectory()/e2e-artifacts/screenshots/<journey>/<NN>.png`，由 `tools/ci/e2e-apple-run.sh` 拷回；Windows 等其它桌面端没有 integration_test 的 captureScreenshot 原生实现，用 `captureImage()` 的 RepaintBoundary 渲染截图直接写 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`。`JourneyDriver.screenshot()` 对单次截图设 30s 超时：Android 的 `takeScreenshot` 偶发不返回（不抛错，整条用例静默到 watchdog 300s 静默阈值被杀），超时按截图失败告警、不影响用例结果。
 - LLM artifact 内容：`e2e-artifacts/llm/<run_id>/trajectory.jsonl`、`screenshots/step-*.png`、`observations/step-*.{json,txt}`、`report.md`、`report.json`、`report.agent.json`、`logs/`、`run-meta.json`。
 
 ## Fail-fast 与 CI 等待纪律
 
-- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android step 自身 `timeout-minutes: 45`、watchdog 总时 2400 秒（第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调；补 J24 后 1500s 不够，2026-12-23 上调）；Windows step 自身 `timeout-minutes: 30`、watchdog 总时 1500 秒（新增 J19 后原 15 分钟不够，2026-12-20 上调）；Apple step `timeout-minutes: 45`、watchdog 总时 2700 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
+- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android step 自身 `timeout-minutes: 45`、watchdog 总时 2400 秒（第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调；补 J24 后 1500s 不够，2026-12-23 上调）；Windows step 自身 `timeout-minutes: 30`、watchdog 总时 1500 秒（新增 J19 后原 15 分钟不够，2026-12-20 上调）；Apple step `timeout-minutes: 75`、watchdog 总时 4500 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调；补 J22–J26 后 iOS 26 个文件累计超 45 分钟，2026-12-23 上调预算并拆 2 个 iOS 分片）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
 - CI 等待纪律：等待 E2E 结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`）；一看到失败或 watchdog 终止，立即读取日志（或下载 artifact）并派人处理，不能等 job timeout 自动取消才知道。
 
 ## 失败复现步骤
 
 1. 打开失败的 run：PR 的 `E2E / Android` 或 `E2E / Windows` 检查 → Details，或 `gh run list --workflow e2e-android.yml`。
-2. 在该 run 页面下载 artifact `e2e-android-<run_id>-<run_attempt>`（Windows 为 `e2e-windows-<run_id>-<run_attempt>`，LLM run 为 `e2e-llm-<run_id>-<run_attempt>`），解压 `e2e-artifacts/`。
-3. 固定 E2E：看 `e2e-artifacts/android-e2e.log` / `e2e-artifacts/windows-e2e.log` 的失败用例与堆栈（`--reporter expanded`），对照 `e2e-artifacts/screenshots/<journey>/<NN>.png` 的失败现场。
+2. 在该 run 页面下载 artifact `e2e-android-<run_id>-<run_attempt>`（Windows 为 `e2e-windows-<run_id>-<run_attempt>`，Apple 为 `e2e-apple-<run_id>-<run_attempt>-<shard>`（`macos`/`ios-1`/`ios-2`），LLM run 为 `e2e-llm-<run_id>-<run_attempt>`），解压 `e2e-artifacts/`。
+3. 固定 E2E：看 `e2e-artifacts/android-e2e.log` / `e2e-artifacts/windows-e2e.log` / `e2e-artifacts/apple-<shard>-e2e.log` 的失败用例与堆栈（`--reporter expanded`），对照 `e2e-artifacts/screenshots/<journey>/<NN>.png` 的失败现场。
 4. LLM 用户视角：看 `e2e-artifacts/llm/<run_id>/trajectory.jsonl` 的最后一步、`screenshots/step-NNN.png`、`observations/step-NNN.txt`、`report.md` / `report.json` / `report.agent.json`；`run-meta.json` 记录 run_id、sha、model、agent_cli、goal、start/end、steps_used；`logs/run.log` 是 CLI 的流式输出（已脱敏）。
 5. 复现：同一 run 用 GitHub 的 **Re-run all jobs**（或 `gh run rerun <run-id> --failed`）重跑；需要新 run 时对 PR 分支触发 `e2e-android.yml`（推同一 commit），或 `gh workflow run e2e-llm.yml -f goal='...' -f max_steps=30 -f max_minutes=20`。复现均在 GitHub hosted runner 上进行，不要在本机搭环境。
 6. 记录：run URL、失败用例/阶段名、日志行与截图文件名。

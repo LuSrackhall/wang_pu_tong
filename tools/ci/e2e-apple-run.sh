@@ -6,6 +6,9 @@
 # the app on the device / Error waiting for a debug connection）——逐文件单独起
 # `flutter test` 调用绕开；遇到第一个失败即停。
 #
+# iOS 逐文件 Xcode build 开销大（26 个文件累计 >45 分钟），CI 用
+# E2E_SHARD_INDEX / E2E_SHARD_COUNT 按文件轮转拆片并行（默认 0/1 不分片）。
+#
 # 截图：macOS 的 App 开了 App Sandbox（com.apple.security.app-sandbox），写不了
 # E2E_ARTIFACT_DIR（Operation not permitted），journey_driver 改写到
 # getApplicationSupportDirectory() 的应用容器里，这里在跑完后把容器内的
@@ -21,6 +24,25 @@ case "$artifact_dir" in
   *) artifact_dir="$workspace/$artifact_dir" ;;
 esac
 device="${E2E_DEVICE:-macos}"
+shard_index="${E2E_SHARD_INDEX:-0}"
+shard_count="${E2E_SHARD_COUNT:-1}"
+
+case "$shard_index" in
+  ''|*[!0-9]*)
+    echo "e2e-apple-run.sh: invalid E2E_SHARD_INDEX=$shard_index" >&2
+    exit 2
+    ;;
+esac
+case "$shard_count" in
+  ''|*[!0-9]*)
+    echo "e2e-apple-run.sh: invalid E2E_SHARD_COUNT=$shard_count" >&2
+    exit 2
+    ;;
+esac
+if [ "$shard_count" -lt 1 ] || [ "$shard_index" -ge "$shard_count" ]; then
+  echo "e2e-apple-run.sh: invalid shard $shard_index/$shard_count" >&2
+  exit 2
+fi
 
 cd "$repo_root/apps/pos_app" || exit 1
 
@@ -31,9 +53,21 @@ if [ "${#files[@]}" -eq 0 ]; then
   exit 1
 fi
 
+selected=()
+for i in "${!files[@]}"; do
+  if [ $((i % shard_count)) -eq "$shard_index" ]; then
+    selected+=("${files[$i]}")
+  fi
+done
+if [ "${#selected[@]}" -eq 0 ]; then
+  echo "e2e-apple-run.sh: no integration test files for shard $shard_index/$shard_count" >&2
+  exit 1
+fi
+
+echo "e2e-apple-run.sh: device=$device shard=$((shard_index + 1))/$shard_count files=${#selected[@]}"
 status=0
-for file in "${files[@]}"; do
-  echo "=== E2E / Apple ($device): $file ==="
+for file in "${selected[@]}"; do
+  echo "=== E2E / Apple ($device, shard $((shard_index + 1))/$shard_count): $file ==="
   flutter test "$file" -d "$device" --reporter expanded || {
     status=$?
     break

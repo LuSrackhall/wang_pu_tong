@@ -21,17 +21,28 @@ env:
 
 jobs:
   e2e-apple:
-    name: E2E / Apple
+    name: E2E / Apple (${{ matrix.shard_name }})
     # 异步非阻塞：E2E / Android 成功后单独运行，不属于 required check
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           - device: macos
+            shard_name: macos
+            shard_index: 0
+            shard_count: 1
+          # iOS 逐文件 Xcode build 开销大（26 个文件 >45 分钟）：按文件轮转拆 2 片并行。
           - device: ios
+            shard_name: ios-1
+            shard_index: 0
+            shard_count: 2
+          - device: ios
+            shard_name: ios-2
+            shard_index: 1
+            shard_count: 2
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -86,27 +97,29 @@ jobs:
           xcrun simctl list devices | grep -i booted || true
 
       - name: Run Apple E2E
-        timeout-minutes: 45
+        timeout-minutes: 75
         working-directory: apps/pos_app
         shell: bash
         env:
           E2E_DEVICE: ${{ matrix.device == 'ios' && steps.boot-ios-simulator.outputs.ios_simulator_udid || matrix.device }}
+          E2E_SHARD_INDEX: ${{ matrix.shard_index }}
+          E2E_SHARD_COUNT: ${{ matrix.shard_count }}
         run: |
           export E2E_ARTIFACT_DIR="$GITHUB_WORKSPACE/e2e-artifacts"
           mkdir -p "$E2E_ARTIFACT_DIR"
           set +e
           bash "$GITHUB_WORKSPACE/tools/ci/e2e-watchdog.sh" \
-            "$E2E_ARTIFACT_DIR/apple-${{ matrix.device }}-e2e.log" 2700 300 -- \
+            "$E2E_ARTIFACT_DIR/apple-${{ matrix.shard_name }}-e2e.log" 4500 300 -- \
             bash "$GITHUB_WORKSPACE/tools/ci/e2e-apple-run.sh"
           test_exit=$?
           set -e
-          cat "$E2E_ARTIFACT_DIR/apple-${{ matrix.device }}-e2e.log" || true
+          cat "$E2E_ARTIFACT_DIR/apple-${{ matrix.shard_name }}-e2e.log" || true
           exit "$test_exit"
 
       - name: Upload E2E artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-apple-${{ github.run_id }}-${{ github.run_attempt }}
+          name: e2e-apple-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.shard_name }}
           path: e2e-artifacts/**
           retention-days: 14
