@@ -46,7 +46,7 @@ cd apps/pos_app && flutter test integration_test/j25_backup_empty_state_entry_te
 cd apps/pos_app && flutter test integration_test/j26_backup_range_export_audit_test.dart -d emulator-5554
 ```
 
-Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文件（flutter/flutter#135673：第一个文件后 `Unable to start the app on the device`）——`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`。macOS 桌面端（`E2E / Apple`）同理，走 `tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d macos --reporter expanded`。
+Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文件（flutter/flutter#135673：第一个文件后 `Unable to start the app on the device`）——`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`。macOS 桌面端（`E2E / Apple`）同理，走 `tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d macos --reporter expanded`；iOS 也走该脚本，由 `E2E_SHARD_INDEX`/`E2E_SHARD_COUNT` 按文件轮转分片（CI 分 2 片）。
 
 ## 目录
 
