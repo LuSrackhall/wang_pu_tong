@@ -50,6 +50,13 @@ class _PendingSaveFileService extends _FakeBackupFileService {
       save.future;
 }
 
+class _PendingImportFileService extends _FakeBackupFileService {
+  final Completer<String?> pickImport = Completer<String?>();
+
+  @override
+  Future<String?> pickImportFile() => pickImport.future;
+}
+
 void main() {
   testWidgets('备份页导出、导入报告与冲突明细渲染', (WidgetTester tester) async {
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
@@ -264,6 +271,102 @@ void main() {
       tester
           .widget<FilledButton>(
             find.byKey(const ValueKey<String>('backup-export-all')),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('导入等待系统文件对话框时等待提示位于导入备份卡片内并可取消等待', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+
+    final fileService = _PendingImportFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-import')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsOneWidget,
+    );
+    final Finder importCard = find.ancestor(
+      of: find.text('导入备份'),
+      matching: find.byType(Card),
+    );
+    final Finder exportCard = find.ancestor(
+      of: find.text('导出备份'),
+      matching: find.byType(Card),
+    );
+    expect(importCard, findsOneWidget);
+    expect(exportCard, findsOneWidget);
+    expect(
+      find.descendant(
+        of: importCard,
+        matching: find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: exportCard,
+        matching: find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: importCard,
+        matching: find.byKey(const ValueKey<String>('backup-picker-cancel')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: exportCard,
+        matching: find.byKey(const ValueKey<String>('backup-picker-cancel')),
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-picker-cancel')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey<String>('backup-error')))
+          .data,
+      '已取消等待系统文件对话框',
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('backup-import')),
           )
           .onPressed,
       isNotNull,
