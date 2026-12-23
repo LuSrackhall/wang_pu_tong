@@ -85,6 +85,22 @@ void main() {
       find.byKey(ValueKey<String>('stock-unit-card-${bottle.stockUnitId}')),
       findsOneWidget,
     );
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey<String>('stock-unit-card-${box.stockUnitId}')),
+        matching: find.text('售价 ¥35.00'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(
+          ValueKey<String>('stock-unit-card-${bottle.stockUnitId}'),
+        ),
+        matching: find.text('售价 ¥3.50'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('这箱可拆成什么'), findsOneWidget);
     expect(find.text('添加拆箱搭配'), findsOneWidget);
     expect(find.textContaining('可拆配对'), findsNothing);

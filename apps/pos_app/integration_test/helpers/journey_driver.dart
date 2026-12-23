@@ -146,7 +146,8 @@ Future<String> createStoreFromSettings(WidgetTester tester) async {
 }
 
 /// 建品：在商品页走 UI 新建商品（商品名称、条码、单位、售价），
-/// 保存后自动建同条码同单位的规格；[initialStock] 非空时再走库存入库录入期初库存。
+/// 保存后自动建同条码同单位的规格；[initialStock] 非空时再走库存入库录入期初库存；
+/// [initialStockField] 非空时在「高级选项」的「初始库存（可选）」字段填数。
 Future<void> createProductViaUi(
   WidgetTester tester, {
   required String sku,
@@ -155,6 +156,7 @@ Future<void> createProductViaUi(
   String unit = '件',
   required String price,
   String initialStock = '',
+  String initialStockField = '',
 }) async {
   await tapByKey(tester, 'nav-products');
   await pumpUntilVisible(
@@ -170,9 +172,18 @@ Future<void> createProductViaUi(
   await enterTextByKey(tester, 'product-sku-field', sku);
   await enterTextByKey(tester, 'product-unit-field', unit);
   await enterTextByKey(tester, 'product-price-field', price);
-  if (category.isNotEmpty) {
+  if (category.isNotEmpty || initialStockField.isNotEmpty) {
     await tapByKey(tester, 'product-advanced-options');
-    await enterTextByKey(tester, 'product-category-field', category);
+    if (category.isNotEmpty) {
+      await enterTextByKey(tester, 'product-category-field', category);
+    }
+    if (initialStockField.isNotEmpty) {
+      await enterTextByKey(
+        tester,
+        'product-initial-stock-field',
+        initialStockField,
+      );
+    }
   }
   await tapByKey(tester, 'product-save-button');
   await pumpUntilVisible(tester, find.text(name));
