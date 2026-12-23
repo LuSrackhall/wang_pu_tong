@@ -178,7 +178,7 @@ class FeedbackDiagnostics {
     return switch (topology) {
       StoreTopology.standalone => '单机档',
       StoreTopology.peer => '同店多机档',
-      StoreTopology.hub => '店主机档',
+      StoreTopology.hub => '主收银机档',
       StoreTopology.cloudRelay => '云中继档（预留）',
       null => '未知',
     };
@@ -186,8 +186,8 @@ class FeedbackDiagnostics {
 
   String get roleLabel {
     return switch (role) {
-      StoreRole.terminal => '终端',
-      StoreRole.storeHost => '店主机',
+      StoreRole.terminal => '收银机',
+      StoreRole.storeHost => '主收银机',
       null => '未知',
     };
   }
@@ -236,7 +236,7 @@ class FeedbackDiagnostics {
     ),
     MapEntry<String, String>('连续同步失败次数', syncFailureCount?.toString() ?? '未知'),
     MapEntry<String, String>('同步缺口事件数', syncGapEventCount?.toString() ?? '未知'),
-    MapEntry<String, String>('账本事件总数', eventCount?.toString() ?? '未知'),
+    MapEntry<String, String>('店铺数据事件总数', eventCount?.toString() ?? '未知'),
     MapEntry<String, String>('最后事件时间', _formatTime(lastEventAt, unknown: '未知')),
   ];
 }

@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
@@ -59,13 +57,16 @@ final hostRecoveryStoreConfigProvider = FutureProvider<StoreConfig>((
   return repository.load();
 });
 
+const Object _unset = Object();
+
 /// 店主机换机恢复页状态。
 class HostRecoveryState {
   const HostRecoveryState({
     this.lastExport,
     this.lastReport,
     this.busy = false,
-    this.waitingForSystemPicker = false,
+    this.waitingForSystemPicker,
+    this.pickerRecover,
     this.ledgerEmpty,
   });
 
@@ -73,8 +74,11 @@ class HostRecoveryState {
   final HostRecoveryReport? lastReport;
   final bool busy;
 
-  /// 原生文件对话框已打开但未完成，界面需显示提示与取消入口。
-  final bool waitingForSystemPicker;
+  /// 正在等待的系统文件对话框由哪个操作触发；null 表示不在等待。
+  final BackupPickerOperation? waitingForSystemPicker;
+
+  /// 等待超时或取消后的可恢复提示；null 表示没有提示。
+  final BackupPickerRecover? pickerRecover;
 
   /// 当前账本是否为空：null 尚未读出，true 空账本符合恢复条件，false 非空不符合。
   final bool? ledgerEmpty;
@@ -86,23 +90,37 @@ class HostRecoveryState {
     BackupExportResult? lastExport,
     HostRecoveryReport? lastReport,
     bool? busy,
-    bool? waitingForSystemPicker,
+    Object? waitingForSystemPicker = _unset,
+    Object? pickerRecover = _unset,
     bool? ledgerEmpty,
   }) {
     return HostRecoveryState(
       lastExport: lastExport ?? this.lastExport,
       lastReport: lastReport ?? this.lastReport,
       busy: busy ?? this.busy,
-      waitingForSystemPicker:
-          waitingForSystemPicker ?? this.waitingForSystemPicker,
+      waitingForSystemPicker: identical(waitingForSystemPicker, _unset)
+          ? this.waitingForSystemPicker
+          : waitingForSystemPicker as BackupPickerOperation?,
+      pickerRecover: identical(pickerRecover, _unset)
+          ? this.pickerRecover
+          : pickerRecover as BackupPickerRecover?,
       ledgerEmpty: ledgerEmpty ?? this.ledgerEmpty,
     );
   }
 }
 
+BackupPickerRecover? _pickerRecoverFor(
+  Object error,
+  BackupPickerOperation operation,
+) {
+  if (error is SystemFilePickerTimeout || error is BackupPickerCancelled) {
+    return BackupPickerRecover(operation, error.toString());
+  }
+  return null;
+}
+
 /// 店主机备份与换机恢复控制器。
 class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
-  Completer<Object?> _pickerWait = Completer<Object?>();
   int _operationId = 0;
 
   @override
@@ -113,27 +131,11 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
     return HostRecoveryState(ledgerEmpty: service.ledgerIsEmpty);
   }
 
-  void cancelWaitingForPicker() {
-    if (!_pickerWait.isCompleted) {
-      _pickerWait.complete(BackupException('已取消等待系统文件对话框'));
-    }
-  }
-
-  Future<T> _withPickerCancellation<T>(Future<T> Function() operation) async {
-    final Completer<Object?> wait = Completer<Object?>();
-    _pickerWait = wait;
-    final Future<T> pending = operation();
-    unawaited(
-      pending.then(
-        (T _) => wait.complete(),
-        onError: (Object _, StackTrace _) => wait.complete(),
-      ),
+  /// 清掉等待超时或取消后的可恢复提示，回到待机态。
+  void dismissPickerRecover() {
+    state = AsyncData(
+      (state.value ?? const HostRecoveryState()).copyWith(pickerRecover: null),
     );
-    final Object? cancellation = await wait.future;
-    if (cancellation != null) {
-      throw cancellation;
-    }
-    return pending;
   }
 
   Future<BackupExportResult> exportHostBackup({String? passphrase}) async {
@@ -144,29 +146,34 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
     state = AsyncData(
       (state.value ?? const HostRecoveryState()).copyWith(
         busy: true,
-        waitingForSystemPicker: true,
+        waitingForSystemPicker: BackupPickerOperation.export,
+        pickerRecover: null,
       ),
     );
     try {
-      final BackupExportResult result = await _withPickerCancellation(
-        () => service.exportHostBackup(passphrase: passphrase),
+      final BackupExportResult result = await service.exportHostBackup(
+        passphrase: passphrase,
       );
       if (operationId == _operationId) {
         state = AsyncData(
           (state.value ?? const HostRecoveryState()).copyWith(
             lastExport: result,
             busy: false,
-            waitingForSystemPicker: false,
+            waitingForSystemPicker: null,
           ),
         );
       }
       return result;
-    } catch (_) {
+    } catch (error) {
       if (operationId == _operationId) {
         state = AsyncData(
           (state.value ?? const HostRecoveryState()).copyWith(
             busy: false,
-            waitingForSystemPicker: false,
+            waitingForSystemPicker: null,
+            pickerRecover: _pickerRecoverFor(
+              error,
+              BackupPickerOperation.export,
+            ),
           ),
         );
       }
@@ -189,12 +196,13 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
     state = AsyncData(
       (state.value ?? const HostRecoveryState()).copyWith(
         busy: true,
-        waitingForSystemPicker: true,
+        waitingForSystemPicker: BackupPickerOperation.import,
+        pickerRecover: null,
       ),
     );
     try {
-      final HostRecoveryReport report = await _withPickerCancellation(
-        () => service.restoreFromFile(passphrase: passphrase),
+      final HostRecoveryReport report = await service.restoreFromFile(
+        passphrase: passphrase,
       );
       _invalidateLedgerConsumers();
       if (operationId == _operationId) {
@@ -202,18 +210,22 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
           (state.value ?? const HostRecoveryState()).copyWith(
             lastReport: report,
             busy: false,
-            waitingForSystemPicker: false,
+            waitingForSystemPicker: null,
             ledgerEmpty: service.ledgerIsEmpty,
           ),
         );
       }
       return report;
-    } catch (_) {
+    } catch (error) {
       if (operationId == _operationId) {
         state = AsyncData(
           (state.value ?? const HostRecoveryState()).copyWith(
             busy: false,
-            waitingForSystemPicker: false,
+            waitingForSystemPicker: null,
+            pickerRecover: _pickerRecoverFor(
+              error,
+              BackupPickerOperation.import,
+            ),
             ledgerEmpty: service.ledgerIsEmpty,
           ),
         );

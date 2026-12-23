@@ -957,7 +957,7 @@ class _CheckoutOfflineBanner extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                '离线可用：断网也能正常收银，数据保存在本机账本；'
+                '离线可用：断网也能正常收银，数据保存在本机店铺数据中；'
                 '网络恢复后到「设置 → 同步状态」确认同步。',
                 style: Theme.of(context).textTheme.bodySmall,
               ),

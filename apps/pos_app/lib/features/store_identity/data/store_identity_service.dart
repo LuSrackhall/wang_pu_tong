@@ -80,7 +80,7 @@ final class StoreIdentity {
   }) {
     if (source == StoreIdentitySource.legacyLocal) {
       throw StoreIdentityException(
-        '当前账本为历史 local-store 数据，不能加入多机同步；请先导出备份并创建店铺',
+        '当前店铺数据为历史 local-store 数据，不能加入多机同步；请先导出备份并创建店铺',
       );
     }
     if (!isMultiDeviceAllowedStoreId(storeId)) {
@@ -161,7 +161,7 @@ final class StoreIdentityService {
   StoreIdentity createStore() {
     final SqliteEventStore eventStore = _requireEventStore();
     if (eventStore.count() > 0) {
-      throw StoreIdentityException('账本已有业务数据，不能重新创建店铺；请先导出备份');
+      throw StoreIdentityException('店铺数据已有记录，不能重新创建店铺；请先导出备份');
     }
     final StoreIdentity identity = StoreIdentity(
       storeId: _idGenerator(),
@@ -181,7 +181,7 @@ final class StoreIdentityService {
       throw StoreIdentityException('店铺 ID 无效：$storeId');
     }
     if (eventStore.count() > 0) {
-      throw StoreIdentityException('账本已有业务数据，不能加入其他店铺；请先导出备份');
+      throw StoreIdentityException('店铺数据已有记录，不能加入其他店铺；请先导出备份');
     }
     final StoreIdentity identity = StoreIdentity(
       storeId: normalized,

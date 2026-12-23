@@ -55,7 +55,7 @@ class BackupService {
   ///
   /// 范围包只包含部分事件，仅用于审计与人工核对，不能作为恢复包导入。
   static const String rangeExportRejectionMessage =
-      '按时间范围导出仅用于审计与人工核对，不得作为恢复包导入';
+      '审计导出（不可恢复）仅用于审计与人工核对，不得作为恢复包导入';
 
   final SqliteEventStore _eventStore;
   final BackupFileService _fileService;
@@ -123,6 +123,16 @@ class BackupService {
     return importContent(content, passphrase: passphrase);
   }
 
+  /// 从指定路径的备份文件导入，返回导入报告。
+  Future<ImportReport> importFromPath(String path, {String? passphrase}) async {
+    final String content = await _fileService.readFile(path);
+    return importContent(content, passphrase: passphrase);
+  }
+
+  /// 列出最近可导入的备份文件（按修改时间倒序，最多 5 条）。
+  Future<List<RecentBackupFile>> listRecentBackups() =>
+      _fileService.listRecentBackups();
+
   /// 解析备份文件文本并导入，返回导入报告。
   ///
   /// [content] 为加密信封时用 [passphrase] 解密后导入；明文旧格式仍可直接导入。
@@ -177,7 +187,7 @@ class BackupService {
     final String manifestStoreId = bundle.manifest.storeId;
     if (!hasRealStoreId && !ledgerEmpty && manifestStoreId != localStoreId) {
       throw BackupException(
-        '当前设备已有 ${_eventStore.count()} 条本地账本事件，'
+        '当前设备已有 ${_eventStore.count()} 条店铺数据记录，'
         '无法直接恢复为店铺 $manifestStoreId 的备份；'
         '请先在空设备上恢复，或导出并清空本地数据后再导入',
       );

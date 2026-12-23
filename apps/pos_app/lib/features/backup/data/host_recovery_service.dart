@@ -196,7 +196,7 @@ final class HostRecoveryService {
   Future<BackupExportResult> exportHostBackup({String? passphrase}) async {
     final StoreConfig? config = await _storeConfigLoader?.call();
     if (config?.isStoreHost != true) {
-      throw const HostRecoveryException('只有店主机可以导出换机备份');
+      throw const HostRecoveryException('只有主收银机可以导出换机备份');
     }
     return _backupService.export(
       fileNamePrefix: exportFileNamePrefix,
@@ -254,7 +254,7 @@ final class HostRecoveryService {
   Future<HostRecoveryReport> restoreBundle(LedgerExportBundle bundle) async {
     _rejectRangeExport(bundle);
     if (!_allowNonEmptyRestore && _eventStore.count() != 0) {
-      throw const HostRecoveryException('换机恢复只能在空账本的新设备上执行');
+      throw const HostRecoveryException('换机恢复只能在店铺数据为空的新设备上执行');
     }
     final ImportReport importReport;
     try {
@@ -309,7 +309,7 @@ final class HostRecoveryService {
   /// 范围包只包含部分事件，恢复后会缺少历史数据，不能作为换机恢复源。
   void _rejectRangeExport(LedgerExportBundle bundle) {
     if (bundle.manifest.rangeFrom != null || bundle.manifest.rangeTo != null) {
-      throw const HostRecoveryException('按时间范围导出的包仅用于审计，不能作为换机恢复包');
+      throw const HostRecoveryException('审计导出（不可恢复）的包仅用于审计，不能作为换机恢复包');
     }
   }
 

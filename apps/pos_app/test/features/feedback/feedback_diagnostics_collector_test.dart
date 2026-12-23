@@ -164,7 +164,7 @@ void main() {
     ).toMarkdown();
     expect(markdown, contains('| 店铺 ID（哈希） | 未知 |'));
     expect(markdown, contains('| 店铺拓扑 | 未知 |'));
-    expect(markdown, contains('| 账本事件总数 | 未知 |'));
+    expect(markdown, contains('| 店铺数据事件总数 | 未知 |'));
     expect(markdown, contains('（无日志）'));
   });
 

@@ -1,4 +1,4 @@
-// J13 设置 → 备份与恢复 → 店主机备份与换机恢复 → 选择备份文件并恢复 → 系统文件选择器。
+// J13 设置 → 备份与恢复 → 换机到新设备 → 选择备份文件并恢复 → 系统文件选择器。
 //
 // 走真实 App（app.main()）与真实 SQLite 账本（getApplicationSupportDirectory 下
 // wang_pu_tong_ledger.db），不 override 任何 provider。
@@ -44,19 +44,17 @@ void main() {
     await resetLedger();
   });
 
-  testWidgets('J13 设置 → 备份与恢复 → 店主机备份与换机恢复 → 系统文件选择器', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('J13 设置 → 备份与恢复 → 换机到新设备 → 系统文件选择器', (WidgetTester tester) async {
     final JourneyDriver driver = JourneyDriver(tester, journey: 'j13');
 
-    await driver.step('设置 → 备份与恢复 → 店主机备份与换机恢复入口', () async {
+    await driver.step('设置 → 备份与恢复 → 换机到新设备入口', () async {
       await launchApp(tester);
       await pumpUntilVisible(tester, find.text('购物车为空'));
       await tapByKey(tester, 'nav-settings');
       await revealByKey(tester, 'settings-backup');
       await tapByKey(tester, 'settings-backup');
       await revealByKey(tester, 'backup-host-recovery-entry');
-      expect(find.text('店主机备份与换机恢复'), findsOneWidget);
+      expect(find.text('换机到新设备'), findsOneWidget);
       await tapByKey(tester, 'backup-host-recovery-entry');
       await revealByKey(tester, 'host-recovery-restore');
     });
@@ -66,7 +64,7 @@ void main() {
       final Text ledgerState = tester.widget<Text>(
         find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
       );
-      expect(ledgerState.data, '当前账本为空，符合换机恢复条件。');
+      expect(ledgerState.data, '当前店铺数据为空，符合换机恢复条件。');
       final FilledButton restoreButton = tester.widget<FilledButton>(
         find.byKey(const ValueKey<String>('host-recovery-restore')),
       );
@@ -91,7 +89,7 @@ void main() {
         final List<XTypeGroup>? groups = recording.acceptedTypeGroups;
         expect(groups, isNotNull);
         expect(groups, hasLength(1));
-        expect(groups!.single.label, '账本备份 / 商品档案包');
+        expect(groups!.single.label, '店铺数据备份 / 商品档案包');
         expect(
           groups.single.extensions,
           containsAll(<String>['json', 'csv', 'wptbak']),
@@ -99,17 +97,22 @@ void main() {
       },
     );
 
-    await driver.step('取消选择后停留本页、错误提示与恢复按钮复位', () async {
-      expect(find.text('店主机备份与换机恢复'), findsOneWidget);
+    await driver.step('取消选择后停留本页、显示可恢复提示与恢复按钮复位', () async {
+      expect(find.text('换机到新设备'), findsOneWidget);
       expect(
-        find.byKey(const ValueKey<String>('host-recovery-error')),
+        find.byKey(const ValueKey<String>('host-recovery-picker-recover')),
         findsOneWidget,
       );
-      expect(find.text('未选择备份文件'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('host-recovery-error')),
+        findsNothing,
+      );
+      expect(find.text('已取消选择文件'), findsOneWidget);
+      expect(find.text('未选择备份文件'), findsNothing);
       final Text ledgerState = tester.widget<Text>(
         find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
       );
-      expect(ledgerState.data, '当前账本为空，符合换机恢复条件。');
+      expect(ledgerState.data, '当前店铺数据为空，符合换机恢复条件。');
       final FilledButton restoreButton = tester.widget<FilledButton>(
         find.byKey(const ValueKey<String>('host-recovery-restore')),
       );
@@ -124,8 +127,8 @@ void main() {
       await tapByKey(tester, 'host-recovery-restore');
 
       expect(recording.openFileCalls, 2);
-      expect(find.text('店主机备份与换机恢复'), findsOneWidget);
-      expect(find.text('未选择备份文件'), findsOneWidget);
+      expect(find.text('换机到新设备'), findsOneWidget);
+      expect(find.text('已取消选择文件'), findsOneWidget);
     });
   });
 }

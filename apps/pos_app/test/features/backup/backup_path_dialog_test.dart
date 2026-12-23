@@ -321,7 +321,7 @@ void main() {
     );
     final service = BackupService(
       eventStore: store,
-      fileService: const SystemBackupFileService(),
+      fileService: SystemBackupFileService(),
       clock: () => DateTime.utc(2026, 6, 1, 8),
     );
     await tester.pumpWidget(
@@ -341,6 +341,11 @@ void main() {
       find.byKey(const ValueKey<String>('backup-passphrase-input')),
       'shop1234',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
     await tester.tap(
       find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
     );
@@ -419,7 +424,7 @@ void main() {
     );
     final service = BackupService(
       eventStore: store,
-      fileService: const SystemBackupFileService(),
+      fileService: SystemBackupFileService(),
       clock: () => DateTime.utc(2026, 6, 1, 8),
     );
     await tester.pumpWidget(
@@ -439,6 +444,11 @@ void main() {
       find.byKey(const ValueKey<String>('backup-passphrase-input')),
       'shop1234',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
     await tester.tap(
       find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
     );

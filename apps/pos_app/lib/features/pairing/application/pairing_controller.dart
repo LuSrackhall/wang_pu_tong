@@ -225,7 +225,7 @@ class PairingController extends AsyncNotifier<PairingState> {
     if (eventStore.count() > 0) {
       if (!localReal) {
         throw StoreIdentityException(
-          '当前账本为历史 local-store 数据，不能进行设备配对；请先导出备份并创建店铺',
+          '当前店铺数据为历史 local-store 数据，不能进行设备配对；请先导出备份并创建店铺',
         );
       }
       return;

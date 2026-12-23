@@ -58,11 +58,42 @@ class _FakeBackupFileService implements BackupFileService {
   Future<String> readFile(String path) async => files[path]!;
 
   @override
+  Future<List<RecentBackupFile>> listRecentBackups() async =>
+      const <RecentBackupFile>[];
+
+  @override
   Future<void> shareFile(String path) async {}
 }
 
+class _TimeoutOnceHostFileService extends _FakeBackupFileService {
+  int saveCalls = 0;
+  final Completer<String> firstSave = Completer<String>();
+
+  @override
+  Future<String> saveExport(String suggestedName, String content) async {
+    saveCalls += 1;
+    if (saveCalls == 1) {
+      return firstSave.future;
+    }
+    return super.saveExport(suggestedName, content);
+  }
+}
+
+class _PendingImportHostFileService extends _FakeBackupFileService {
+  final Completer<String?> pick = Completer<String?>();
+
+  @override
+  Future<String?> pickImportFile() async {
+    final String? path = await pick.future;
+    if (path == null) {
+      throw const BackupPickerCancelled();
+    }
+    return path;
+  }
+}
+
 void main() {
-  testWidgets('店主机备份页：导出、恢复报告与接管提示渲染', (WidgetTester tester) async {
+  testWidgets('主收银机备份页：导出、恢复报告与接管提示渲染', (WidgetTester tester) async {
     final fileService = _FakeBackupFileService();
     final sourceStore = SqliteEventStore(openInMemoryLedgerDatabase());
     addTearDown(sourceStore.database.dispose);
@@ -116,7 +147,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('店主机备份与换机恢复'), findsOneWidget);
+    expect(find.text('换机到新设备'), findsOneWidget);
+    expect(find.text('换机备份'), findsOneWidget);
+    expect(find.text('导出换机备份'), findsOneWidget);
+    expect(find.textContaining('完整备份本机店铺数据'), findsOneWidget);
+    expect(find.text('店主机备份与换机恢复'), findsNothing);
 
     await tester.tap(
       find.byKey(const ValueKey<String>('host-recovery-export')),
@@ -126,6 +161,11 @@ void main() {
       find.byKey(const ValueKey<String>('backup-passphrase-input')),
       'host-pass-1',
     );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'host-pass-1',
+    );
+    await tester.pump();
     await tester.tap(
       find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
     );
@@ -134,7 +174,8 @@ void main() {
       find.byKey(const ValueKey<String>('host-recovery-export-result')),
       findsOneWidget,
     );
-    expect(find.textContaining('已导出 2 条事件'), findsOneWidget);
+    expect(find.textContaining('已备份 2 条记录'), findsOneWidget);
+    expect(find.textContaining('已保存在本机：'), findsOneWidget);
     fileService.nextImportPath = fileService.files.keys.last;
 
     await tester.pumpWidget(
@@ -157,6 +198,10 @@ void main() {
       find.byKey(const ValueKey<String>('host-recovery-restore')),
     );
     await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      findsNothing,
+    );
     await tester.enterText(
       find.byKey(const ValueKey<String>('backup-passphrase-input')),
       'host-pass-1',
@@ -170,18 +215,18 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('校验：内容一致 2/2'), findsOneWidget);
-    expect(find.textContaining('备份类型：全量备份'), findsOneWidget);
+    expect(find.textContaining('备份类型：换机备份'), findsOneWidget);
     expect(find.textContaining('店铺 ID 一致'), findsOneWidget);
     expect(find.textContaining('版本向量 完整'), findsOneWidget);
     expect(find.textContaining('导入：新增 2'), findsOneWidget);
-    expect(find.textContaining('本机已切换为店主机并开始广播'), findsOneWidget);
+    expect(find.textContaining('本机已切换为主收银机并开始广播'), findsOneWidget);
     expect(
       tester
           .widget<Text>(
             find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
           )
           .data,
-      contains('当前账本非空'),
+      contains('当前店铺数据非空'),
     );
     expect(
       tester
@@ -199,7 +244,7 @@ void main() {
     );
   });
 
-  testWidgets('非店主机禁用导出并显示原因', (WidgetTester tester) async {
+  testWidgets('非主收银机禁用导出并显示原因', (WidgetTester tester) async {
     final fileService = _FakeBackupFileService();
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
     addTearDown(store.database.dispose);
@@ -234,8 +279,298 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.textContaining('仅店主机可以导出换机备份'), findsOneWidget);
-    expect(find.textContaining('换机恢复只能在空账本的新设备上执行'), findsOneWidget);
+    expect(find.textContaining('仅主收银机可以导出换机备份'), findsOneWidget);
+    expect(find.textContaining('换机恢复只能在店铺数据为空的新设备上执行'), findsOneWidget);
+  });
+
+  testWidgets('换机备份设置密码弹窗：确认密码、显隐切换、强度与警示', (WidgetTester tester) async {
+    final fileService = _FakeBackupFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-old-host');
+    final service = HostRecoveryService(
+      eventStore: store,
+      fileService: fileService,
+      storeConfigLoader: () async => _storeHostConfig(),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostRecoveryServiceProvider.overrideWith((Ref ref) async => service),
+          hostRecoveryStoreConfigProvider.overrideWith(
+            (Ref ref) async => _storeHostConfig(),
+          ),
+        ],
+        child: const MaterialApp(home: HostRecoveryPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('host-recovery-export')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-strength')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-warning')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-visibility-toggle')),
+      findsNWidgets(2),
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'host-pass-1',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'host-pass-2',
+    );
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey<String>('backup-passphrase-mismatch')),
+      findsOneWidget,
+    );
+    expect(find.text('两次输入的密码不一致'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'host-pass-1',
+    );
+    await tester.pump();
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('换机导出等待提示只在换机备份卡，超时后显示重试/返回并可重试', (WidgetTester tester) async {
+    final fileService = _TimeoutOnceHostFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-old-host');
+    final service = HostRecoveryService(
+      eventStore: store,
+      fileService: fileService,
+      storeConfigLoader: () async => _storeHostConfig(),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostRecoveryServiceProvider.overrideWith((Ref ref) async => service),
+          hostRecoveryStoreConfigProvider.overrideWith(
+            (Ref ref) async => _storeHostConfig(),
+          ),
+        ],
+        child: const MaterialApp(home: HostRecoveryPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('host-recovery-export')),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'host-pass-1',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'host-pass-1',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(fileService.saveCalls, 1);
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-waiting-export')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-waiting-import')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-cancel')),
+      findsNothing,
+    );
+    expect(find.text('取消等待'), findsNothing);
+
+    fileService.firstSave.completeError(
+      const SystemFilePickerTimeout('系统保存对话框等待超时'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-recover')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-retry')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-back')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-waiting-export')),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('host-recovery-picker-retry')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(fileService.saveCalls, 2);
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-export-result')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-recover')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('换机恢复等待提示只在换机恢复卡，取消后自动退出并显示重试/返回', (WidgetTester tester) async {
+    final fileService = _PendingImportHostFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('device_id', 'device-new-host');
+    final service = HostRecoveryService(
+      eventStore: store,
+      fileService: fileService,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostRecoveryServiceProvider.overrideWith((Ref ref) async => service),
+          hostRecoveryStoreConfigProvider.overrideWith(
+            (Ref ref) async => _terminalConfig(deviceId: 'device-new-host'),
+          ),
+        ],
+        child: const MaterialApp(home: HostRecoveryPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('host-recovery-restore')),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-waiting-import')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-waiting-export')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-cancel')),
+      findsNothing,
+    );
+    expect(find.text('取消等待'), findsNothing);
+
+    fileService.pick.complete(null);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-recover')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-retry')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-picker-back')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('已取消选择文件'), findsOneWidget);
+  });
+
+  testWidgets('界面统一新术语：新词覆盖且旧词 UI 0 命中', (WidgetTester tester) async {
+    final fileService = _FakeBackupFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-old-host');
+    final service = HostRecoveryService(
+      eventStore: store,
+      fileService: fileService,
+      storeConfigLoader: () async => _storeHostConfig(),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostRecoveryServiceProvider.overrideWith((Ref ref) async => service),
+          hostRecoveryStoreConfigProvider.overrideWith(
+            (Ref ref) async => _storeHostConfig(),
+          ),
+        ],
+        child: const MaterialApp(home: HostRecoveryPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Iterable<String> visibleTexts() => tester
+        .widgetList<Text>(find.byType(Text))
+        .map((Text widget) => widget.data ?? '')
+        .where((String text) => text.isNotEmpty);
+
+    for (final String oldTerm in <String>[
+      '店主机',
+      '终端',
+      '账本',
+      '拓扑模式',
+      '校验信息',
+      '全量备份',
+    ]) {
+      expect(
+        visibleTexts().where((String text) => text.contains(oldTerm)),
+        isEmpty,
+        reason: '旧术语不应出现在 UI：$oldTerm',
+      );
+    }
+    expect(find.textContaining('主收银机'), findsWidgets);
+    expect(find.textContaining('数据校验'), findsWidgets);
   });
 
   testWidgets('非空账本进入页面：状态提示可见、host-recovery-restore 不可点及原因', (
@@ -281,7 +616,7 @@ void main() {
     final Text ledgerState = tester.widget<Text>(
       find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
     );
-    expect(ledgerState.data, contains('当前账本非空'));
+    expect(ledgerState.data, contains('当前店铺数据非空'));
     final FilledButton restoreButton = tester.widget<FilledButton>(
       find.byKey(const ValueKey<String>('host-recovery-restore')),
     );
@@ -291,8 +626,8 @@ void main() {
         const ValueKey<String>('host-recovery-restore-disabled-reason'),
       ),
     );
-    expect(disabledReason.data, contains('当前账本非空，不符合换机恢复条件'));
-    expect(disabledReason.data, contains('换机恢复只能在空账本的新设备上执行'));
+    expect(disabledReason.data, contains('当前店铺数据非空，不符合换机恢复条件'));
+    expect(disabledReason.data, contains('换机恢复只能在店铺数据为空的新设备上执行'));
     expect(fileService.pickImportFileCalls, 0);
     expect(
       find.byKey(const ValueKey<String>('host-recovery-error')),
@@ -328,7 +663,7 @@ void main() {
     final Text ledgerState = tester.widget<Text>(
       find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
     );
-    expect(ledgerState.data, contains('当前账本为空'));
+    expect(ledgerState.data, contains('当前店铺数据为空'));
     expect(ledgerState.data, contains('符合换机恢复条件'));
     final FilledButton restoreButton = tester.widget<FilledButton>(
       find.byKey(const ValueKey<String>('host-recovery-restore')),
@@ -372,7 +707,7 @@ void main() {
     final Text ledgerState = tester.widget<Text>(
       find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
     );
-    expect(ledgerState.data, '正在检查当前账本状态…');
+    expect(ledgerState.data, '正在检查当前店铺数据状态…');
     final FilledButton restoreButton = tester.widget<FilledButton>(
       find.byKey(const ValueKey<String>('host-recovery-restore')),
     );
@@ -401,7 +736,7 @@ void main() {
     final Text ledgerState = tester.widget<Text>(
       find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
     );
-    expect(ledgerState.data, '正在检查当前账本状态…');
+    expect(ledgerState.data, '正在检查当前店铺数据状态…');
     final FilledButton restoreButton = tester.widget<FilledButton>(
       find.byKey(const ValueKey<String>('host-recovery-restore')),
     );
@@ -412,7 +747,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.textContaining('无法读取当前账本状态'), findsOneWidget);
+    expect(find.textContaining('无法读取当前店铺数据状态'), findsOneWidget);
   });
 
   testWidgets('设为店主机后返回店主机备份页导出可点（不手工 invalidate）', (

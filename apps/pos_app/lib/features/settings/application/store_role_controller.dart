@@ -195,7 +195,7 @@ class StoreRoleController extends AsyncNotifier<StoreRoleState> {
     }
     _assertMultiDeviceAllowed();
     if (!peer.isStoreHost) {
-      throw StateError('目标设备不是店主机：${peer.displayName}');
+      throw StateError('目标设备不是主收银机：${peer.displayName}');
     }
     final StoreHubEndpoint endpoint = StoreHubEndpoint(
       addresses: peer.addresses,
@@ -264,7 +264,7 @@ class StoreRoleController extends AsyncNotifier<StoreRoleState> {
     final bool reachable = await probe.canConnect(endpoint);
     if (!reachable) {
       throw StateError(
-        '无法连接店主机：${endpoint.displayName ?? endpoint.addresses.first}',
+        '无法连接主收银机：${endpoint.displayName ?? endpoint.addresses.first}',
       );
     }
   }

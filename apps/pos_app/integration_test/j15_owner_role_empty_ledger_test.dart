@@ -1,4 +1,4 @@
-// J15 设置 → 店主机角色：新装空账本（无 device_id）直接打开角色页，
+// J15 设置 → 主收银机角色：新装空账本（无 device_id）直接打开角色页，
 // 店铺配置自动补建 device_id，角色 UI 正常渲染，不出现配置读取错误/重试态。
 //
 // 走真实 App（app.main()）与真实 SQLite 账本（getApplicationSupportDirectory 下
@@ -22,7 +22,7 @@ void main() {
     await resetLedger(seedDeviceId: false);
   });
 
-  testWidgets('J15 设置 → 店主机角色：空账本不出现配置读取错误', (WidgetTester tester) async {
+  testWidgets('J15 设置 → 主收银机角色：空账本不出现配置读取错误', (WidgetTester tester) async {
     // flutter test 的 defaultTargetPlatform 固定为 android；本机 macOS
     // flutter-tester 跑时 pairing 会走 flutter_secure_storage（无插件）。
     // 按真实 macOS 平台改走文件存储，真机 Android 走默认值不受影响。
@@ -32,7 +32,7 @@ void main() {
     try {
       final JourneyDriver driver = JourneyDriver(tester, journey: 'j15');
 
-      await driver.step('新装空账本（无 device_id）→ 设置 → 店主机角色', () async {
+      await driver.step('新装空账本（无 device_id）→ 设置 → 主收银机角色', () async {
         final Directory supportDirectory =
             await getApplicationSupportDirectory();
         final Database db = openLedgerDatabase(
@@ -49,10 +49,10 @@ void main() {
         await pumpUntilVisible(tester, find.text('购物车为空'));
         await tapByKey(tester, 'nav-settings');
         await tapByKey(tester, 'settings-hub');
-        await pumpUntilVisible(tester, find.text('店主机角色'));
+        await pumpUntilVisible(tester, find.text('主收银机角色'));
       });
 
-      await driver.step('店主机角色 UI 正常渲染，无配置读取错误/重试态', () async {
+      await driver.step('主收银机角色 UI 正常渲染，无配置读取错误/重试态', () async {
         await pumpUntilVisible(
           tester,
           find.byKey(const ValueKey<String>('hub-role-status')),

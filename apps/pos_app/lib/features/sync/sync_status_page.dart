@@ -90,7 +90,7 @@ class _SyncStatusBody extends ConsumerWidget {
             leading: Icon(Icons.offline_bolt_outlined),
             title: Text('本机：可用（离线优先）'),
             subtitle: Text(
-              '断网也能正常收银，所有事件先写入本机账本，不会丢失。'
+              '断网也能正常收银，所有事件先写入本机店铺数据，不会丢失。'
               '网络恢复后，同店多机档后台会自动重试同步，'
               '也可在本页点「同步全部设备」手动确认。',
             ),
@@ -133,7 +133,7 @@ class _EmptyState extends StatelessWidget {
             const Text('尚未配对设备'),
             const Text('请先在“设备配对”中添加同店设备，再查看同步状态。'),
             const SizedBox(height: 4),
-            const Text('本地账本已保存全部收银事件，断网也能正常使用；配对设备后可回到本页手动同步。'),
+            const Text('本地店铺数据已保存全部收银事件，断网也能正常使用；配对设备后可回到本页手动同步。'),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               key: const ValueKey<String>('sync-goto-pairing'),

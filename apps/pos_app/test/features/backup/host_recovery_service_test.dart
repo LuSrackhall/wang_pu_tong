@@ -43,6 +43,10 @@ class _FakeBackupFileService implements BackupFileService {
   }
 
   @override
+  Future<List<RecentBackupFile>> listRecentBackups() async =>
+      const <RecentBackupFile>[];
+
+  @override
   Future<void> shareFile(String path) async {}
 }
 
@@ -260,7 +264,8 @@ void main() {
       service.restoreFromFile(),
       throwsA(
         predicate<HostRecoveryException>(
-          (HostRecoveryException error) => error.message == '换机恢复只能在空账本的新设备上执行',
+          (HostRecoveryException error) =>
+              error.message == '换机恢复只能在店铺数据为空的新设备上执行',
         ),
       ),
     );
@@ -293,7 +298,7 @@ void main() {
       service.exportHostBackup(),
       throwsA(
         predicate<HostRecoveryException>(
-          (HostRecoveryException error) => error.message == '只有店主机可以导出换机备份',
+          (HostRecoveryException error) => error.message == '只有主收银机可以导出换机备份',
         ),
       ),
     );
@@ -321,7 +326,7 @@ void main() {
       throwsA(
         predicate<HostRecoveryException>(
           (HostRecoveryException error) =>
-              error.message == '按时间范围导出的包仅用于审计，不能作为换机恢复包',
+              error.message == '审计导出（不可恢复）的包仅用于审计，不能作为换机恢复包',
         ),
       ),
     );

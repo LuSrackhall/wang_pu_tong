@@ -70,7 +70,7 @@ void main() {
     expect(find.text('设备信息'), findsOneWidget);
     expect(find.text('设备配对'), findsOneWidget);
     expect(find.text('同步状态'), findsOneWidget);
-    expect(find.text('店主机角色'), findsOneWidget);
+    expect(find.text('主收银机角色'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('诊断日志'), 200);
     expect(find.text('诊断日志'), findsOneWidget);
