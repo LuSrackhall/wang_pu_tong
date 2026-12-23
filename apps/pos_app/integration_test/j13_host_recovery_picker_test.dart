@@ -63,6 +63,10 @@ void main() {
 
     await driver.step('host-recovery-restore 按钮存在可点', () async {
       expect(find.text('选择备份文件并恢复'), findsOneWidget);
+      final Text ledgerState = tester.widget<Text>(
+        find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
+      );
+      expect(ledgerState.data, '当前账本为空，符合换机恢复条件。');
       final FilledButton restoreButton = tester.widget<FilledButton>(
         find.byKey(const ValueKey<String>('host-recovery-restore')),
       );
@@ -102,6 +106,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('未选择备份文件'), findsOneWidget);
+      final Text ledgerState = tester.widget<Text>(
+        find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
+      );
+      expect(ledgerState.data, '当前账本为空，符合换机恢复条件。');
       final FilledButton restoreButton = tester.widget<FilledButton>(
         find.byKey(const ValueKey<String>('host-recovery-restore')),
       );

@@ -65,6 +65,7 @@ class HostRecoveryState {
     this.lastReport,
     this.busy = false,
     this.waitingForSystemPicker = false,
+    this.ledgerEmpty,
   });
 
   final BackupExportResult? lastExport;
@@ -74,11 +75,18 @@ class HostRecoveryState {
   /// 原生文件对话框已打开但未完成，界面需显示提示与取消入口。
   final bool waitingForSystemPicker;
 
+  /// 当前账本是否为空：null 尚未读出，true 空账本符合恢复条件，false 非空不符合。
+  final bool? ledgerEmpty;
+
+  /// 是否具备换机恢复资格：只有已读出且账本为空时才为 true。
+  bool get restoreEligible => ledgerEmpty == true;
+
   HostRecoveryState copyWith({
     BackupExportResult? lastExport,
     HostRecoveryReport? lastReport,
     bool? busy,
     bool? waitingForSystemPicker,
+    bool? ledgerEmpty,
   }) {
     return HostRecoveryState(
       lastExport: lastExport ?? this.lastExport,
@@ -86,6 +94,7 @@ class HostRecoveryState {
       busy: busy ?? this.busy,
       waitingForSystemPicker:
           waitingForSystemPicker ?? this.waitingForSystemPicker,
+      ledgerEmpty: ledgerEmpty ?? this.ledgerEmpty,
     );
   }
 }
@@ -96,7 +105,12 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
   int _operationId = 0;
 
   @override
-  Future<HostRecoveryState> build() async => const HostRecoveryState();
+  Future<HostRecoveryState> build() async {
+    final HostRecoveryService service = await ref.watch(
+      hostRecoveryServiceProvider.future,
+    );
+    return HostRecoveryState(ledgerEmpty: service.ledgerIsEmpty);
+  }
 
   void cancelWaitingForPicker() {
     if (!_pickerWait.isCompleted) {
@@ -188,6 +202,7 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
             lastReport: report,
             busy: false,
             waitingForSystemPicker: false,
+            ledgerEmpty: service.ledgerIsEmpty,
           ),
         );
       }
@@ -198,6 +213,7 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
           (state.value ?? const HostRecoveryState()).copyWith(
             busy: false,
             waitingForSystemPicker: false,
+            ledgerEmpty: service.ledgerIsEmpty,
           ),
         );
       }
@@ -220,8 +236,10 @@ class HostRecoveryController extends AsyncNotifier<HostRecoveryState> {
   }
 }
 
+/// 离开页面即释放，重新进入时重新读取当前账本是否为空。
 final hostRecoveryControllerProvider =
     AsyncNotifierProvider<HostRecoveryController, HostRecoveryState>(
       HostRecoveryController.new,
       retry: (int retryCount, Object error) => null,
+      isAutoDispose: true,
     );
