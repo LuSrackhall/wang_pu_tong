@@ -19,7 +19,7 @@
 | `.github/workflows/e2e-apple.yml` | Apple（macOS/iOS）异步 E2E workflow（名称 `E2E / Apple`，workflow_run，非 required） |
 | `.github/workflows/e2e-llm.yml` | LLM 用户视角 E2E workflow（名称 `E2E / LLM 用户视角`） |
 | `.github/actions/e2e-android-env/action.yml` | Android 模拟器公共环境 composite action（Android 两条 workflow 共用） |
-| `apps/pos_app/integration_test/` | 固定 E2E 套件：J1~J23 旅程 + helpers + README |
+| `apps/pos_app/integration_test/` | 固定 E2E 套件：J1~J25 旅程 + helpers + README |
 | `tools/e2e_llm/` | LLM 用户视角 E2E 的 CLI 编排与底层工具（run_e2e.dart 编排 CLI、e2e_tool.dart 供 CLI 调用的 observe/act、vm_service_client.dart、semantics.dart、prompt.dart、report_writer.dart、followup.dart、goals/）；含 Windows 适配（Widget Inspector 截图、平台化 prompt、`--device windows`） |
 | `tools/ci/e2e-watchdog.sh` | 固定 E2E `flutter test` 的输出看门狗：总时限/静默/失败标记即 kill 并非零退出 |
 | `tools/ci/e2e-android-run.sh` | `E2E / Android` 的 emulator-runner script 入口（单脚本执行，规避 action 逐行 `sh -c` 不保留 `cd`） |
@@ -116,6 +116,7 @@
 | J21 | `j21_packaging_water_test.dart` | 拆箱单水（娃哈哈（水））：库存单位 箱/瓶、可拆配对 箱→瓶（新增拆箱搭配门控：库存单位 <2 → =2）→ 入库 10 箱 → 拆箱单 箱→瓶 实点 24 → 9 箱 / 24 瓶 → 拆箱单 箱→瓶 实点 0 空箱全损（必填备注）→ 8 箱 / 24 瓶 → 拆箱单流水核对；补库存 Tab「拆箱单」入口当前库存与拆箱单必填项 |
 | J22 | `j22_multi_unit_product_test.dart` | 多单位商品：商品 Tab → 新建商品（SKU 6900000000011、矿泉水、单位瓶、初始售价 2、初始库存 24）→ 商品详情 → 管理规格 → 添加规格（条码 6900000000028、单位箱、售价 48）→ 列表出现「条码 6900000000028 · 箱」及「售价 ¥48.00」 |
 | J23 | `j23_backup_export_share_test.dart` | 设置 → 备份与恢复 → 全量导出 →「设置备份密码」输入密码 → 确定 → 断言 backup-export-result「已导出 N 条事件 文件：…wptbak」→ 点 backup-share → share_plus 边界记录型替身收到该文件路径 |
+| J25 | `j25_backup_empty_state_entry_test.dart` | 设置 → 备份与恢复 → 首次进入空态入口巡检：导出备份（标题 + 说明 + 全量导出/按时间范围导出可点）→ 导入备份（标题 + 说明 + 选择备份文件导入可点）→ 店主机备份与换机恢复可点 → 最近导入批次「暂无导入批次」 |
 
 ## E2E / LLM 用户视角（探索式）
 
@@ -286,7 +287,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 
 ## 新增固定用例步骤
 
-1. 在 `apps/pos_app/integration_test/` 新增 `jNN_<journey>_test.dart`（按 J1~J23 之后顺延编号）。
+1. 在 `apps/pos_app/integration_test/` 新增 `jNN_<journey>_test.dart`（按 J1~J25 之后顺延编号）。
 2. 用 `helpers/e2e_harness.dart` 的 `initE2EBinding()`、`resetLedger()`、`launchApp(tester)`、`pumpUntilVisible(finder, timeout: 30s)`、`tapByText`、`enterText`；跨旅程步骤用 `helpers/journey_driver.dart`。不 override 任何 provider，走真实 App 依赖图、真实 SQLite 账本。
 3. `setUp` 调 `resetLedger()`：每例独立、可单独跑；无网络、无真实时钟依赖、无随机；固定测试数据。
 4. 每步用 `JourneyDriver.step` 的内置截图（或 `JourneyDriver.screenshot()`）：Android 走 `IntegrationTestWidgetsFlutterBinding.instance.takeScreenshot('<journey>-<NN>')`（先 `convertFlutterSurfaceToImage()`）；Windows 等桌面端走 `captureImage()`（RepaintBoundary）。截图存 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`（失败也留）。
