@@ -103,6 +103,14 @@ void main() {
     );
     expect(find.text('这箱可拆成什么'), findsOneWidget);
     expect(find.text('添加拆箱搭配'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextButton>(
+            find.byKey(const ValueKey<String>('stock-unit-pair-add-button')),
+          )
+          .onPressed,
+      isNotNull,
+    );
     expect(find.textContaining('可拆配对'), findsNothing);
     expect(find.textContaining('源库存单位'), findsNothing);
     expect(find.textContaining('目标库存单位'), findsNothing);
@@ -268,6 +276,10 @@ void main() {
 
     expect(find.text('还差一个规格，先点「添加规格」'), findsOneWidget);
     expect(find.text('添加拆箱搭配'), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('stock-unit-pair-add-button')),
+      findsNothing,
+    );
     await tester.tap(
       find.byKey(const ValueKey<String>('stock-unit-pair-add-spec-button')),
     );

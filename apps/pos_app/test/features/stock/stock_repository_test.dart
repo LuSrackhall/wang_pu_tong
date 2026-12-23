@@ -514,6 +514,49 @@ void main() {
         isEmpty,
       );
     });
+
+    test('同源与重复配对不允许', () {
+      final product = createProduct();
+      final box = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOX',
+        unit: '箱',
+        priceCents: 3500,
+      );
+      final bottle = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOTTLE',
+        unit: '瓶',
+        priceCents: 350,
+      );
+
+      expect(
+        () => stock.createStockUnitPair(
+          sourceStockUnitId: box.stockUnitId,
+          targetStockUnitId: box.stockUnitId,
+        ),
+        throwsA(isA<StockUnitPairException>()),
+      );
+
+      stock.createStockUnitPair(
+        sourceStockUnitId: box.stockUnitId,
+        targetStockUnitId: bottle.stockUnitId,
+        operatorId: '店员',
+      );
+      expect(
+        () => stock.createStockUnitPair(
+          sourceStockUnitId: box.stockUnitId,
+          targetStockUnitId: bottle.stockUnitId,
+        ),
+        throwsA(isA<StockUnitPairException>()),
+      );
+      expect(
+        store
+            .eventsForDevice('device-test')
+            .where((event) => event.type == 'stock.unit.pair.created'),
+        hasLength(1),
+      );
+    });
   });
 
   test('库存数据在重新打开同一 SQLite 账本后恢复', () async {
@@ -713,6 +756,45 @@ void main() {
         ),
         throwsArgumentError,
       );
+    });
+
+    test('recordStockUnpack 要求操作人、授权人、管理授权码必填', () {
+      final pair = createPair();
+
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: 1,
+          operatorId: ' ',
+          authorizedBy: '店长',
+          authorizationCode: '8888',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: 1,
+          operatorId: '店员',
+          authorizedBy: ' ',
+          authorizationCode: '8888',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: 1,
+          operatorId: '店员',
+          authorizedBy: '店长',
+          authorizationCode: '',
+        ),
+        throwsA(isA<StockPermissionException>()),
+      );
+      expect(stock.stockUnpacksFor(pair.source.stockUnitId), isEmpty);
     });
 
     test('并发：两连接同拆同箱只一笔成功、无超扣负库存', () async {
