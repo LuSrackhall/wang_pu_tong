@@ -180,6 +180,9 @@ final class HostRecoveryService {
   final bool _allowNonEmptyRestore;
   final DateTime Function() _clock;
 
+  /// 当前账本是否为空（只读），供换机恢复资格判断。
+  bool get ledgerIsEmpty => _eventStore.count() == 0;
+
   BackupService get _backupService => BackupService(
     eventStore: _eventStore,
     fileService: _fileService,
