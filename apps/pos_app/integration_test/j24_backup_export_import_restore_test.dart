@@ -4,8 +4,9 @@
 // wang_pu_tong_ledger.db），不 override 任何 provider。
 //
 // 覆盖 LLM 用户视角 E2E #175 的「建议固化的路径」：设置 → 备份与恢复 → 备份本机数据
-// →「设置备份密码」输入密码并确认 → 确定 → 断言 backup-export-result 的
-// 「已备份 N 条记录 已保存在本机：…wptbak」与成功提示 →「从备份恢复」→ 在
+// →「设置备份密码」输入密码并确认 → 确定 → 断言 backup-success-hint「备份成功」、
+// backup-export-counts「本次备份：商品 1 个 · 订单 0 笔 · 班次 0 个」与
+// backup-export-result「已备份 N 条记录 / 已保存在本机：…wptbak」→「从备份恢复」→ 在
 // FileSelectorPlatform 边界装记录型替身返回刚导出的 .wptbak → 输入同一密码 →
 // 断言 backup-import-report → 断言「最近导入批次」的 backup-batch-<batchId> 卡片出现导入记录。
 //
@@ -226,7 +227,7 @@ void main() {
     });
 
     await driver.step(
-      '断言 backup-export-result 的「已备份 N 条记录 已保存在本机：…wptbak」与成功提示',
+      '断言备份成功提示、业务数量与 backup-export-result 的「已备份 N 条记录 已保存在本机：…wptbak」',
       () async {
         final Text result = tester.widget<Text>(
           find.byKey(const ValueKey<String>('backup-export-result')),
@@ -255,6 +256,10 @@ void main() {
           isEncryptedBackupContent(backingFile.readAsStringSync()),
           isTrue,
         );
+        final Text counts = tester.widget<Text>(
+          find.byKey(const ValueKey<String>('backup-export-counts')),
+        );
+        expect(counts.data, '本次备份：商品 1 个 · 订单 0 笔 · 班次 0 个');
         expect(
           find.byKey(const ValueKey<String>('backup-success-hint')),
           findsOneWidget,

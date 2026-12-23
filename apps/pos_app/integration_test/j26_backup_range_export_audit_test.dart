@@ -5,7 +5,7 @@
 //
 // 覆盖 LLM 用户视角 E2E #166 的「建议固化的路径」：设置 → 备份与恢复 →
 // 点 backup-export-range → 日期范围选择器选区间 → 断言 backup-export-result
-// 出现且导出卡片提示「审计导出（不可恢复）仅用于审计与人工核对，不得作为恢复包导入」
+// 出现、不显示业务数量且导出卡片提示「审计导出（不可恢复）仅用于审计与人工核对，不得作为恢复包导入」
 // → 点 backup-import 尝试导入该文件 → 断言 backup-error 显示
 // rangeExportRejectionMessage 且账本不变。
 //
@@ -288,6 +288,14 @@ void main() {
       eventCount = int.parse(match!.group(1)!);
       expect(eventCount, greaterThan(0));
       expect(eventCount, (await readLedgerEvents()).length);
+      expect(
+        find.byKey(const ValueKey<String>('backup-export-counts')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('backup-success-hint')),
+        findsOneWidget,
+      );
       expect(find.text('审计导出（不可恢复）仅用于审计与人工核对，不得作为恢复包导入。'), findsOneWidget);
 
       final Map<String, Object?> bundle =

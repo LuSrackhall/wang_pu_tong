@@ -23,6 +23,9 @@ class BackupExportResult {
     required this.from,
     required this.to,
     this.encrypted = false,
+    this.productCount = 0,
+    this.orderCount = 0,
+    this.shiftCount = 0,
   });
 
   final String filePath;
@@ -33,6 +36,15 @@ class BackupExportResult {
 
   /// 是否以口令加密格式导出。
   final bool encrypted;
+
+  /// 导出事件投影中的商品记录数（含停用商品）。
+  final int productCount;
+
+  /// 导出事件投影中的订单（收银单）记录数（含已作废订单）。
+  final int orderCount;
+
+  /// 导出事件投影中的班次记录数。
+  final int shiftCount;
 }
 
 /// 应用层备份与换机恢复服务。
@@ -95,6 +107,10 @@ class BackupService {
             passphrase: passphrase,
           )
         : bundle.encode();
+    final bool fullExport = from == null && to == null;
+    final LedgerProjection? projection = fullExport
+        ? LedgerProjection.rebuild(bundle.decodeEvents())
+        : null;
     final String path = savePath != null
         ? await _fileService.saveExportToPath(savePath, content)
         : await _fileService.saveExport(suggestedName, content);
@@ -105,6 +121,9 @@ class BackupService {
       from: from,
       to: to,
       encrypted: encrypted,
+      productCount: projection?.products.products.length ?? 0,
+      orderCount: projection?.sales.sales.length ?? 0,
+      shiftCount: projection?.shifts.shifts.length ?? 0,
     );
   }
 

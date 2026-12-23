@@ -58,6 +58,51 @@ Map<String, Object?> _movementPayload(int index) => <String, Object?>{
   'reference': 'ref-$index',
 };
 
+Map<String, Object?> _productPayload({String productId = 'product-1'}) =>
+    <String, Object?>{
+      'product_id': productId,
+      'sku': 'SKU-$productId',
+      'name': '可乐',
+      'category': '饮料',
+      'unit': '瓶',
+      'initial_price': 3.5,
+    };
+
+Map<String, Object?> _shiftOpenPayload({String shiftId = 'shift-1'}) =>
+    <String, Object?>{
+      'shift_id': shiftId,
+      'operator_id': 'operator-1',
+      'opening_cash': 200.0,
+    };
+
+Map<String, Object?> _salePayload({String saleId = 'sale-1'}) =>
+    <String, Object?>{
+      'sale_id': saleId,
+      'lines': <Object?>[
+        <String, Object?>{
+          'product_id': 'product-1',
+          'sku': 'SKU-product-1',
+          'name': '可乐',
+          'qty': 1,
+          'unit_price': 3.5,
+          'discount': 0,
+        },
+      ],
+      'payments': <Object?>[
+        <String, Object?>{'method': 'cash', 'amount': 3.5},
+      ],
+      'total': 3.5,
+      'operator_id': 'operator-1',
+      'shift_id': 'shift-1',
+    };
+
+class _FailingSaveFileService extends _FakeBackupFileService {
+  @override
+  Future<String> saveExport(String suggestedName, String content) async {
+    throw StateError('disk full');
+  }
+}
+
 class _PendingSaveFileService extends _FakeBackupFileService {
   final Completer<String> save = Completer<String>();
 
@@ -329,6 +374,14 @@ void main() {
     );
     expect(find.textContaining('已备份 2 条记录'), findsOneWidget);
     expect(find.textContaining('已保存在本机：'), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('backup-export-counts')),
+          )
+          .data,
+      '本次备份：商品 0 个 · 订单 0 笔 · 班次 0 个',
+    );
     expect(fileService.files, hasLength(1));
     expect(isEncryptedBackupContent(fileService.files.values.single), isTrue);
     final String exportPath = fileService.files.keys.single;
@@ -1030,6 +1083,14 @@ void main() {
     expect(result.data, contains('已保存在本机：'));
     expect(result.data, contains('已备份 1 条记录'));
     expect(result.data, contains('wang_pu_tong_backup_'));
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('backup-export-counts')),
+          )
+          .data,
+      '本次备份：商品 0 个 · 订单 0 笔 · 班次 0 个',
+    );
     expect(find.text('备份文件已生成，可分享或另存到系统可见位置'), findsOneWidget);
     expect(
       find.descendant(
@@ -1263,6 +1324,39 @@ void main() {
     expect(result.data, contains('已备份 0 条记录（新店暂无数据，属正常）'));
     expect(result.data, contains('已保存在本机：'));
     expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('backup-export-counts')),
+          )
+          .data,
+      '本次备份：商品 0 个 · 订单 0 笔 · 班次 0 个',
+    );
+    final String exportPath = fileService.files.keys.single;
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(
+              const ValueKey<String>('backup-export-location-guidance'),
+            ),
+          )
+          .data,
+      contains(backupFileBaseName(exportPath)),
+    );
+    final String shareHint = tester
+        .widget<Text>(
+          find.byKey(const ValueKey<String>('backup-export-share-hint')),
+        )
+        .data!;
+    expect(shareHint, contains('分享/另存'));
+    expect(shareHint, contains('外部存储'));
+    final String emptyGuidance = tester
+        .widget<Text>(
+          find.byKey(const ValueKey<String>('backup-export-empty-guidance')),
+        )
+        .data!;
+    expect(emptyGuidance, contains('请先去「商品」页建商品'));
+    expect(emptyGuidance, contains('开单'));
+    expect(
       find.byKey(const ValueKey<String>('backup-success-hint')),
       findsOneWidget,
     );
@@ -1283,6 +1377,12 @@ void main() {
   testWidgets('W7 下一步按钮跳转：去建商品 → /products，去开单 → /', (
     WidgetTester tester,
   ) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
     addTearDown(store.database.dispose);
     store.setMeta('store_id', 'store-1');
@@ -2304,5 +2404,300 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('backup-error-return')));
     await tester.pump();
     expect(errorFinder, findsNothing);
+  });
+
+  testWidgets('空账本全量导出显示备份成功反馈与下一步指引', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+
+    final fileService = _FakeBackupFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'backup-pass-1',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'backup-pass-1',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('backup-export-counts')),
+          )
+          .data,
+      '本次备份：商品 0 个 · 订单 0 笔 · 班次 0 个',
+    );
+    expect(find.textContaining('已导出'), findsNothing);
+    final String exportPath = fileService.files.keys.single;
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(
+              const ValueKey<String>('backup-export-location-guidance'),
+            ),
+          )
+          .data,
+      contains(backupFileBaseName(exportPath)),
+    );
+    final String shareHint = tester
+        .widget<Text>(
+          find.byKey(const ValueKey<String>('backup-export-share-hint')),
+        )
+        .data!;
+    expect(shareHint, contains('分享/另存'));
+    expect(shareHint, contains('外部存储'));
+    final String emptyGuidance = tester
+        .widget<Text>(
+          find.byKey(const ValueKey<String>('backup-export-empty-guidance')),
+        )
+        .data!;
+    expect(emptyGuidance, contains('请先去「商品」页建商品'));
+    expect(emptyGuidance, contains('开单'));
+    expect(
+      find.byKey(const ValueKey<String>('backup-success-hint')),
+      findsOneWidget,
+    );
+    expect(find.text('备份成功'), findsOneWidget);
+    expect(fileService.files, hasLength(1));
+    expect(isEncryptedBackupContent(fileService.files.values.single), isTrue);
+  });
+
+  testWidgets('非空账本全量导出展示非零业务数量且不显示空账本指引', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'product.created',
+      payload: _productPayload(),
+    );
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'shift.opened',
+      payload: _shiftOpenPayload(),
+    );
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'sale.committed',
+      payload: _salePayload(),
+    );
+
+    final fileService = _FakeBackupFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'backup-pass-1',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'backup-pass-1',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('backup-export-counts')),
+          )
+          .data,
+      '本次备份：商品 1 个 · 订单 1 笔 · 班次 1 个',
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-export-empty-guidance')),
+      findsNothing,
+    );
+    expect(find.textContaining('已导出'), findsNothing);
+  });
+
+  testWidgets('按时间范围导出不显示业务数量与空账本指引', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+      now: DateTime.utc(2020, 1, 2),
+    );
+
+    final fileService = _FakeBackupFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-range')));
+    await tester.pumpAndSettle();
+    final Finder todayCell = find.bySemanticsLabel(RegExp(r', Today$'));
+    expect(todayCell, findsOneWidget);
+    await tester.tap(todayCell);
+    await tester.pumpAndSettle();
+    await tester.tap(todayCell);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-export-result')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-export-counts')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-export-empty-guidance')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-export-location-guidance')),
+      findsNothing,
+    );
+    expect(fileService.files.keys.single, contains('_range'));
+  });
+
+  testWidgets('导出失败时显示错误且不显示成功反馈', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+
+    final fileService = _FailingSaveFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'backup-pass-1',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'backup-pass-1',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    final Finder errorFinder = find.byKey(
+      const ValueKey<String>('backup-error'),
+    );
+    expect(errorFinder, findsOneWidget);
+    expect(tester.widget<Text>(errorFinder).data, contains('导出失败：'));
+    expect(
+      find.byKey(const ValueKey<String>('backup-success-hint')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-export-counts')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-export-result')),
+      findsNothing,
+    );
+    expect(fileService.files, isEmpty);
   });
 }
