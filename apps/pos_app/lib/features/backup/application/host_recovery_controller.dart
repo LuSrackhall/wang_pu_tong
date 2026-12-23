@@ -42,6 +42,7 @@ final hostRecoveryServiceProvider = FutureProvider<HostRecoveryService>((
       );
       final StoreConfig config = await repository.load();
       await repository.save(config.enableStoreHost());
+      ref.invalidate(hostRecoveryStoreConfigProvider);
       ref.invalidate(storeRoleControllerProvider);
       ref.invalidate(hubSyncControllerProvider);
     },
