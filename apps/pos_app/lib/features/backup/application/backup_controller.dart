@@ -111,34 +111,78 @@ BackupPickerRecover? _pickerRecoverFor(
 
 /// 备份与恢复页面控制器。
 class BackupController extends AsyncNotifier<BackupState> {
+  BackupController({this.pickerWaitTimeout = const Duration(seconds: 30)});
+
+  /// 等待系统文件对话框的兜底超时时长。
+  final Duration pickerWaitTimeout;
+
   Completer<Object?> _pickerWait = Completer<Object?>();
+  Timer? _pickerWaitTimer;
   int _operationId = 0;
 
   @override
-  Future<BackupState> build() async => const BackupState();
+  Future<BackupState> build() async {
+    ref.onDispose(_cancelPickerWaitTimer);
+    return const BackupState();
+  }
+
+  void _cancelPickerWaitTimer() {
+    _pickerWaitTimer?.cancel();
+    _pickerWaitTimer = null;
+  }
 
   /// 放弃等待原生文件对话框，让当前操作以取消错误结束。
   void cancelWaitingForPicker() {
+    _cancelPickerWaitTimer();
     if (!_pickerWait.isCompleted) {
       _pickerWait.complete(BackupException('已取消等待系统文件对话框'));
     }
   }
 
-  Future<T> _withPickerCancellation<T>(Future<T> Function() operation) async {
+  Future<T> _withPickerCancellation<T>(
+    Future<T> Function() operation, {
+    bool usesSystemPicker = false,
+  }) async {
+    _cancelPickerWaitTimer();
     final Completer<Object?> wait = Completer<Object?>();
     _pickerWait = wait;
-    final Future<T> pending = operation();
-    unawaited(
-      pending.then(
-        (T _) => wait.complete(),
-        onError: (Object _, StackTrace _) => wait.complete(),
-      ),
-    );
-    final Object? cancellation = await wait.future;
-    if (cancellation != null) {
-      throw cancellation;
+    final Timer? timer = usesSystemPicker
+        ? Timer(pickerWaitTimeout, () {
+            if (!wait.isCompleted) {
+              wait.complete(const SystemFilePickerTimeout('系统文件对话框等待超时'));
+            }
+          })
+        : null;
+    _pickerWaitTimer = timer;
+    try {
+      final Future<T> pending = operation();
+      unawaited(
+        pending.then(
+          (T _) {
+            if (!wait.isCompleted) {
+              wait.complete();
+            }
+          },
+          onError: (Object _, StackTrace _) {
+            if (!wait.isCompleted) {
+              wait.complete();
+            }
+          },
+        ),
+      );
+      final Object? cancellation = await wait.future;
+      if (cancellation != null) {
+        throw cancellation;
+      }
+      return await pending;
+    } finally {
+      if (timer != null) {
+        timer.cancel();
+        if (identical(_pickerWaitTimer, timer)) {
+          _pickerWaitTimer = null;
+        }
+      }
     }
-    return pending;
   }
 
   /// 清掉原生文件对话框取消后的可恢复提示，回到待机态。
@@ -171,6 +215,7 @@ class BackupController extends AsyncNotifier<BackupState> {
           passphrase: passphrase,
           savePath: savePath,
         ),
+        usesSystemPicker: savePath == null,
       );
       ref.invalidate(recentBackupsProvider);
       if (operationId == _operationId) {
@@ -221,6 +266,7 @@ class BackupController extends AsyncNotifier<BackupState> {
           passphrase: passphrase,
           filePath: importPath,
         ),
+        usesSystemPicker: importPath == null,
       );
       // 导入可能恢复了店铺身份并写入大量事件：刷新所有仓储与报表缓存。
       ref.invalidate(productRepositoryProvider);

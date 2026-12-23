@@ -2700,4 +2700,333 @@ void main() {
     );
     expect(fileService.files, isEmpty);
   });
+
+  testWidgets('应用从后台回到前台时取消等待系统文件对话框并显示取消文案', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final fileService = _PendingSaveFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'shop1234',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsOneWidget,
+    );
+
+    // ignore: invalid_use_of_protected_member
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    // ignore: invalid_use_of_protected_member
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey<String>('backup-error')))
+          .data,
+      '已取消等待系统文件对话框',
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('backup-export-all')),
+          )
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('系统对话框结果先于应用回到前台到达时不被误取消', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final fileService = _PendingSaveFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'shop1234',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsOneWidget,
+    );
+
+    // ignore: invalid_use_of_protected_member
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    fileService.save.complete('/fake/result.wptbak');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    // ignore: invalid_use_of_protected_member
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-export-result')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey<String>('backup-error')), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('未经历后台态的 resumed 不取消系统对话框等待', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final fileService = _PendingSaveFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'shop1234',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsOneWidget,
+    );
+
+    // ignore: invalid_use_of_protected_member
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey<String>('backup-error')), findsNothing);
+  });
+
+  testWidgets('注入短 pickerWaitTimeout 到期后退出等待并显示超时文案', (
+    WidgetTester tester,
+  ) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final fileService = _PendingSaveFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+          backupControllerProvider.overrideWith(
+            () => BackupController(
+              pickerWaitTimeout: const Duration(milliseconds: 20),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'shop1234',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 5));
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsOneWidget,
+    );
+
+    await tester.pump(const Duration(milliseconds: 30));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsNothing,
+    );
+    final Finder errorFinder = find.byKey(
+      const ValueKey<String>('backup-error'),
+    );
+    expect(errorFinder, findsOneWidget);
+    expect(
+      tester.widget<Text>(errorFinder).data,
+      '系统文件对话框等待超时，请点击「重试」重新操作，或点击「返回」。',
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-error-retry')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-error-return')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('backup-export-result')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('页面 dispose 时移除生命周期 observer', (WidgetTester tester) async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final fileService = _PendingSaveFileService();
+    final service = BackupService(
+      eventStore: store,
+      fileService: fileService,
+      clock: () => DateTime.utc(2026, 6, 1, 8),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          backupServiceProvider.overrideWith((Ref ref) async => service),
+        ],
+        child: const MaterialApp(home: BackupPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('backup-export-all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-input')),
+      'shop1234',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm-input')),
+      'shop1234',
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('backup-passphrase-confirm')),
+    );
+    // 让 PBKDF2 的 1ms 让出定时器跑完，停在 pending 的 saveExport 上，避免测试结束时残留 timer。
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      find.byKey(const ValueKey<String>('backup-picker-waiting')),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+    await tester.pump();
+    // ignore: invalid_use_of_protected_member
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
 }
