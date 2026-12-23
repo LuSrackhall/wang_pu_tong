@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +25,7 @@ StoreConfig _terminalConfig({String deviceId = 'device-a'}) =>
 class _FakeBackupFileService implements BackupFileService {
   final Map<String, String> files = <String, String>{};
   String? nextImportPath;
+  int pickImportFileCalls = 0;
 
   @override
   Future<String> saveExport(String suggestedName, String content) async {
@@ -32,7 +35,10 @@ class _FakeBackupFileService implements BackupFileService {
   }
 
   @override
-  Future<String?> pickImportFile() async => nextImportPath;
+  Future<String?> pickImportFile() async {
+    pickImportFileCalls++;
+    return nextImportPath;
+  }
 
   @override
   Future<String> readFile(String path) async => files[path]!;
@@ -155,6 +161,28 @@ void main() {
     expect(find.textContaining('版本向量 完整'), findsOneWidget);
     expect(find.textContaining('导入：新增 2'), findsOneWidget);
     expect(find.textContaining('本机已切换为店主机并开始广播'), findsOneWidget);
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
+          )
+          .data,
+      contains('当前账本非空'),
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('host-recovery-restore')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      find.byKey(
+        const ValueKey<String>('host-recovery-restore-disabled-reason'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('非店主机禁用导出并显示原因', (WidgetTester tester) async {
@@ -194,5 +222,182 @@ void main() {
     );
     expect(find.textContaining('仅店主机可以导出换机备份'), findsOneWidget);
     expect(find.textContaining('换机恢复只能在空账本的新设备上执行'), findsOneWidget);
+  });
+
+  testWidgets('非空账本进入页面：状态提示可见、host-recovery-restore 不可点及原因', (
+    WidgetTester tester,
+  ) async {
+    final fileService = _FakeBackupFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: <String, Object?>{
+        'movement_id': 'movement-0',
+        'stock_unit_id': 'product-1',
+        'direction': 'in',
+        'qty': 1,
+        'reason': 'test',
+        'reference': 'ref-0',
+      },
+    );
+    final service = HostRecoveryService(
+      eventStore: store,
+      fileService: fileService,
+      storeConfigLoader: () async => _terminalConfig(),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostRecoveryServiceProvider.overrideWith((Ref ref) async => service),
+          hostRecoveryStoreConfigProvider.overrideWith(
+            (Ref ref) async => _terminalConfig(),
+          ),
+        ],
+        child: const MaterialApp(home: HostRecoveryPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Text ledgerState = tester.widget<Text>(
+      find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
+    );
+    expect(ledgerState.data, contains('当前账本非空'));
+    final FilledButton restoreButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey<String>('host-recovery-restore')),
+    );
+    expect(restoreButton.onPressed, isNull);
+    final Text disabledReason = tester.widget<Text>(
+      find.byKey(
+        const ValueKey<String>('host-recovery-restore-disabled-reason'),
+      ),
+    );
+    expect(disabledReason.data, contains('当前账本非空，不符合换机恢复条件'));
+    expect(disabledReason.data, contains('换机恢复只能在空账本的新设备上执行'));
+    expect(fileService.pickImportFileCalls, 0);
+    expect(
+      find.byKey(const ValueKey<String>('host-recovery-error')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('空账本：状态提示为符合恢复条件且按钮可点', (WidgetTester tester) async {
+    final fileService = _FakeBackupFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final service = HostRecoveryService(
+      eventStore: store,
+      fileService: fileService,
+      storeConfigLoader: () async => _terminalConfig(),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostRecoveryServiceProvider.overrideWith((Ref ref) async => service),
+          hostRecoveryStoreConfigProvider.overrideWith(
+            (Ref ref) async => _terminalConfig(),
+          ),
+        ],
+        child: const MaterialApp(home: HostRecoveryPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Text ledgerState = tester.widget<Text>(
+      find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
+    );
+    expect(ledgerState.data, contains('当前账本为空'));
+    expect(ledgerState.data, contains('符合换机恢复条件'));
+    final FilledButton restoreButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey<String>('host-recovery-restore')),
+    );
+    expect(restoreButton.onPressed, isNotNull);
+    expect(
+      find.byKey(
+        const ValueKey<String>('host-recovery-restore-disabled-reason'),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('账本状态加载中：显示正在检查当前账本状态…且恢复按钮禁用', (WidgetTester tester) async {
+    final fileService = _FakeBackupFileService();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    final service = HostRecoveryService(
+      eventStore: store,
+      fileService: fileService,
+      storeConfigLoader: () async => _terminalConfig(),
+    );
+    final Completer<HostRecoveryService> serviceCompleter =
+        Completer<HostRecoveryService>();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostRecoveryServiceProvider.overrideWith(
+            (Ref ref) => serviceCompleter.future,
+          ),
+          hostRecoveryStoreConfigProvider.overrideWith(
+            (Ref ref) async => _terminalConfig(),
+          ),
+        ],
+        child: const MaterialApp(home: HostRecoveryPage()),
+      ),
+    );
+    await tester.pump();
+
+    final Text ledgerState = tester.widget<Text>(
+      find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
+    );
+    expect(ledgerState.data, '正在检查当前账本状态…');
+    final FilledButton restoreButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey<String>('host-recovery-restore')),
+    );
+    expect(restoreButton.onPressed, isNull);
+
+    serviceCompleter.complete(service);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('账本状态读取失败：显示可读禁用原因且恢复按钮禁用', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hostRecoveryServiceProvider.overrideWith(
+            (Ref ref) async => throw StateError('账本状态读取失败'),
+          ),
+          hostRecoveryStoreConfigProvider.overrideWith(
+            (Ref ref) async => _terminalConfig(),
+          ),
+        ],
+        child: const MaterialApp(home: HostRecoveryPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Text ledgerState = tester.widget<Text>(
+      find.byKey(const ValueKey<String>('host-recovery-ledger-state')),
+    );
+    expect(ledgerState.data, '正在检查当前账本状态…');
+    final FilledButton restoreButton = tester.widget<FilledButton>(
+      find.byKey(const ValueKey<String>('host-recovery-restore')),
+    );
+    expect(restoreButton.onPressed, isNull);
+    expect(
+      find.byKey(
+        const ValueKey<String>('host-recovery-restore-disabled-reason'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('无法读取当前账本状态'), findsOneWidget);
   });
 }

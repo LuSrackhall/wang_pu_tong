@@ -97,6 +97,17 @@ class _HostRecoveryPageState extends ConsumerState<HostRecoveryPage> {
     );
     final HostRecoveryState state = async.value ?? const HostRecoveryState();
     final bool isStoreHost = asyncConfig.value?.isStoreHost ?? false;
+    final String ledgerStateText = state.ledgerEmpty == true
+        ? '当前账本为空，符合换机恢复条件。'
+        : state.ledgerEmpty == false
+        ? '当前账本非空，不符合换机恢复条件。'
+        : '正在检查当前账本状态…';
+    final String? restoreDisabledReason = async.hasError
+        ? '无法读取当前账本状态：${async.error}'
+        : state.ledgerEmpty == false
+        ? '当前账本非空，不符合换机恢复条件：'
+              '换机恢复只能在空账本的新设备上执行。'
+        : null;
     final String? exportDisabledReason = asyncConfig.hasError
         ? '无法读取店铺配置：${asyncConfig.error}'
         : asyncConfig.isLoading && !asyncConfig.hasValue
@@ -240,10 +251,30 @@ class _HostRecoveryPageState extends ConsumerState<HostRecoveryPage> {
                     '不能作为换机恢复包。'
                     '恢复过程会先校验文件完整性，再导入事件并逐条核对账本内容。',
                   ),
+                  const SizedBox(height: 8),
+                  Text(
+                    ledgerStateText,
+                    key: const ValueKey<String>('host-recovery-ledger-state'),
+                  ),
+                  if (restoreDisabledReason != null) ...<Widget>[
+                    const SizedBox(height: 4),
+                    Text(
+                      restoreDisabledReason,
+                      key: const ValueKey<String>(
+                        'host-recovery-restore-disabled-reason',
+                      ),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     key: const ValueKey<String>('host-recovery-restore'),
-                    onPressed: state.busy ? null : _restore,
+                    onPressed: state.busy || !state.restoreEligible
+                        ? null
+                        : _restore,
                     icon: const Icon(Icons.settings_backup_restore_outlined),
                     label: const Text('选择备份文件并恢复'),
                   ),
