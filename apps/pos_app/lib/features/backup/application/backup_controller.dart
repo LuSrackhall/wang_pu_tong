@@ -37,28 +37,35 @@ class BackupState {
     this.lastExport,
     this.lastImport,
     this.busy = false,
-    this.waitingForSystemPicker = false,
+    this.waitingForExportPicker = false,
+    this.waitingForImportPicker = false,
   });
 
   final BackupExportResult? lastExport;
   final ImportReport? lastImport;
   final bool busy;
 
-  /// 原生文件对话框已打开但未完成，界面需显示提示与取消入口。
-  final bool waitingForSystemPicker;
+  /// 导出路径的原生文件对话框已打开但未完成，界面需显示提示与取消入口。
+  final bool waitingForExportPicker;
+
+  /// 导入路径的原生文件对话框已打开但未完成，界面需显示提示与取消入口。
+  final bool waitingForImportPicker;
 
   BackupState copyWith({
     BackupExportResult? lastExport,
     ImportReport? lastImport,
     bool? busy,
-    bool? waitingForSystemPicker,
+    bool? waitingForExportPicker,
+    bool? waitingForImportPicker,
   }) {
     return BackupState(
       lastExport: lastExport ?? this.lastExport,
       lastImport: lastImport ?? this.lastImport,
       busy: busy ?? this.busy,
-      waitingForSystemPicker:
-          waitingForSystemPicker ?? this.waitingForSystemPicker,
+      waitingForExportPicker:
+          waitingForExportPicker ?? this.waitingForExportPicker,
+      waitingForImportPicker:
+          waitingForImportPicker ?? this.waitingForImportPicker,
     );
   }
 }
@@ -105,7 +112,7 @@ class BackupController extends AsyncNotifier<BackupState> {
     state = AsyncData(
       (state.value ?? const BackupState()).copyWith(
         busy: true,
-        waitingForSystemPicker: true,
+        waitingForExportPicker: true,
       ),
     );
     try {
@@ -117,7 +124,7 @@ class BackupController extends AsyncNotifier<BackupState> {
           (state.value ?? const BackupState()).copyWith(
             lastExport: result,
             busy: false,
-            waitingForSystemPicker: false,
+            waitingForExportPicker: false,
           ),
         );
       }
@@ -127,7 +134,7 @@ class BackupController extends AsyncNotifier<BackupState> {
         state = AsyncData(
           (state.value ?? const BackupState()).copyWith(
             busy: false,
-            waitingForSystemPicker: false,
+            waitingForExportPicker: false,
           ),
         );
       }
@@ -141,7 +148,7 @@ class BackupController extends AsyncNotifier<BackupState> {
     state = AsyncData(
       (state.value ?? const BackupState()).copyWith(
         busy: true,
-        waitingForSystemPicker: true,
+        waitingForImportPicker: true,
       ),
     );
     try {
@@ -161,7 +168,7 @@ class BackupController extends AsyncNotifier<BackupState> {
         (state.value ?? const BackupState()).copyWith(
           lastImport: report,
           busy: false,
-          waitingForSystemPicker: false,
+          waitingForImportPicker: false,
         ),
       );
       return report;
@@ -170,7 +177,7 @@ class BackupController extends AsyncNotifier<BackupState> {
         state = AsyncData(
           (state.value ?? const BackupState()).copyWith(
             busy: false,
-            waitingForSystemPicker: false,
+            waitingForImportPicker: false,
           ),
         );
       }

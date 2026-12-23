@@ -106,6 +106,37 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     }
   }
 
+  Widget _pickerWaitingBlock() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: <Widget>[
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              '正在等待系统文件对话框，请在系统窗口中选择或取消；'
+              '若窗口未出现，可点击右侧取消。',
+              key: ValueKey<String>('backup-picker-waiting'),
+              style: TextStyle(fontSize: 12),
+            ),
+          ),
+          TextButton(
+            key: const ValueKey<String>('backup-picker-cancel'),
+            onPressed: () => ref
+                .read(backupControllerProvider.notifier)
+                .cancelWaitingForPicker(),
+            child: const Text('取消等待'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final AsyncValue<BackupState> async = ref.watch(backupControllerProvider);
@@ -131,35 +162,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 12),
-                  if (state.waitingForSystemPicker)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Row(
-                        children: <Widget>[
-                          const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                          const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              '正在等待系统文件对话框，请在系统窗口中选择或取消；'
-                              '若窗口未出现，可点击右侧取消。',
-                              key: ValueKey<String>('backup-picker-waiting'),
-                              style: TextStyle(fontSize: 12),
-                            ),
-                          ),
-                          TextButton(
-                            key: const ValueKey<String>('backup-picker-cancel'),
-                            onPressed: () => ref
-                                .read(backupControllerProvider.notifier)
-                                .cancelWaitingForPicker(),
-                            child: const Text('取消等待'),
-                          ),
-                        ],
-                      ),
-                    ),
+                  if (state.waitingForExportPicker) _pickerWaitingBlock(),
                   Row(
                     children: <Widget>[
                       FilledButton.icon(
@@ -237,6 +240,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                     style: TextStyle(fontSize: 12),
                   ),
                   const SizedBox(height: 12),
+                  if (state.waitingForImportPicker) _pickerWaitingBlock(),
                   FilledButton.icon(
                     key: const ValueKey<String>('backup-import'),
                     onPressed: state.busy ? null : _import,
