@@ -270,6 +270,12 @@ void _testWidgetsAsWindows(
 
 void main() {
   testWidgets('备份页导出、导入报告与冲突明细渲染', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
     addTearDown(store.database.dispose);
     store.setMeta('store_id', 'store-1');
@@ -424,6 +430,12 @@ void main() {
   });
 
   testWidgets('导出等待提示只在导出卡显示，超时自动退出并显示重试/返回', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
     addTearDown(store.database.dispose);
     store.setMeta('store_id', 'store-1');
@@ -529,6 +541,12 @@ void main() {
   });
 
   testWidgets('超时后点重试重跑同一导出操作', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
     addTearDown(store.database.dispose);
     store.setMeta('store_id', 'store-1');
