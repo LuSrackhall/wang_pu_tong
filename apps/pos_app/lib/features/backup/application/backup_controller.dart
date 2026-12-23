@@ -106,18 +106,24 @@ class BackupController extends AsyncNotifier<BackupState> {
     DateTime? from,
     DateTime? to,
     String? passphrase,
+    String? savePath,
   }) async {
     final BackupService service = await ref.read(backupServiceProvider.future);
     final int operationId = ++_operationId;
     state = AsyncData(
       (state.value ?? const BackupState()).copyWith(
         busy: true,
-        waitingForExportPicker: true,
+        waitingForExportPicker: savePath == null,
       ),
     );
     try {
       final BackupExportResult result = await _withPickerCancellation(
-        () => service.export(from: from, to: to, passphrase: passphrase),
+        () => service.export(
+          from: from,
+          to: to,
+          passphrase: passphrase,
+          savePath: savePath,
+        ),
       );
       if (operationId == _operationId) {
         state = AsyncData(
@@ -142,18 +148,22 @@ class BackupController extends AsyncNotifier<BackupState> {
     }
   }
 
-  Future<ImportReport> importBackup({String? passphrase}) async {
+  Future<ImportReport> importBackup({
+    String? passphrase,
+    String? filePath,
+  }) async {
     final BackupService service = await ref.read(backupServiceProvider.future);
     final int operationId = ++_operationId;
     state = AsyncData(
       (state.value ?? const BackupState()).copyWith(
         busy: true,
-        waitingForImportPicker: true,
+        waitingForImportPicker: filePath == null,
       ),
     );
     try {
       final ImportReport report = await _withPickerCancellation(
-        () => service.importFromFile(passphrase: passphrase),
+        () =>
+            service.importFromFile(passphrase: passphrase, filePath: filePath),
       );
       // 导入可能恢复了店铺身份并写入大量事件：刷新所有仓储与报表缓存。
       ref.invalidate(productRepositoryProvider);
