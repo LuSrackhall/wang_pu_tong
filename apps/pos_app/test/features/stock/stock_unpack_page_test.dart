@@ -104,6 +104,14 @@ void main() {
     await pumpPage(tester, pair.source.stockUnitId);
 
     expect(find.text('拆箱单'), findsWidgets);
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('stock-unpack-current-quantity')),
+          )
+          .data,
+      '当前库存：2 箱',
+    );
     await tester.tap(
       find.byKey(const ValueKey<String>('stock-unpack-target-field')),
     );
@@ -184,6 +192,38 @@ void main() {
     expect(stock.stockItem(pair.target.stockUnitId)!.quantity, 0);
   });
 
+  testWidgets('拆箱单页操作人、授权人、管理授权码为必填项', (WidgetTester tester) async {
+    final pair = createPair();
+    await pumpPage(tester, pair.source.stockUnitId);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('瓶（条码 BC-BOTTLE）').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('stock-unpack-actual-qty-field')),
+      '1',
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('stock-unpack-operator-field')),
+      '',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-submit-button')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('请填写操作人'), findsOneWidget);
+    expect(find.text('请填写授权人'), findsOneWidget);
+    expect(find.text('请填写管理授权码'), findsOneWidget);
+    expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 2);
+    expect(stock.stockUnpacksFor(pair.source.stockUnitId), isEmpty);
+  });
+
   testWidgets('库存页有拆箱单入口', (WidgetTester tester) async {
     createPair();
     await tester.pumpWidget(
@@ -202,6 +242,18 @@ void main() {
     await tester.tap(entry);
     await tester.pumpAndSettle();
     expect(find.text('拆箱单'), findsWidgets);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-source-field')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('箱（条码 BC-BOX）').last);
+    await tester.pumpAndSettle();
+    expect(find.text('当前库存：2 箱'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('瓶（条码 BC-BOTTLE）'), findsWidgets);
   });
 
   testWidgets('窄屏下拆箱单两个库存单位下拉不溢出', (WidgetTester tester) async {
