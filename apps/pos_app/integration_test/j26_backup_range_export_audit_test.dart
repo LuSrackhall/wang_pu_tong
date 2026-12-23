@@ -9,10 +9,12 @@
 // → 点 backup-import 尝试导入该文件 → 断言 backup-error 显示
 // rangeExportRejectionMessage 且账本不变。
 //
-// 系统保存文件对话框与系统打开文件对话框都是系统 UI：固定 E2E 在
-// FileSelectorPlatform 边界装记录型替身。getSaveLocation 按 Android 的未实现
-// 形态抛 UnimplementedError，SystemBackupFileService 回退到应用文档目录
-// wang_pu_tong_backups 落盘；openFile 返回刚导出的时间范围包路径。
+// 系统保存文件对话框与系统打开文件对话框都是系统 UI：Windows 走备份页的应用内
+// 保存路径/备份文件选择对话框（预填保存路径或输入导出路径后确认，不调用
+// FileSelectorPlatform）；其它平台在 FileSelectorPlatform 边界装记录型替身。
+// getSaveLocation 按 Android 的未实现形态抛 UnimplementedError，
+// SystemBackupFileService 回退到应用文档目录 wang_pu_tong_backups 落盘；openFile
+// 返回刚导出的时间范围包路径。
 
 import 'dart:convert';
 import 'dart:io';
@@ -135,13 +137,29 @@ void main() {
       await tester.tap(todayLabel);
       await tester.pumpAndSettle();
       await tapByText(tester, 'Save');
+      if (Platform.isWindows) {
+        await pumpUntilVisible(
+          tester,
+          find.byKey(const ValueKey<String>('backup-save-path-input')),
+        );
+        final String prefilledPath = await pumpUntilTextFieldText(
+          tester,
+          'backup-save-path-input',
+        );
+        expect(prefilledPath, endsWith('_range.json'));
+        await tapByKey(tester, 'backup-save-path-confirm');
+      }
       await pumpUntilVisible(
         tester,
         find.byKey(const ValueKey<String>('backup-export-result')),
       );
 
-      expect(selector.getSaveLocationCalls, 1);
-      expect(selector.suggestedName, endsWith('_range.json'));
+      if (Platform.isWindows) {
+        expect(selector.getSaveLocationCalls, 0);
+      } else {
+        expect(selector.getSaveLocationCalls, 1);
+        expect(selector.suggestedName, endsWith('_range.json'));
+      }
 
       final Text result = tester.widget<Text>(
         find.byKey(const ValueKey<String>('backup-export-result')),
@@ -179,15 +197,29 @@ void main() {
         final List<String> beforeIds = (await readLedgerEvents())
             .map((event) => event.eventId)
             .toList();
-        selector.openFilePath = exportPath;
+        if (Platform.isWindows) {
+          await tapByKey(tester, 'backup-import');
+          await pumpUntilVisible(
+            tester,
+            find.byKey(const ValueKey<String>('backup-import-path-input')),
+          );
+          await enterTextByKey(tester, 'backup-import-path-input', exportPath);
+          await tapByKey(tester, 'backup-import-path-confirm');
+        } else {
+          selector.openFilePath = exportPath;
 
-        await tapByKey(tester, 'backup-import');
+          await tapByKey(tester, 'backup-import');
+        }
         await pumpUntilVisible(
           tester,
           find.byKey(const ValueKey<String>('backup-error')),
         );
 
-        expect(selector.openFileCalls, 1);
+        if (Platform.isWindows) {
+          expect(selector.openFileCalls, 0);
+        } else {
+          expect(selector.openFileCalls, 1);
+        }
         final Text error = tester.widget<Text>(
           find.byKey(const ValueKey<String>('backup-error')),
         );

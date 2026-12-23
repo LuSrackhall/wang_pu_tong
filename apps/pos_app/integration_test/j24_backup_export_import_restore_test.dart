@@ -9,10 +9,12 @@
 // 边界装记录型替身返回刚导出的 .wptbak → 输入同一密码 → 断言 backup-import-report
 // → 断言「最近导入批次」的 backup-batch-<batchId> 卡片出现导入记录。
 //
-// 系统保存文件对话框与系统打开文件对话框都是系统 UI：固定 E2E 在
-// FileSelectorPlatform 边界装记录型替身，不拉起真实对话框。getSaveLocation 按
-// Android 的未实现形态抛 UnimplementedError，SystemBackupFileService 回退到
-// 应用文档目录 wang_pu_tong_backups 落盘；openFile 返回刚导出的 .wptbak 路径。
+// 系统保存文件对话框与系统打开文件对话框都是系统 UI：Windows 走备份页的应用内
+// 保存路径/备份文件选择对话框（预填保存路径或输入导出路径后确认，不调用
+// FileSelectorPlatform）；其它平台在 FileSelectorPlatform 边界装记录型替身，不
+// 拉起真实对话框。getSaveLocation 按 Android 的未实现形态抛 UnimplementedError，
+// SystemBackupFileService 回退到应用文档目录 wang_pu_tong_backups 落盘；openFile
+// 返回刚导出的 .wptbak 路径。
 
 import 'dart:io';
 
@@ -109,13 +111,29 @@ void main() {
       await pumpUntilVisible(tester, find.text('设置备份密码'));
       await enterTextByKey(tester, 'backup-passphrase-input', '1234');
       await tapByKey(tester, 'backup-passphrase-confirm');
+      if (Platform.isWindows) {
+        await pumpUntilVisible(
+          tester,
+          find.byKey(const ValueKey<String>('backup-save-path-input')),
+        );
+        final String prefilledPath = await pumpUntilTextFieldText(
+          tester,
+          'backup-save-path-input',
+        );
+        expect(prefilledPath, endsWith('.wptbak'));
+        await tapByKey(tester, 'backup-save-path-confirm');
+      }
       await pumpUntilVisible(
         tester,
         find.byKey(const ValueKey<String>('backup-export-result')),
       );
 
-      expect(selector.getSaveLocationCalls, 1);
-      expect(selector.suggestedName, endsWith('.wptbak'));
+      if (Platform.isWindows) {
+        expect(selector.getSaveLocationCalls, 0);
+      } else {
+        expect(selector.getSaveLocationCalls, 1);
+        expect(selector.suggestedName, endsWith('.wptbak'));
+      }
     });
 
     await driver.step(
@@ -146,22 +164,37 @@ void main() {
     );
 
     await driver.step(
-      '选择备份文件导入 → FileSelectorPlatform 边界替身返回刚导出的 .wptbak → 输入同一密码',
+      '选择备份文件导入 → 输入刚导出的 .wptbak 路径 → 输入同一密码',
       () async {
-        selector.openFilePath = exportPath;
+        if (Platform.isWindows) {
+          await tapByKey(tester, 'backup-import');
+          await pumpUntilVisible(
+            tester,
+            find.byKey(const ValueKey<String>('backup-import-path-input')),
+          );
+          await enterTextByKey(tester, 'backup-import-path-input', exportPath);
+          await tapByKey(tester, 'backup-import-path-confirm');
+        } else {
+          selector.openFilePath = exportPath;
 
-        await tapByKey(tester, 'backup-import');
+          await tapByKey(tester, 'backup-import');
+        }
         await pumpUntilVisible(tester, find.text('输入备份密码'));
 
-        expect(selector.openFileCalls, 1);
-        final List<XTypeGroup>? groups = selector.acceptedTypeGroups;
-        expect(groups, isNotNull);
-        expect(groups, hasLength(1));
-        expect(groups!.single.label, '账本备份 / 商品档案包');
-        expect(
-          groups.single.extensions,
-          containsAll(<String>['json', 'csv', 'wptbak']),
-        );
+        if (Platform.isWindows) {
+          expect(selector.openFileCalls, 0);
+          expect(selector.getSaveLocationCalls, 0);
+        } else {
+          expect(selector.openFileCalls, 1);
+          final List<XTypeGroup>? groups = selector.acceptedTypeGroups;
+          expect(groups, isNotNull);
+          expect(groups, hasLength(1));
+          expect(groups!.single.label, '账本备份 / 商品档案包');
+          expect(
+            groups.single.extensions,
+            containsAll(<String>['json', 'csv', 'wptbak']),
+          );
+        }
 
         await enterTextByKey(tester, 'backup-passphrase-input', '1234');
         await tapByKey(tester, 'backup-passphrase-confirm');
