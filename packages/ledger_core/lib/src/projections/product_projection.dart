@@ -111,10 +111,7 @@ final class ProductProjection {
     if (units.isEmpty) {
       return null;
     }
-    return ProductRecord.fromStockUnits(
-      productId: productId,
-      units: units,
-    );
+    return ProductRecord.fromStockUnits(productId: productId, units: units);
   }
 
   Set<String> _productIds() => stockUnits.stockUnits.values

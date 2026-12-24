@@ -161,7 +161,8 @@ GeneratedEventSet generateEventSet(int seed) {
         });
       } else {
         final stockUnitId = random.pick(stockUnitIds);
-        final newPrice = (stockUnitPrices[stockUnitId] ?? 100) +
+        final newPrice =
+            (stockUnitPrices[stockUnitId] ?? 100) +
             random.rangeInclusive(-50, 200);
         add('stock.unit.updated', <String, Object?>{
           'stock_unit_id': stockUnitId,

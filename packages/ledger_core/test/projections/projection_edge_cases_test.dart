@@ -366,7 +366,11 @@ void main() {
 
     test('stock.unit.updated 支持多种 changed_fields 形状并忽略非法条目', () {
       final projection = LedgerProjection.rebuild(<LedgerEvent>[
-        _event(type: 'stock.unit.created', payload: _productPayload('p1'), seq: 1),
+        _event(
+          type: 'stock.unit.created',
+          payload: _productPayload('p1'),
+          seq: 1,
+        ),
         _event(
           type: 'stock.unit.updated',
           payload: <String, Object?>{

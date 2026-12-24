@@ -381,9 +381,7 @@ class StockRepository {
       storeId: _storeId,
       deviceId: _deviceId,
       type: LedgerEventType.stockUnitReactivated.wireName,
-      payload: <String, Object?>{
-        'stock_unit_id': stockUnitId,
-      },
+      payload: <String, Object?>{'stock_unit_id': stockUnitId},
       now: _clock(),
     );
     return _requireStockUnit(stockUnitId);

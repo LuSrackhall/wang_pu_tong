@@ -15,10 +15,7 @@ final class ProductValidationException implements Exception {
 
 /// 商品详情：当前资料与价格历史。
 class ProductDetail {
-  const ProductDetail({
-    required this.product,
-    required this.priceHistory,
-  });
+  const ProductDetail({required this.product, required this.priceHistory});
 
   final ProductRecord product;
   final List<StockUnitPriceChangeRecord> priceHistory;
@@ -236,9 +233,9 @@ class ProductRepository {
     bool? active,
     String? operatorId,
   }) {
-    final List<StockUnitRecord> units = _ledger()
-        .stockUnits
-        .unitsForProduct(productId);
+    final List<StockUnitRecord> units = _ledger().stockUnits.unitsForProduct(
+      productId,
+    );
     if (units.isEmpty) {
       throw ArgumentError('商品不存在: $productId');
     }
@@ -263,7 +260,8 @@ class ProductRepository {
     for (final StockUnitRecord unit in units) {
       final Map<String, Object?> unitChanges = <String, Object?>{
         for (final MapEntry<String, Object?> entry in changes.entries)
-          if (entry.value != _unitField(unit, entry.key)) entry.key: entry.value,
+          if (entry.value != _unitField(unit, entry.key))
+            entry.key: entry.value,
       };
       if (unitChanges.isEmpty) {
         continue;

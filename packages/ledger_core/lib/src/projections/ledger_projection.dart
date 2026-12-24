@@ -32,14 +32,20 @@ final class ShiftReport {
 /// （收银/退货/冲正）、班次与日结视图。投影是纯函数式重建结果：相同事件
 /// 集合无论输入顺序如何，重建结果都确定一致。
 final class LedgerProjection {
-  LedgerProjection({Map<String, num> initialStock = const <String, num>{}})
-    : stockUnits = StockUnitProjection(),
-      products = ProductProjection(this.stockUnits),
-      inventory = InventoryProjection(initialStock: initialStock),
-      sales = SalesProjection(),
-      shifts = ShiftProjection(),
-      purchases = PurchaseProjection(),
-      settings = StoreSettingsProjection();
+  factory LedgerProjection({
+    Map<String, num> initialStock = const <String, num>{},
+  }) {
+    final stockUnits = StockUnitProjection();
+    return LedgerProjection._(
+      stockUnits: stockUnits,
+      products: ProductProjection(stockUnits),
+      inventory: InventoryProjection(initialStock: initialStock),
+      sales: SalesProjection(),
+      shifts: ShiftProjection(),
+      purchases: PurchaseProjection(),
+      settings: StoreSettingsProjection(),
+    );
+  }
 
   LedgerProjection._({
     required this.stockUnits,

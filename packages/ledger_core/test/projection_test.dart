@@ -219,10 +219,7 @@ void main() {
         ),
         _event(
           type: 'stock.unit.deactivated',
-          payload: <String, Object?>{
-            'stock_unit_id': 'p1',
-            'reason': '',
-          },
+          payload: <String, Object?>{'stock_unit_id': 'p1', 'reason': ''},
           seq: 3,
         ),
         _event(
@@ -636,7 +633,11 @@ void main() {
 
     test('投影快照 JSON 往返保持内容哈希一致', () {
       final projection = LedgerProjection.rebuild(<LedgerEvent>[
-        _event(type: 'stock.unit.created', payload: _productPayload('p1'), seq: 1),
+        _event(
+          type: 'stock.unit.created',
+          payload: _productPayload('p1'),
+          seq: 1,
+        ),
         _event(
           type: 'stock.moved',
           payload: _stockPayload('m1', 'p1', 'in', 3),

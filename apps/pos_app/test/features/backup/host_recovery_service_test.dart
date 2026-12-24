@@ -62,7 +62,7 @@ Map<String, Object?> _movementPayload(int index) => <String, Object?>{
 Map<String, Object?> _productPayload() => <String, Object?>{
   'product_id': 'product-1',
   'barcode': 'SKU-1',
-        'stock_unit_id': 'stock-unit-1',
+  'stock_unit_id': 'stock-unit-1',
   'name': '可乐',
   'category': '饮料',
   'unit': '瓶',

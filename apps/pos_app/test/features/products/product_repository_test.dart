@@ -236,7 +236,8 @@ void main() {
         <String>{product.stockUnitId, extraUnit.stockUnitId},
       );
       for (final updated in updates) {
-        final changedFields = updated.payload['changed_fields'] as List<Object?>;
+        final changedFields =
+            updated.payload['changed_fields'] as List<Object?>;
         expect(
           changedFields.any(
             (Object? item) => item is Map && item['name'] == '可口可乐 500ml',
