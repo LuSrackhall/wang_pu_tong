@@ -53,6 +53,9 @@ void main() {
       expect(find.text('乳制品'), findsOneWidget);
       expect(find.text('盒'), findsNothing);
       expect(find.text('¥5.50'), findsWidgets);
+      expect(find.text('规格'), findsOneWidget);
+      expect(find.text('管理规格'), findsOneWidget);
+      expect(find.textContaining('同款组'), findsNothing);
       await revealFinder(tester, find.text('暂无改价记录'));
       expect(find.text('暂无改价记录'), findsOneWidget);
     });

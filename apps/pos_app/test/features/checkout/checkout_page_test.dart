@@ -554,7 +554,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('条码对应多个可售商品，请选择'), findsOneWidget);
+    expect(find.text('条码对应多个规格，请选择'), findsOneWidget);
     expect(
       find.byKey(
         ValueKey<String>('checkout-stock-unit-candidate-${first.stockUnitId}'),

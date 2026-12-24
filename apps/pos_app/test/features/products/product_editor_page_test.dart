@@ -84,7 +84,7 @@ void main() {
       find.byKey(const ValueKey<String>('product-join-group-entry')),
       findsOneWidget,
     );
-    expect(find.text('加入同款组（可选）'), findsOneWidget);
+    expect(find.text('添加规格（可选）'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('product-add-spec-barcode-0')),
       findsNothing,
@@ -222,27 +222,27 @@ void main() {
     expect(repository.stockForStockUnit(stockUnit.stockUnitId), 12);
   });
 
-  testWidgets('加入同款组（可选）入口默认收起，展开后只读展示已有可售商品', (WidgetTester tester) async {
+  testWidgets('添加规格（可选）入口默认收起，展开后只读展示已有规格', (WidgetTester tester) async {
     await pumpEditor(tester);
 
     final Finder entry = find.byKey(
       const ValueKey<String>('product-join-group-entry'),
     );
     expect(entry, findsOneWidget);
-    expect(find.text('加入同款组（可选）'), findsOneWidget);
-    expect(find.text('添加规格（可选）'), findsNothing);
+    expect(find.text('添加规格（可选）'), findsOneWidget);
+    expect(find.text('加入同款组（可选）'), findsNothing);
     expect(find.text('添加一行规格'), findsNothing);
 
     await tester.tap(entry);
     await tester.pumpAndSettle();
-    expect(find.text('暂无可选的可售商品'), findsOneWidget);
+    expect(find.text('暂无可选规格'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('product-add-spec-barcode-0')),
       findsNothing,
     );
   });
 
-  testWidgets('从已有可售商品列表点选加入同款组，不重复录入条码/单位/售价', (WidgetTester tester) async {
+  testWidgets('从已有规格列表点选添加，不重复录入条码/单位/售价', (WidgetTester tester) async {
     final existing = repository.createProduct(
       sku: '6900000000012',
       name: '可口可乐',
@@ -281,6 +281,8 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('条码 6900000000012 · 瓶 · 售价 ¥3.50'), findsOneWidget);
+    expect(find.text('从已有规格中点选添加，无需重复录入条码/单位/售价'), findsOneWidget);
+    expect(find.text('添加规格'), findsOneWidget);
     await tester.tap(
       find.byKey(
         ValueKey<String>('product-join-group-button-${existing.stockUnitId}'),

@@ -10,7 +10,7 @@ import 'stock_formatters.dart';
 import 'stock_movement_page.dart';
 import 'stock_unpack_page.dart';
 
-/// 可售商品详情页：当前投影库存、负库存提示与完整库存流水。
+/// 规格详情页：当前投影库存、负库存提示与完整库存流水。
 class StockDetailPage extends ConsumerWidget {
   const StockDetailPage({super.key, required this.stockUnitId});
 
@@ -41,7 +41,7 @@ class StockDetailPage extends ConsumerWidget {
           ),
         ),
         data: (StockItem? value) => value == null
-            ? const Center(child: Text('商品不存在或已被移除'))
+            ? const Center(child: Text('规格不存在或已被移除'))
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: <Widget>[

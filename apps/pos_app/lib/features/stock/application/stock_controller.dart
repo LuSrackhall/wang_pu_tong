@@ -254,7 +254,7 @@ final stockUnpacksProvider =
       return repository.stockUnpacksFor(stockUnitId);
     });
 
-/// 全店可售商品列表，供「加入同款组」从已有商品选择。
+/// 全店规格列表，供「添加规格」从已有规格选择。
 final allStockUnitsProvider = FutureProvider<List<StockUnitRecord>>((
   Ref ref,
 ) async {

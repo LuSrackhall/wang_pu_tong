@@ -62,7 +62,7 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
         error: (Object error, StackTrace stackTrace) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text('商品数据加载失败：$error', textAlign: TextAlign.center),
+            child: Text('规格数据加载失败：$error', textAlign: TextAlign.center),
           ),
         ),
         data: (List<StockItem> list) => list.isEmpty
@@ -137,10 +137,10 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
             initialValue: selectedStockUnitId,
             isExpanded: true,
             decoration: const InputDecoration(
-              labelText: '商品',
+              labelText: '规格',
               border: OutlineInputBorder(),
             ),
-            hint: const Text('选择商品'),
+            hint: const Text('选择规格'),
             items: <DropdownMenuItem<String>>[
               for (final StockItem item in items)
                 DropdownMenuItem<String>(
@@ -151,7 +151,7 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
                   ),
                 ),
             ],
-            validator: (String? value) => value == null ? '请选择商品' : null,
+            validator: (String? value) => value == null ? '请选择规格' : null,
             onChanged: (String? value) => setState(() => _stockUnitId = value),
           ),
           const SizedBox(height: 16),
