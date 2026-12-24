@@ -48,6 +48,7 @@ Map<String, Object?> _productPayload(
   'category': '食品',
   'unit': '个',
   'price_cents': (initialPrice * 100).round(),
+  'operator_id': 'op-1',
 };
 
 Map<String, Object?> _stockUnitCreated(
@@ -243,13 +244,13 @@ void main() {
       final projection = LedgerProjection.rebuild(<LedgerEvent>[
         _event(
           type: 'stock.unit.created',
-          payload: _stockUnitCreated('pA'),
+          payload: _stockUnitCreated('pA', barcode: 'SKU-pA'),
           seq: 1,
           at: _base.add(const Duration(minutes: 1)),
         ),
         _event(
           type: 'stock.unit.created',
-          payload: _stockUnitCreated('pB'),
+          payload: _stockUnitCreated('pB', barcode: 'SKU-pB'),
           seq: 2,
           at: _base.add(const Duration(minutes: 2)),
         ),

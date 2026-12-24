@@ -73,6 +73,7 @@ GeneratedEventSet generateEventSet(int seed) {
         'category': 'property',
         'unit': '件',
         'price_cents': initialPrice,
+        'operator_id': 'op-$deviceIndex',
       });
       stockUnitIds.add(stockUnitId);
       stockUnitPrices[stockUnitId] = initialPrice;

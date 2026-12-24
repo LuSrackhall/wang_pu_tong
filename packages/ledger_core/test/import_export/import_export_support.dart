@@ -55,6 +55,7 @@ List<LedgerEvent> buildDemoEvents() {
         'category': 'test',
         'unit': '件',
         'price_cents': 500,
+        'operator_id': 'op-1',
       },
       occurredAt: t0,
     ),
