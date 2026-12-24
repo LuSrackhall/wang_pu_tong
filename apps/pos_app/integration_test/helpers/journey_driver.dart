@@ -276,10 +276,10 @@ Future<List<LedgerEvent>> readLedgerEvents() async {
   }
 }
 
-/// 按商品名称找 product.created 的 product_id。
+/// 按商品名称找 stock.unit.created 的 product_id。
 String productIdByName(List<LedgerEvent> events, String name) {
   for (final LedgerEvent event in events) {
-    if (event.type == 'product.created' && event.payload['name'] == name) {
+    if (event.type == 'stock.unit.created' && event.payload['name'] == name) {
       return event.payload['product_id']! as String;
     }
   }

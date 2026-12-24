@@ -18,7 +18,7 @@ void main() {
             .map((ProductPackageColumn column) => column.header)
             .toList(),
         <String>[
-          'SKU/条码(sku)',
+          '条码(sku)',
           '商品名称(name)',
           '分类(category)',
           '单位(unit)',
@@ -48,10 +48,7 @@ void main() {
         ProductPackageColumn.fromHeader('初始售价（initial_price）'),
         ProductPackageColumn.initialPrice,
       );
-      expect(
-        ProductPackageColumn.fromHeader('SKU/条码'),
-        ProductPackageColumn.sku,
-      );
+      expect(ProductPackageColumn.fromHeader('条码'), ProductPackageColumn.sku);
       expect(ProductPackageColumn.fromHeader('unknown'), isNull);
       expect(ProductPackageColumn.fromHeader(''), isNull);
     });
@@ -163,9 +160,9 @@ void main() {
     test('ProductPackageIssue 输出「第 N 行：原因」', () {
       const ProductPackageIssue issue = ProductPackageIssue(
         lineNumber: 3,
-        message: 'SKU/条码 必填',
+        message: '条码 必填',
       );
-      expect(issue.text, '第 3 行：SKU/条码 必填');
+      expect(issue.text, '第 3 行：条码 必填');
     });
   });
 }

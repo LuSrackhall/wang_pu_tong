@@ -4,7 +4,7 @@ library;
 import 'product_package_models.dart';
 import 'product_package_spec.dart';
 
-/// SKU/条码 trim 后的最大字符数。
+/// 条码 trim 后的最大字符数。
 const int productPackageMaxSkuLength = 64;
 
 /// 商品名称 trim 后的最大字符数。
@@ -41,7 +41,7 @@ class ProductPackageRowValidation {
 /// 校验一行商品档案包数据，返回规范化商品或逐项原因。
 ///
 /// 规则（TS-006 / BR-005~BR-007）：
-/// - SKU/条码：必填，trim 后 1–64 字符，保留前导 0（按文本处理，不转数字）。
+/// - 条码：必填，trim 后 1–64 字符，保留前导 0（按文本处理，不转数字）。
 /// - 商品名称：必填，trim 后 1–100 字符。
 /// - 初始售价：填了就必须是 ≥0 且最多两位小数；留空本身不在此报错，
 ///   由预检按「新增行必填」判定。
@@ -58,11 +58,9 @@ ProductPackageRowValidation validateProductPackageRow(ProductPackageRow row) {
 
   final String sku = (row.value(ProductPackageColumn.sku) ?? '').trim();
   if (sku.isEmpty) {
-    addIssue('SKU/条码 必填');
+    addIssue('条码 必填');
   } else if (sku.runes.length > productPackageMaxSkuLength) {
-    addIssue(
-      'SKU/条码 最多 $productPackageMaxSkuLength 个字符（当前 ${sku.runes.length}）',
-    );
+    addIssue('条码 最多 $productPackageMaxSkuLength 个字符（当前 ${sku.runes.length}）');
   }
 
   final String name = (row.value(ProductPackageColumn.name) ?? '').trim();

@@ -31,7 +31,7 @@ void main() {
     );
   });
 
-  ProductRecord createProduct({
+  StockUnitRecord createProduct({
     String sku = 'SKU-001',
     String name = '可口可乐',
     String unit = '瓶',
@@ -45,17 +45,8 @@ void main() {
     );
   }
 
-  StockUnitRecord stockUnitOf(ProductRecord product) {
-    final units = stock.listStockUnits(productId: product.productId);
-    if (units.isNotEmpty) {
-      return units.first;
-    }
-    return stock.createStockUnit(
-      productId: product.productId,
-      barcode: product.sku,
-      unit: product.unit,
-      priceCents: product.currentPrice.cents,
-    );
+  StockUnitRecord stockUnitOf(StockUnitRecord product) {
+    return product;
   }
 
   group('StockRepository 事件写入', () {

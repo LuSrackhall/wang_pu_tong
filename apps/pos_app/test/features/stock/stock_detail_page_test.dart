@@ -33,7 +33,7 @@ void main() {
     );
   });
 
-  ProductRecord createProduct() {
+  StockUnitRecord createProduct() {
     return products.createProduct(
       sku: 'SKU-001',
       name: '可口可乐',
@@ -43,17 +43,8 @@ void main() {
     );
   }
 
-  StockUnitRecord stockUnitOf(ProductRecord product) {
-    final units = stock.listStockUnits(productId: product.productId);
-    if (units.isNotEmpty) {
-      return units.first;
-    }
-    return stock.createStockUnit(
-      productId: product.productId,
-      barcode: product.sku,
-      unit: product.unit,
-      priceCents: product.currentPrice.cents,
-    );
+  StockUnitRecord stockUnitOf(StockUnitRecord product) {
+    return product;
   }
 
   Future<void> pumpDetailPage(WidgetTester tester, String stockUnitId) async {

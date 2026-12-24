@@ -44,29 +44,13 @@ final class CheckoutLine {
     this.priceOverriddenBy,
   });
 
-  factory CheckoutLine.fromProduct(ProductRecord product, {num qty = 1}) {
+  factory CheckoutLine.fromStockUnit(StockUnitRecord stockUnit, {num qty = 1}) {
     return CheckoutLine(
       lineId: newEventId(),
-      productId: product.productId,
-      stockUnitId: product.productId,
-      sku: product.sku,
-      name: product.name,
-      qty: qty,
-      unitPrice: product.currentPrice,
-    );
-  }
-
-  factory CheckoutLine.fromStockUnit(
-    StockUnitRecord stockUnit,
-    ProductRecord product, {
-    num qty = 1,
-  }) {
-    return CheckoutLine(
-      lineId: newEventId(),
-      productId: product.productId,
+      productId: stockUnit.productId,
       stockUnitId: stockUnit.stockUnitId,
-      sku: product.sku,
-      name: product.name,
+      sku: stockUnit.barcode,
+      name: stockUnit.name,
       qty: qty,
       unitPrice: stockUnit.price,
     );

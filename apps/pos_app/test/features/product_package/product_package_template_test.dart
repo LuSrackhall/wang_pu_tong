@@ -47,7 +47,7 @@ void main() {
       expect(lines.first, productPackageCsvHeader);
       expect(
         lines.first,
-        'SKU/条码(sku),商品名称(name),分类(category),单位(unit),初始售价(initial_price),状态(active)',
+        '条码(sku),商品名称(name),分类(category),单位(unit),初始售价(initial_price),状态(active)',
       );
       for (final ProductPackageColumn column in ProductPackageColumn.values) {
         expect(lines.first, contains(column.header));

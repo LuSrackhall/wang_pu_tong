@@ -24,11 +24,11 @@ const bool productPackageDefaultActive = true;
 
 /// CSV 主格式的固定表头（6 列固定列序，中文列名 + 英文 key 并列）。
 const String productPackageCsvHeader =
-    'SKU/条码(sku),商品名称(name),分类(category),单位(unit),初始售价(initial_price),状态(active)';
+    '条码(sku),商品名称(name),分类(category),单位(unit),初始售价(initial_price),状态(active)';
 
 /// 商品档案包固定 6 列；枚举声明顺序即列序。
 enum ProductPackageColumn {
-  sku(label: 'SKU/条码', key: 'sku'),
+  sku(label: '条码', key: 'sku'),
   name(label: '商品名称', key: 'name'),
   category(label: '分类', key: 'category'),
   unit(label: '单位', key: 'unit'),

@@ -19,7 +19,7 @@ class ProductsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AsyncValue<List<ProductRecord>> products = ref.watch(
+    final AsyncValue<List<StockUnitRecord>> products = ref.watch(
       productCatalogProvider,
     );
 
@@ -65,7 +65,7 @@ class ProductsPage extends ConsumerWidget {
             ref.invalidate(productCatalogProvider);
           },
         ),
-        data: (List<ProductRecord> items) => items.isEmpty
+        data: (List<StockUnitRecord> items) => items.isEmpty
             ? const _ProductsEmptyView()
             : ListView.builder(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -75,9 +75,9 @@ class ProductsPage extends ConsumerWidget {
                   return Card(
                     child: ListTile(
                       key: ValueKey<String>(
-                        'product-tile-${product.productId}',
+                        'product-tile-${product.stockUnitId}',
                       ),
-                      onTap: () => _openDetail(context, product.productId),
+                      onTap: () => _openDetail(context, ref, product.productId),
                       leading: CircleAvatar(
                         child: Text(
                           product.name.isEmpty
@@ -89,7 +89,7 @@ class ProductsPage extends ConsumerWidget {
                         product.name.isEmpty ? '未命名商品' : product.name,
                       ),
                       subtitle: Text(
-                        'SKU ${product.sku}'
+                        '条码 ${product.barcode}'
                         '${product.category.isEmpty ? '' : ' · ${product.category}'}'
                         '${product.unit.isEmpty ? '' : ' · ${product.unit}'}',
                       ),
@@ -98,7 +98,7 @@ class ProductsPage extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: <Widget>[
                           Text(
-                            formatMoney(product.currentPrice),
+                            formatMoney(product.price),
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           const SizedBox(height: 2),
@@ -120,17 +120,18 @@ class ProductsPage extends ConsumerWidget {
       ),
       floatingActionButton: FloatingActionButton.extended(
         key: const ValueKey<String>('product-create-fab'),
-        onPressed: () => _openCreate(context),
+        onPressed: () => _openCreate(context, ref),
         icon: const Icon(Icons.add),
         label: const Text('新建商品'),
       ),
     );
   }
 
-  Future<void> _openCreate(BuildContext context) async {
+  Future<void> _openCreate(BuildContext context, WidgetRef ref) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(builder: (_) => const ProductEditorPage()),
     );
+    ref.invalidate(productCatalogProvider);
   }
 
   Future<void> _onPackageAction(
@@ -168,12 +169,17 @@ class ProductsPage extends ConsumerWidget {
     }
   }
 
-  Future<void> _openDetail(BuildContext context, String productId) async {
+  Future<void> _openDetail(
+    BuildContext context,
+    WidgetRef ref,
+    String productId,
+  ) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => ProductDetailPage(productId: productId),
       ),
     );
+    ref.invalidate(productCatalogProvider);
   }
 }
 

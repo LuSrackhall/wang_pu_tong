@@ -81,7 +81,7 @@ IndustryTemplatePack _buildIndustryTemplatePack({
   );
 }
 
-/// 生成行业模板包无 SKU 行的内部码：`TPL-<行业>-<序号>`。
+/// 生成行业模板包无条码行的内部码：`TPL-<行业>-<序号>`。
 String industryTemplatePackInternalSku(String industry, int sequence) {
   if (sequence < 1) {
     throw ArgumentError.value(sequence, 'sequence', '序号从 1 开始');
@@ -89,10 +89,10 @@ String industryTemplatePackInternalSku(String industry, int sequence) {
   return 'TPL-$industry-${sequence.toString().padLeft(3, '0')}';
 }
 
-/// 为模板包的无 SKU 行生成内部码；生成前查重，冲突顺延。
+/// 为模板包的无条码行生成内部码；生成前查重，冲突顺延。
 ///
-/// [existingSkus] 为店内已有 SKU（查重范围），已用的内部码会被跳过并顺延。
-/// 有 SKU 的行原样保留，其 SKU 也参与查重。
+/// [existingSkus] 为店内已有条码（查重范围），已用的内部码会被跳过并顺延。
+/// 有条码的行原样保留，其条码也参与查重。
 List<ProductPackageProduct> assignIndustryTemplatePackInternalSkus(
   IndustryTemplatePack pack, {
   Set<String> existingSkus = const <String>{},

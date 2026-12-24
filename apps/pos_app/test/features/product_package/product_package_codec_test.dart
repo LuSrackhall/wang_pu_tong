@@ -67,7 +67,7 @@ void main() {
 
     test('表头列名归一：纯中文名与纯英文 key 均可接受', () {
       final ProductPackageParseResult chinese = parseProductPackageCsv(
-        'SKU/条码,商品名称,分类,单位,初始售价,状态\n00123,可乐,饮料,瓶,3.50,在售',
+        '条码,商品名称,分类,单位,初始售价,状态\n00123,可乐,饮料,瓶,3.50,在售',
       );
       final ProductPackageParseResult keys = parseProductPackageCsv(
         'sku,name,category,unit,initial_price,active\n00123,可乐,饮料,瓶,3.50,在售',
@@ -121,7 +121,7 @@ void main() {
         ),
       );
       expect(
-        () => parseProductPackageCsv('SKU/条码(sku),分类(category)\nA,饮料'),
+        () => parseProductPackageCsv('条码(sku),分类(category)\nA,饮料'),
         throwsA(isA<ProductPackageFileError>()),
       );
     });

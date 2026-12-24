@@ -23,11 +23,23 @@ final class StockUnitPairException implements Exception {
   String toString() => message;
 }
 
-/// 库存单位投影记录：库存单位 = 条码 + 单位。
+/// 同款组归属冲突：已入组的商品重复加入或退组归属不匹配。
+final class StockUnitGroupException implements Exception {
+  const StockUnitGroupException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 库存单位投影记录：库存单位 = 条码 + 单位，可选单值同款组。
 final class StockUnitRecord {
   StockUnitRecord._({
     required this.stockUnitId,
     required String productId,
+    required String name,
+    required String category,
     required String barcode,
     required String unit,
     required int priceCents,
@@ -37,7 +49,10 @@ final class StockUnitRecord {
     required bool hasCreation,
     required Map<String, Hlc> fieldVersions,
     required Hlc? lastHlc,
+    String? groupId,
   }) : _productId = productId,
+       _name = name,
+       _category = category,
        _barcode = barcode,
        _unit = unit,
        _priceCents = priceCents,
@@ -45,11 +60,14 @@ final class StockUnitRecord {
        _createdEventId = createdEventId,
        _createdAt = createdAt,
        _hasCreation = hasCreation,
+       _groupId = groupId,
        _fieldVersions = Map<String, Hlc>.from(fieldVersions),
        _lastHlc = lastHlc;
 
   final String stockUnitId;
   String _productId;
+  String _name;
+  String _category;
   String _barcode;
   String _unit;
   int _priceCents;
@@ -57,10 +75,13 @@ final class StockUnitRecord {
   String _createdEventId;
   DateTime _createdAt;
   bool _hasCreation;
+  String? _groupId;
   final Map<String, Hlc> _fieldVersions;
   Hlc? _lastHlc;
 
   String get productId => _productId;
+  String get name => _name;
+  String get category => _category;
   String get barcode => _barcode;
   String get unit => _unit;
   int get priceCents => _priceCents;
@@ -69,6 +90,7 @@ final class StockUnitRecord {
   String get createdEventId => _createdEventId;
   DateTime get createdAt => _createdAt;
   bool get hasCreation => _hasCreation;
+  String? get groupId => _groupId;
   Map<String, Hlc> get fieldVersions =>
       Map<String, Hlc>.unmodifiable(_fieldVersions);
   Hlc? get lastHlc => _lastHlc;
@@ -76,10 +98,13 @@ final class StockUnitRecord {
   Map<String, Object?> toJson() => <String, Object?>{
     'stock_unit_id': stockUnitId,
     'product_id': _productId,
+    'name': _name,
+    'category': _category,
     'barcode': _barcode,
     'unit': _unit,
     'price_cents': _priceCents,
     'active': _active,
+    'group_id': _groupId,
     'created_event_id': _createdEventId,
     'created_at': _createdAt.toUtc().toIso8601String(),
     'has_creation': _hasCreation,
@@ -104,9 +129,12 @@ final class StockUnitRecord {
       }
     }
     final lastHlcJson = json['last_hlc'];
+    final rawGroupId = json['group_id'];
     return StockUnitRecord._(
       stockUnitId: projectionString(json, 'stock_unit_id'),
       productId: projectionString(json, 'product_id'),
+      name: projectionString(json, 'name'),
+      category: projectionString(json, 'category'),
       barcode: projectionString(json, 'barcode'),
       unit: projectionString(json, 'unit'),
       priceCents: (json['price_cents'] as num?)?.toInt() ?? 0,
@@ -114,6 +142,9 @@ final class StockUnitRecord {
       createdEventId: projectionString(json, 'created_event_id'),
       createdAt: DateTime.parse(projectionString(json, 'created_at')).toUtc(),
       hasCreation: json['has_creation'] == true,
+      groupId: rawGroupId is String && rawGroupId.isNotEmpty
+          ? rawGroupId
+          : null,
       fieldVersions: fieldVersions,
       lastHlc: lastHlcJson is Map
           ? Hlc.fromJson(Map<String, Object?>.from(lastHlcJson))
@@ -137,6 +168,10 @@ final class StockUnitRecord {
     switch (field) {
       case 'product_id':
         _productId = value;
+      case 'name':
+        _name = value;
+      case 'category':
+        _category = value;
       case 'barcode':
         _barcode = value;
       case 'unit':
@@ -156,6 +191,13 @@ final class StockUnitRecord {
       return;
     }
     _active = value;
+  }
+
+  void _setGroupId(String? value, Hlc hlc) {
+    if (!_wins('group_id', hlc)) {
+      return;
+    }
+    _groupId = value;
   }
 
   void _markCreated(String eventId, DateTime at) {
@@ -275,6 +317,59 @@ final class StockUnpackRecord {
   }
 }
 
+/// 一次库存单位售价变更的历史记录。
+final class StockUnitPriceChangeRecord {
+  const StockUnitPriceChangeRecord({
+    required this.stockUnitId,
+    required this.oldPrice,
+    required this.newPrice,
+    required this.effectiveAt,
+    required this.operatorId,
+    required this.eventId,
+    required this.hlc,
+    required this.occurredAt,
+  });
+
+  final String stockUnitId;
+  final Money oldPrice;
+  final Money newPrice;
+  final String effectiveAt;
+  final String operatorId;
+  final String eventId;
+  final Hlc hlc;
+  final DateTime occurredAt;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'stock_unit_id': stockUnitId,
+    'old_price': oldPrice.toYuan(),
+    'old_price_cents': oldPrice.cents,
+    'new_price': newPrice.toYuan(),
+    'new_price_cents': newPrice.cents,
+    'effective_at': effectiveAt,
+    'operator_id': operatorId,
+    'event_id': eventId,
+    'hlc': hlc.toJson(),
+    'occurred_at': occurredAt.toUtc().toIso8601String(),
+  };
+
+  factory StockUnitPriceChangeRecord.fromJson(Map<String, Object?> json) {
+    final hlcJson = json['hlc'];
+    if (hlcJson is! Map) {
+      throw const FormatException('stock unit price history hlc must be a map');
+    }
+    return StockUnitPriceChangeRecord(
+      stockUnitId: projectionString(json, 'stock_unit_id'),
+      oldPrice: projectionMoney(json, 'old_price'),
+      newPrice: projectionMoney(json, 'new_price'),
+      effectiveAt: projectionString(json, 'effective_at'),
+      operatorId: projectionString(json, 'operator_id'),
+      eventId: projectionString(json, 'event_id'),
+      hlc: Hlc.fromJson(Map<String, Object?>.from(hlcJson)),
+      occurredAt: DateTime.parse(projectionString(json, 'occurred_at')).toUtc(),
+    );
+  }
+}
+
 /// 库存单位（条码 + 单位）与可拆配对投影。
 ///
 /// `stock.unit.created` 建立库存单位并做 (barcode, unit) 全店唯一校验：
@@ -286,6 +381,8 @@ final class StockUnitProjection {
   final Map<String, StockUnitPairRecord> _pairs =
       <String, StockUnitPairRecord>{};
   final Map<String, StockUnpackRecord> _unpacks = <String, StockUnpackRecord>{};
+  final Map<String, List<StockUnitPriceChangeRecord>> _priceHistory =
+      <String, List<StockUnitPriceChangeRecord>>{};
 
   Map<String, StockUnitRecord> get stockUnits =>
       Map<String, StockUnitRecord>.unmodifiable(_stockUnits);
@@ -304,6 +401,24 @@ final class StockUnitProjection {
   StockUnitPairRecord? pair(String pairId) => _pairs[pairId];
 
   StockUnpackRecord? unpack(String unpackId) => _unpacks[unpackId];
+
+  /// 指定库存单位的价格历史，按应用顺序（HLC 升序）排列。
+  List<StockUnitPriceChangeRecord> priceHistory(String stockUnitId) =>
+      List<StockUnitPriceChangeRecord>.unmodifiable(
+        _priceHistory[stockUnitId] ?? const <StockUnitPriceChangeRecord>[],
+      );
+
+  /// 全部库存单位的价格变更，按应用顺序（HLC 升序）排列，HLC 相同按 eventId 决胜。
+  List<StockUnitPriceChangeRecord> get allPriceChanges {
+    final changes = <StockUnitPriceChangeRecord>[
+      for (final list in _priceHistory.values) ...list,
+    ];
+    changes.sort((a, b) {
+      final byHlc = a.hlc.compareTo(b.hlc);
+      return byHlc != 0 ? byHlc : a.eventId.compareTo(b.eventId);
+    });
+    return List<StockUnitPriceChangeRecord>.unmodifiable(changes);
+  }
 
   /// 该库存单位相关的全部拆箱单（作为源或目标）。
   List<StockUnpackRecord> unpacksFor(String stockUnitId) {
@@ -384,6 +499,29 @@ final class StockUnitProjection {
     return null;
   }
 
+  /// 指定同款组内的全部可售商品（平级互见，双向）。
+  List<StockUnitRecord> stockUnitsForGroup(String groupId) {
+    final matches = _stockUnits.values
+        .where((StockUnitRecord record) => record.groupId == groupId)
+        .toList(growable: false);
+    return List<StockUnitRecord>.unmodifiable(matches);
+  }
+
+  /// 指定库存单位所在同款组的其它成员（不含自身）。
+  List<StockUnitRecord> groupMembersFor(String stockUnitId) {
+    final groupId = _stockUnits[stockUnitId]?.groupId;
+    if (groupId == null) {
+      return const <StockUnitRecord>[];
+    }
+    final matches = _stockUnits.values
+        .where(
+          (StockUnitRecord record) =>
+              record.groupId == groupId && record.stockUnitId != stockUnitId,
+        )
+        .toList(growable: false);
+    return List<StockUnitRecord>.unmodifiable(matches);
+  }
+
   void apply(DomainEvent event) {
     switch (event.type) {
       case 'stock.unit.created':
@@ -392,10 +530,16 @@ final class StockUnitProjection {
         _applyUpdated(event);
       case 'stock.unit.deactivated':
         _applyDeactivated(event);
+      case 'stock.unit.reactivated':
+        _applyReactivated(event);
       case 'stock.unit.pair.created':
         _applyPairCreated(event);
       case 'stock.unit.pair.removed':
         _applyPairRemoved(event);
+      case 'stock.unit.group.joined':
+        _applyGroupJoined(event);
+      case 'stock.unit.group.left':
+        _applyGroupLeft(event);
       case 'stock.unpacked':
         _applyUnpacked(event);
     }
@@ -405,8 +549,13 @@ final class StockUnitProjection {
     final payload = event.payload;
     final stockUnitId = projectionString(payload, 'stock_unit_id');
     final productId = projectionString(payload, 'product_id');
+    final name = projectionString(payload, 'name').trim();
+    final category = projectionString(payload, 'category').trim();
     final barcode = projectionString(payload, 'barcode').trim();
     final unit = projectionString(payload, 'unit').trim();
+    if (name.isEmpty) {
+      throw const FormatException('stock unit name must not be empty');
+    }
     if (barcode.isEmpty) {
       throw const FormatException('stock unit barcode must not be empty');
     }
@@ -428,6 +577,8 @@ final class StockUnitProjection {
     final record = StockUnitRecord._(
       stockUnitId: stockUnitId,
       productId: productId,
+      name: name,
+      category: category,
       barcode: barcode,
       unit: unit,
       priceCents: rawPriceCents,
@@ -440,6 +591,8 @@ final class StockUnitProjection {
     );
     record._markCreated(event.eventId, event.occurredAt);
     record._setStringField('product_id', productId, event.hlc);
+    record._setStringField('name', name, event.hlc);
+    record._setStringField('category', category, event.hlc);
     record._setStringField('barcode', barcode, event.hlc);
     record._setStringField('unit', unit, event.hlc);
     record._setPriceCents(rawPriceCents, event.hlc);
@@ -455,6 +608,7 @@ final class StockUnitProjection {
     if (record == null) {
       return;
     }
+    final oldPriceCents = record.priceCents;
     final changedFields = projectionList(payload, 'changed_fields');
     final newValues = <String, Object?>{};
     final rawNewValues = payload['new_values'];
@@ -482,7 +636,7 @@ final class StockUnitProjection {
     for (final entry in newValues.entries) {
       final value = entry.value;
       switch (entry.key) {
-        case 'barcode' || 'unit' || 'product_id':
+        case 'barcode' || 'unit' || 'product_id' || 'name' || 'category':
           if (value is String) {
             record._setStringField(entry.key, value, event.hlc);
           }
@@ -496,6 +650,26 @@ final class StockUnitProjection {
           }
       }
     }
+    if (record.priceCents != oldPriceCents) {
+      final rawEffectiveAt = payload['effective_at'];
+      final rawOperatorId = payload['operator_id'];
+      _priceHistory
+          .putIfAbsent(stockUnitId, () => <StockUnitPriceChangeRecord>[])
+          .add(
+            StockUnitPriceChangeRecord(
+              stockUnitId: stockUnitId,
+              oldPrice: Money.cents(oldPriceCents),
+              newPrice: Money.cents(record.priceCents),
+              effectiveAt: rawEffectiveAt is String && rawEffectiveAt.isNotEmpty
+                  ? rawEffectiveAt
+                  : event.occurredAt.toUtc().toIso8601String(),
+              operatorId: rawOperatorId is String ? rawOperatorId : '',
+              eventId: event.eventId,
+              hlc: event.hlc,
+              occurredAt: event.occurredAt,
+            ),
+          );
+    }
     record._observe(event.hlc);
   }
 
@@ -507,6 +681,17 @@ final class StockUnitProjection {
       return;
     }
     record._setActive(false, event.hlc);
+    record._observe(event.hlc);
+  }
+
+  void _applyReactivated(DomainEvent event) {
+    final payload = event.payload;
+    final stockUnitId = projectionString(payload, 'stock_unit_id');
+    final record = _stockUnits[stockUnitId];
+    if (record == null) {
+      return;
+    }
+    record._setActive(true, event.hlc);
     record._observe(event.hlc);
   }
 
@@ -553,6 +738,49 @@ final class StockUnitProjection {
     if (record != null) {
       record._active = false;
     }
+  }
+
+  void _applyGroupJoined(DomainEvent event) {
+    final payload = event.payload;
+    final stockUnitId = projectionString(payload, 'stock_unit_id');
+    final groupId = projectionString(payload, 'group_id').trim();
+    if (groupId.isEmpty) {
+      throw const FormatException(
+        'stock.unit.group.joined group_id must not be empty',
+      );
+    }
+    final record = _stockUnits[stockUnitId];
+    if (record == null) {
+      throw const StockUnitGroupException('同款组加入的库存单位不存在');
+    }
+    final existingVersion = record.fieldVersions['group_id'];
+    if (existingVersion != null && event.hlc.compareTo(existingVersion) <= 0) {
+      return;
+    }
+    if (record.groupId != null && record.groupId != groupId) {
+      throw const StockUnitGroupException('一个可售商品至多属于一个同款组');
+    }
+    record._setGroupId(groupId, event.hlc);
+    record._observe(event.hlc);
+  }
+
+  void _applyGroupLeft(DomainEvent event) {
+    final payload = event.payload;
+    final stockUnitId = projectionString(payload, 'stock_unit_id');
+    final groupId = projectionString(payload, 'group_id').trim();
+    final record = _stockUnits[stockUnitId];
+    if (record == null) {
+      return;
+    }
+    final existingVersion = record.fieldVersions['group_id'];
+    if (existingVersion != null && event.hlc.compareTo(existingVersion) <= 0) {
+      return;
+    }
+    if (record.groupId != groupId) {
+      throw const StockUnitGroupException('退组归属不匹配：库存单位不属于该同款组');
+    }
+    record._setGroupId(null, event.hlc);
+    record._observe(event.hlc);
   }
 
   void _applyUnpacked(DomainEvent event) {
@@ -610,6 +838,10 @@ final class StockUnitProjection {
     'stock_unpacks': <Object?>[
       for (final record in _unpacks.values) record.toJson(),
     ],
+    'stock_unit_price_history': <Object?>[
+      for (final list in _priceHistory.values)
+        for (final record in list) record.toJson(),
+    ],
   };
 
   factory StockUnitProjection.fromJson(Map<String, Object?> json) {
@@ -646,6 +878,23 @@ final class StockUnitProjection {
           Map<String, Object?>.from(raw),
         );
         projection._unpacks[record.unpackId] = record;
+      }
+    }
+    final priceHistoryJson = json['stock_unit_price_history'];
+    if (priceHistoryJson is List) {
+      for (final raw in priceHistoryJson) {
+        if (raw is! Map) {
+          continue;
+        }
+        final record = StockUnitPriceChangeRecord.fromJson(
+          Map<String, Object?>.from(raw),
+        );
+        projection._priceHistory
+            .putIfAbsent(
+              record.stockUnitId,
+              () => <StockUnitPriceChangeRecord>[],
+            )
+            .add(record);
       }
     }
     return projection;

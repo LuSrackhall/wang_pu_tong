@@ -49,7 +49,7 @@ class _FakeBackupFileService implements BackupFileService {
 }
 
 const String _csvWithMixedRows =
-    'SKU/条码(sku),商品名称(name),分类(category),'
+    '条码(sku),商品名称(name),分类(category),'
     '单位(unit),初始售价(initial_price),状态(active)\r\n'
     '00123,可乐,饮料,瓶,3.50,在售\r\n'
     '00124,雪碧,饮料,瓶,3.50,在售\r\n'

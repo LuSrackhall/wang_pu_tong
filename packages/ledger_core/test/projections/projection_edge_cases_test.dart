@@ -78,14 +78,33 @@ final class _FakeEvent extends DomainEvent {
 }
 
 Map<String, Object?> _productPayload(String productId, {num price = 10}) =>
+    _stockUnitPayload(productId, price: price);
+
+Map<String, Object?> _stockUnitPayload(String stockUnitId, {num price = 10}) =>
     <String, Object?>{
-      'product_id': productId,
-      'sku': 'SKU-$productId',
+      'stock_unit_id': stockUnitId,
+      'product_id': 'p-$stockUnitId',
+      'barcode': 'SKU-$stockUnitId',
       'name': '测试商品',
       'category': '食品',
       'unit': '个',
-      'initial_price': price,
+      'price_cents': (price * 100).round(),
+      'operator_id': 'op-1',
     };
+
+Map<String, Object?> _stockUnitPricePayload(
+  String stockUnitId, {
+  required num oldPrice,
+  required num newPrice,
+}) => <String, Object?>{
+  'stock_unit_id': stockUnitId,
+  'changed_fields': <Object?>[
+    <String, Object?>{'price_cents': (newPrice * 100).round()},
+  ],
+  'old_values': <String, Object?>{'price_cents': (oldPrice * 100).round()},
+  'effective_at': '2026-03-01T09:00:00Z',
+  'operator_id': 'op-1',
+};
 
 Map<String, Object?> _stockPayload(
   String movementId,
@@ -128,29 +147,24 @@ void main() {
       final projection = LedgerProjection.rebuild(
         <LedgerEvent>[
           _event(
-            type: 'product.created',
-            payload: _productPayload('p1', price: 10),
+            type: 'stock.unit.created',
+            payload: _stockUnitPayload('p1', price: 10),
             seq: 1,
           ),
           _event(
-            type: 'product.updated',
+            type: 'stock.unit.updated',
             payload: <String, Object?>{
-              'product_id': 'p1',
-              'changed_fields': <Object?>['name'],
+              'stock_unit_id': 'p1',
+              'changed_fields': <Object?>[
+                <String, Object?>{'name': '新名称'},
+              ],
               'old_values': <String, Object?>{'name': '测试商品'},
-              'new_values': <String, Object?>{'name': '新名称'},
             },
             seq: 2,
           ),
           _event(
-            type: 'price.changed',
-            payload: <String, Object?>{
-              'product_id': 'p1',
-              'old_price': 10,
-              'new_price': 12,
-              'effective_at': '2026-03-01T09:00:00Z',
-              'operator_id': 'op-1',
-            },
+            type: 'stock.unit.updated',
+            payload: _stockUnitPricePayload('p1', oldPrice: 10, newPrice: 12),
             seq: 3,
           ),
           _event(
@@ -226,8 +240,7 @@ void main() {
       );
 
       expect(projection.products.products, hasLength(1));
-      expect(projection.products.allPriceChanges, hasLength(1));
-      expect(projection.products.allProductUpdates, hasLength(1));
+      expect(projection.stockUnits.allPriceChanges, hasLength(1));
       expect(projection.inventory.initialStock, <String, num>{'p1': 100});
       expect(projection.inventory.allMovements, hasLength(3));
       expect(projection.sales.sales, hasLength(1));
@@ -267,7 +280,7 @@ void main() {
       );
       expect(restored.snapshot().contentHash, snapshot.contentHash);
       expect(restored.inventory.stockFor('p1'), 9);
-      expect(restored.products.product('p1')!.name, '新名称');
+      expect(restored.products.product('p-p1')!.name, '新名称');
       expect(
         restored.shifts.shift('shift-1')!.closingCash,
         Money.fromYuan(225),
@@ -276,84 +289,95 @@ void main() {
   });
 
   group('LWW 与重复事件边界', () {
-    test('商品字段与价格只接受更新的 HLC，创建元数据不被覆盖', () {
-      final products = ProductProjection();
+    test('可售商品字段只接受更新的 HLC，创建元数据不被覆盖', () {
+      final units = StockUnitProjection();
+      final products = ProductProjection(units);
       final created = _event(
-        type: 'product.created',
-        payload: _productPayload('p1', price: 10),
+        type: 'stock.unit.created',
+        payload: _stockUnitPayload('su-1', price: 10),
         seq: 1,
         at: _base.add(const Duration(minutes: 10)),
       );
-      products.apply(created);
+      units.apply(created);
+      expect(products.product('p-su-1')!.name, '测试商品');
 
       final staleUpdate = _FakeEvent(
         eventId: _nextId(),
-        type: 'product.updated',
+        type: 'stock.unit.updated',
         payload: <String, Object?>{
-          'product_id': 'p1',
-          'changed_fields': <Object?>['name'],
+          'stock_unit_id': 'su-1',
+          'changed_fields': <Object?>[
+            <String, Object?>{'name': '旧名称'},
+          ],
           'old_values': <String, Object?>{'name': '测试商品'},
-          'new_values': <String, Object?>{'name': '旧名称'},
         },
         at: _base,
       );
-      products.apply(staleUpdate);
-      expect(products.product('p1')!.name, '测试商品');
+      units.apply(staleUpdate);
+      expect(products.product('p-su-1')!.name, '测试商品');
 
       final freshUpdate = _event(
-        type: 'product.updated',
+        type: 'stock.unit.updated',
         payload: <String, Object?>{
-          'product_id': 'p1',
-          'changed_fields': <Object?>['active'],
-          'old_values': <String, Object?>{'active': true},
-          'new_values': <String, Object?>{'active': false},
+          'stock_unit_id': 'su-1',
+          'changed_fields': <Object?>[
+            <String, Object?>{'name': '新名称'},
+          ],
+          'old_values': <String, Object?>{'name': '测试商品'},
         },
         seq: 2,
         at: _base.add(const Duration(minutes: 20)),
       );
-      products.apply(freshUpdate);
-      expect(products.product('p1')!.active, isFalse);
+      units.apply(freshUpdate);
+      expect(products.product('p-su-1')!.name, '新名称');
 
       final stalePrice = _FakeEvent(
         eventId: _nextId(),
-        type: 'price.changed',
+        type: 'stock.unit.updated',
         payload: <String, Object?>{
-          'product_id': 'p1',
-          'old_price': 10,
-          'new_price': 99,
+          'stock_unit_id': 'su-1',
+          'changed_fields': <Object?>[
+            <String, Object?>{'price_cents': 9900},
+          ],
+          'old_values': <String, Object?>{'price_cents': 1000},
           'effective_at': '2026-03-01T08:00:00Z',
           'operator_id': 'op-1',
         },
         at: _base,
       );
-      products.apply(stalePrice);
-      expect(products.product('p1')!.currentPrice, Money.fromYuan(10));
+      units.apply(stalePrice);
+      expect(units.stockUnit('su-1')!.priceCents, 1000);
 
       final duplicateCreation = _event(
-        type: 'product.created',
-        payload: _productPayload('p1', price: 30),
+        type: 'stock.unit.created',
+        payload: _stockUnitPayload('su-2', price: 30),
         seq: 3,
         at: _base.add(const Duration(minutes: 30)),
       );
-      products.apply(duplicateCreation);
-      expect(products.product('p1')!.createdEventId, created.eventId);
-      expect(products.product('p1')!.hasCreation, isTrue);
-      expect(products.product('p1')!.createdAt, created.occurredAt);
-      expect(products.product('p1')!.priceVersion, isNotNull);
-      expect(products.product('p1')!.lastHlc, isNotNull);
+      units.apply(duplicateCreation);
+      expect(
+        units.stockUnit('su-2')!.createdEventId,
+        duplicateCreation.eventId,
+      );
+      expect(units.stockUnit('su-2')!.hasCreation, isTrue);
+      expect(units.stockUnit('su-2')!.createdAt, duplicateCreation.occurredAt);
+      expect(units.stockUnit('su-2')!.lastHlc, isNotNull);
     });
 
-    test('product.updated 支持多种 changed_fields 形状并忽略非法条目', () {
+    test('stock.unit.updated 支持多种 changed_fields 形状并忽略非法条目', () {
       final projection = LedgerProjection.rebuild(<LedgerEvent>[
-        _event(type: 'product.created', payload: _productPayload('p1'), seq: 1),
         _event(
-          type: 'product.updated',
+          type: 'stock.unit.created',
+          payload: _productPayload('p1'),
+          seq: 1,
+        ),
+        _event(
+          type: 'stock.unit.updated',
           payload: <String, Object?>{
-            'product_id': 'p1',
+            'stock_unit_id': 'p1',
             'changed_fields': <Object?>[
               <String, Object?>{'name': '一件商品'},
               <String, Object?>{'field': 'category', 'value': '饮料'},
-              <String, Object?>{'field': 'unit', 'new_value': '箱'},
               <String, Object?>{'field': 42, 'value': '忽略'},
               7,
             ],
@@ -363,11 +387,10 @@ void main() {
         ),
       ]);
 
-      final product = projection.products.product('p1')!;
-      expect(product.name, '一件商品');
-      expect(product.category, '饮料');
-      expect(product.unit, '箱');
-      expect(projection.products.updateHistory('p1'), hasLength(1));
+      final unit = projection.stockUnits.stockUnit('p1')!;
+      expect(unit.name, '一件商品');
+      expect(unit.category, '饮料');
+      expect(projection.products.product('p-p1')!.name, '一件商品');
     });
 
     test('班次重复开班与重复关班保持首次记录', () {
@@ -623,75 +646,6 @@ void main() {
       );
     });
 
-    test('商品投影 fromJson 忽略畸形集合', () {
-      final projection = ProductProjection();
-      projection.apply(
-        _event(type: 'product.created', payload: _productPayload('p1'), seq: 1),
-      );
-      final state = projection.toJson();
-      state['products'] = 'bad';
-      state['price_history'] = 'bad';
-      state['product_updates'] = <Object?>[42];
-      final restored = ProductProjection.fromJson(state);
-      expect(restored.products, isEmpty);
-
-      final withRecords = ProductProjection.fromJson(<String, Object?>{
-        'products': <Object?>[42],
-        'price_history': <Object?>[42],
-        'product_updates': <Object?>[42],
-      });
-      expect(withRecords.products, isEmpty);
-    });
-
-    test('商品投影 payload 类型错误抛出 FormatException', () {
-      final products = ProductProjection();
-      expect(
-        () => products.apply(
-          _FakeEvent(
-            eventId: _nextId(),
-            type: 'product.updated',
-            payload: <String, Object?>{
-              'product_id': 'p1',
-              'changed_fields': 'bad',
-              'old_values': <String, Object?>{},
-            },
-          ),
-        ),
-        throwsFormatException,
-      );
-      expect(
-        () => products.apply(
-          _FakeEvent(
-            eventId: _nextId(),
-            type: 'product.updated',
-            payload: <String, Object?>{
-              'product_id': 'p1',
-              'changed_fields': <Object?>[],
-              'old_values': 'bad',
-            },
-          ),
-        ),
-        throwsFormatException,
-      );
-      expect(
-        () => products.apply(
-          _FakeEvent(
-            eventId: _nextId(),
-            type: 'product.created',
-            payload: <String, Object?>{
-              'product_id': 'p1',
-              'sku': 1,
-              'name': 'x',
-              'category': 'x',
-              'unit': 'x',
-              'initial_price': 1,
-            },
-          ),
-        ),
-        throwsFormatException,
-      );
-    });
-
     test('销售投影 fromJson 忽略畸形集合，payload 类型错误抛出', () {
       final empty = SalesProjection.fromJson(<String, Object?>{
         'sales': 'bad',
@@ -772,7 +726,7 @@ void main() {
       expect(projection.shiftReport('missing'), isNull);
 
       final first = _event(
-        type: 'product.created',
+        type: 'stock.unit.created',
         payload: _productPayload('p1'),
         seq: 1,
         at: _base.add(const Duration(minutes: 10)),

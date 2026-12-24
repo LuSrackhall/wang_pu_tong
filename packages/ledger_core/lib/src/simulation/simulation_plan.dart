@@ -47,9 +47,8 @@ class PlannedAction {
 enum SimulationActionKind {
   shiftOpen('shift_open'),
   shiftClose('shift_close'),
-  productCreated('product_created'),
-  productUpdated('product_updated'),
-  priceChanged('price_changed'),
+  stockUnitCreated('stock_unit_created'),
+  stockUnitPriceUpdated('stock_unit_price_updated'),
   sale('sale'),
   returnSale('return_sale'),
   stockMove('stock_move'),
@@ -73,9 +72,8 @@ enum SimulationActionKind {
   String? get eventType => switch (this) {
     SimulationActionKind.shiftOpen => 'shift.opened',
     SimulationActionKind.shiftClose => 'shift.closed',
-    SimulationActionKind.productCreated => 'product.created',
-    SimulationActionKind.productUpdated => 'product.updated',
-    SimulationActionKind.priceChanged => 'price.changed',
+    SimulationActionKind.stockUnitCreated => 'stock.unit.created',
+    SimulationActionKind.stockUnitPriceUpdated => 'stock.unit.updated',
     SimulationActionKind.sale => 'sale.committed',
     SimulationActionKind.returnSale => 'return.committed',
     SimulationActionKind.stockMove => 'stock.moved',
@@ -288,14 +286,16 @@ abstract final class SimulationPlanGenerator {
         addAction(
           10 + deviceIndex,
           deviceId,
-          SimulationActionKind.productCreated,
+          SimulationActionKind.stockUnitCreated,
           <String, Object?>{
+            'stock_unit_id': 'stock-unit-$deviceIndex-$productIndex',
             'product_id': 'product-$deviceIndex-$productIndex',
-            'sku': 'SKU-$deviceIndex-$productIndex',
+            'barcode': 'SKU-$deviceIndex-$productIndex',
             'name': '模拟商品 $deviceIndex-$productIndex',
             'category': 'sim',
             'unit': '件',
-            'initial_price': 500 + random.nextInt(9501),
+            'price_cents': 500 + random.nextInt(9501),
+            'operator_id': 'operator-$deviceIndex',
           },
         );
       }
@@ -351,17 +351,10 @@ abstract final class SimulationPlanGenerator {
           addAction(
             timeMs,
             deviceId,
-            SimulationActionKind.priceChanged,
+            SimulationActionKind.stockUnitPriceUpdated,
             _priceChangePayload(random, deviceIndex, opIndex, timeMs),
           );
-        } else if (roll < 93) {
-          addAction(
-            timeMs,
-            deviceId,
-            SimulationActionKind.productUpdated,
-            _productUpdatePayload(random, deviceIndex, opIndex),
-          );
-        } else {
+        } else if (roll < 100) {
           final saleId = 'sale-$deviceIndex-$opIndex';
           saleIds.add(saleId);
           addAction(
@@ -513,6 +506,7 @@ Map<String, Object?> _salePayload(
     'lines': <Map<String, Object?>>[
       <String, Object?>{
         'product_id': 'product-$deviceIndex-0',
+        'stock_unit_id': 'stock-unit-$deviceIndex-0',
         'sku': 'SKU-$deviceIndex-0',
         'name': '模拟商品 $deviceIndex-0',
         'qty': quantity,
@@ -543,6 +537,7 @@ Map<String, Object?> _returnPayload(
     'lines': <Map<String, Object?>>[
       <String, Object?>{
         'product_id': 'product-$deviceIndex-0',
+        'stock_unit_id': 'stock-unit-$deviceIndex-0',
         'sku': 'SKU-$deviceIndex-0',
         'name': '模拟商品 $deviceIndex-0',
         'qty': quantity,
@@ -578,29 +573,17 @@ Map<String, Object?> _priceChangePayload(
   int timeMs,
 ) {
   final oldPrice = 500 + random.nextInt(9501);
+  final newPrice = oldPrice + random.rangeInclusive(-200, 500);
   return <String, Object?>{
-    'product_id': 'product-$deviceIndex-0',
-    'old_price': oldPrice,
-    'new_price': oldPrice + random.rangeInclusive(-200, 500),
+    'stock_unit_id': 'stock-unit-$deviceIndex-0',
+    'changed_fields': <Object?>[
+      <String, Object?>{'price_cents': newPrice},
+    ],
+    'old_values': <String, Object?>{'price_cents': oldPrice},
     'effective_at': defaultSimulationEpoch
         .add(Duration(milliseconds: timeMs))
         .toIso8601String(),
     'operator_id': 'operator-$deviceIndex',
-  };
-}
-
-Map<String, Object?> _productUpdatePayload(
-  DeterministicRandom random,
-  int deviceIndex,
-  int opIndex,
-) {
-  return <String, Object?>{
-    'product_id': 'product-$deviceIndex-1',
-    'changed_fields': <String>['name'],
-    'old_values': <String, Object?>{
-      'name': '模拟商品 $deviceIndex-1',
-      'revision': opIndex,
-    },
   };
 }
 

@@ -61,11 +61,13 @@ Map<String, Object?> _movementPayload(int index) => <String, Object?>{
 Map<String, Object?> _productPayload({String productId = 'product-1'}) =>
     <String, Object?>{
       'product_id': productId,
-      'sku': 'SKU-$productId',
+      'stock_unit_id': 'stock-unit-$productId',
+      'barcode': 'SKU-$productId',
       'name': '可乐',
       'category': '饮料',
       'unit': '瓶',
-      'initial_price': 3.5,
+      'price_cents': 350,
+      'operator_id': 'operator-1',
     };
 
 Map<String, Object?> _shiftOpenPayload({String shiftId = 'shift-1'}) =>
@@ -2509,7 +2511,7 @@ void main() {
     store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(),
     );
     store.appendNew(

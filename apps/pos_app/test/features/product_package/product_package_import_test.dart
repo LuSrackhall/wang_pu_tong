@@ -81,7 +81,7 @@ ProductPackageRow _row(
 
 void main() {
   group('ProductPackageImportService 确认导入', () {
-    test('新增与更新同批 appendBatch 写 product.created / product.updated', () {
+    test('新增与更新同批 appendBatch 写 stock.unit.created / stock.unit.updated', () {
       final store = SqliteEventStore(openInMemoryLedgerDatabase());
       final repository = _repositoryFor(store);
       final service = _serviceFor(store, repository);
@@ -123,18 +123,18 @@ void main() {
       expect(result.report, '新增 1、更新 1、重复跳过 0、错误 0');
 
       final events = store.eventsForDevice('device-test');
-      expect(events, hasLength(4));
-      final batchEvents = events.sublist(2);
+      expect(events, hasLength(3));
+      final batchEvents = events.sublist(1);
       expect(batchEvents.map((LedgerEvent event) => event.type), <String>[
-        'product.created',
-        'product.updated',
+        'stock.unit.created',
+        'stock.unit.updated',
       ]);
       // 同批 seq 连续、HLC 串行递增。
       expect(batchEvents[0].seq + 1, batchEvents[1].seq);
       expect(batchEvents[1].hlc.compareTo(batchEvents[0].hlc), greaterThan(0));
 
       final updatedEvent = batchEvents[1];
-      expect(updatedEvent.payload['product_id'], existing.productId);
+      expect(updatedEvent.payload['stock_unit_id'], existing.stockUnitId);
       final changedFields =
           updatedEvent.payload['changed_fields']! as List<Object?>;
       expect(
@@ -151,7 +151,7 @@ void main() {
       expect(oldValues['unit'], '瓶');
     });
 
-    test('导入绝不改 current_price、不产生 price.changed', () {
+    test('导入绝不改售价、不产生改价事件', () {
       final store = SqliteEventStore(openInMemoryLedgerDatabase());
       final repository = _repositoryFor(store);
       final service = _serviceFor(store, repository);
@@ -176,19 +176,19 @@ void main() {
 
       service.confirmImport(preview);
 
-      final product = repository.listProducts().single;
+      final product = repository.listStockUnits().single;
       expect(product.productId, existing.productId);
-      expect(product.currentPrice, Money.fromYuan(10));
+      expect(product.priceCents, 1000);
       expect(product.name, '可口可乐 500ml');
 
       final types = store
           .eventsForDevice('device-test')
           .map((LedgerEvent event) => event.type);
       expect(types, isNot(contains('price.changed')));
-      expect(repository.priceHistory(product.productId), isEmpty);
+      expect(repository.priceHistory(product.stockUnitId), isEmpty);
     });
 
-    test('新增行状态为停用时同批补 product.updated 并计入 eventCount', () {
+    test('新增行状态为停用时同批补 stock.unit.deactivated 并计入 eventCount', () {
       final store = SqliteEventStore(openInMemoryLedgerDatabase());
       final repository = _repositoryFor(store);
       final service = _serviceFor(store, repository);
@@ -211,24 +211,16 @@ void main() {
       expect(result.eventCount, 2);
       final events = store.eventsForDevice('device-test');
       expect(events.map((LedgerEvent event) => event.type), <String>[
-        'product.created',
-        'product.updated',
+        'stock.unit.created',
+        'stock.unit.deactivated',
       ]);
-      final productId = events.first.payload['product_id'];
-      final updated = events.last;
-      expect(updated.payload['product_id'], productId);
-      final changedFields = updated.payload['changed_fields']! as List<Object?>;
-      expect(
-        changedFields.any(
-          (Object? entry) =>
-              entry is Map && entry['active'] == false && entry.length == 1,
-        ),
-        isTrue,
-      );
+      final stockUnitId = events.first.payload['stock_unit_id'];
+      final deactivated = events.last;
+      expect(deactivated.payload['stock_unit_id'], stockUnitId);
 
-      final product = repository.listProducts().single;
+      final product = repository.listStockUnits().single;
       expect(product.active, isFalse);
-      expect(product.currentPrice, Money.fromYuan(2));
+      expect(product.priceCents, 200);
     });
 
     test('失败时整批回滚，不留下任何事件', () {
@@ -439,7 +431,7 @@ void main() {
       expect(records.first, <String>['行号', '原因']);
       expect(records, hasLength(2));
       expect(records[1], <String>['3', preview.rows[1].reason]);
-      expect(records[1], <String>['3', 'SKU/条码 必填']);
+      expect(records[1], <String>['3', '条码 必填']);
     });
   });
 }

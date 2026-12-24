@@ -5,12 +5,16 @@ import 'package:test/test.dart';
 Map<String, Object?> _created({
   String stockUnitId = 'su-1',
   String productId = 'p-1',
+  String name = '测试商品',
+  String category = '测试分类',
   String barcode = '6901234567890',
   String unit = '瓶',
   int priceCents = 350,
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
   'product_id': productId,
+  'name': name,
+  'category': category,
   'barcode': barcode,
   'unit': unit,
   'price_cents': priceCents,
@@ -66,6 +70,45 @@ void main() {
     expect(projectionStore.stockUnitRows(), hasLength(2));
     expect(projectionStore.stockUnitsForProduct('p-1'), hasLength(2));
     expect(projectionStore.stockUnitsByBarcode('6901234567890'), hasLength(2));
+  });
+
+  test('group_id 随 stock.unit.group.joined/left 物化到 SQLite 投影行', () {
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unit.created',
+      payload: _created(),
+      now: DateTime.utc(2026, 4, 1, 9),
+    );
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unit.group.joined',
+      payload: <String, Object?>{
+        'stock_unit_id': 'su-1',
+        'group_id': 'group-1',
+        'operator_id': 'op-1',
+      },
+      now: DateTime.utc(2026, 4, 1, 9, 1),
+    );
+
+    final projectionStore = SqliteProjectionStore(eventStore);
+    projectionStore.rebuild();
+    expect(projectionStore.stockUnitRow('su-1')!['group_id'], 'group-1');
+
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unit.group.left',
+      payload: <String, Object?>{
+        'stock_unit_id': 'su-1',
+        'group_id': 'group-1',
+        'operator_id': 'op-1',
+      },
+      now: DateTime.utc(2026, 4, 1, 9, 2),
+    );
+    projectionStore.rebuild();
+    expect(projectionStore.stockUnitRow('su-1')!['group_id'], isNull);
   });
 
   test('stock.moved 按 stock_unit_id 记库存流水与当前库存', () {

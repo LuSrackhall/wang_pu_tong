@@ -32,18 +32,24 @@ final class ShiftReport {
 /// （收银/退货/冲正）、班次与日结视图。投影是纯函数式重建结果：相同事件
 /// 集合无论输入顺序如何，重建结果都确定一致。
 final class LedgerProjection {
-  LedgerProjection({Map<String, num> initialStock = const <String, num>{}})
-    : products = ProductProjection(),
-      stockUnits = StockUnitProjection(),
-      inventory = InventoryProjection(initialStock: initialStock),
-      sales = SalesProjection(),
-      shifts = ShiftProjection(),
-      purchases = PurchaseProjection(),
-      settings = StoreSettingsProjection();
+  factory LedgerProjection({
+    Map<String, num> initialStock = const <String, num>{},
+  }) {
+    final stockUnits = StockUnitProjection();
+    return LedgerProjection._(
+      stockUnits: stockUnits,
+      products: ProductProjection(stockUnits),
+      inventory: InventoryProjection(initialStock: initialStock),
+      sales: SalesProjection(),
+      shifts: ShiftProjection(),
+      purchases: PurchaseProjection(),
+      settings: StoreSettingsProjection(),
+    );
+  }
 
   LedgerProjection._({
-    required this.products,
     required this.stockUnits,
+    required this.products,
     required this.inventory,
     required this.sales,
     required this.shifts,
@@ -101,7 +107,6 @@ final class LedgerProjection {
     if (!_appliedEventIds.add(event.eventId)) {
       return;
     }
-    products.apply(event);
     stockUnits.apply(event);
     inventory.apply(event);
     sales.apply(event);
@@ -148,7 +153,6 @@ final class LedgerProjection {
     baseVector: _baseVector,
     appliedEventCount: _appliedEventCount,
     state: <String, Object?>{
-      'products': products.toJson(),
       'stock_units': stockUnits.toJson(),
       'inventory': inventory.toJson(),
       'sales': sales.toJson(),
@@ -167,9 +171,10 @@ final class LedgerProjection {
           : <String, Object?>{};
     }
 
+    final stockUnits = StockUnitProjection.fromJson(section('stock_units'));
     final projection = LedgerProjection._(
-      products: ProductProjection.fromJson(section('products')),
-      stockUnits: StockUnitProjection.fromJson(section('stock_units')),
+      products: ProductProjection(stockUnits),
+      stockUnits: stockUnits,
       inventory: InventoryProjection.fromJson(section('inventory')),
       sales: SalesProjection.fromJson(section('sales')),
       shifts: ShiftProjection.fromJson(section('shifts')),

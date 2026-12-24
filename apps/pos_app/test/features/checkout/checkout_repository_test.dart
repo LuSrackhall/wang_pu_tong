@@ -34,7 +34,7 @@ class _Harness {
   late final ProductRepository productRepository;
   late final CheckoutRepository checkoutRepository;
 
-  ProductRecord createProduct({
+  StockUnitRecord createProduct({
     String sku = '690000000001',
     num initialStock = 100,
   }) {
@@ -48,18 +48,13 @@ class _Harness {
     );
   }
 
-  StockUnitRecord stockUnitFor(ProductRecord product) {
-    return productRepository
-        .listStockUnits()
-        .where((StockUnitRecord unit) => unit.productId == product.productId)
-        .single;
-  }
+  StockUnitRecord stockUnitFor(StockUnitRecord product) => product;
 
-  CartDraft draftWith(ProductRecord product, {num qty = 1}) {
+  CartDraft draftWith(StockUnitRecord product, {num qty = 1}) {
     final draft = checkoutRepository.createDraft();
     final updated = draft.copyWith(
       lines: <CheckoutLine>[
-        CheckoutLine.fromStockUnit(stockUnitFor(product), product, qty: qty),
+        CheckoutLine.fromStockUnit(stockUnitFor(product), qty: qty),
       ],
     );
     checkoutRepository.saveDraft(updated);
@@ -105,7 +100,7 @@ void main() {
       final lines = payload['lines']! as List<Object?>;
       final line = lines.single! as Map<String, Object?>;
       expect(line['product_id'], product.productId);
-      expect(line['sku'], product.sku);
+      expect(line['sku'], product.barcode);
       expect(line['qty'], 2);
       expect(line['unit_price'], 3.5);
       expect(line['discount'], 0);
@@ -229,16 +224,8 @@ void main() {
       final draft = harness.checkoutRepository.createDraft();
       final populated = draft.copyWith(
         lines: <CheckoutLine>[
-          CheckoutLine.fromStockUnit(
-            harness.stockUnitFor(first),
-            first,
-            qty: 2,
-          ),
-          CheckoutLine.fromStockUnit(
-            harness.stockUnitFor(second),
-            second,
-            qty: 3,
-          ),
+          CheckoutLine.fromStockUnit(harness.stockUnitFor(first), qty: 2),
+          CheckoutLine.fromStockUnit(harness.stockUnitFor(second), qty: 3),
         ],
       );
       harness.checkoutRepository.saveDraft(populated);
@@ -429,7 +416,7 @@ void main() {
       final recovered = draft.copyWith(
         lines: <CheckoutLine>[
           ...draft.lines,
-          CheckoutLine.fromProduct(product),
+          CheckoutLine.fromStockUnit(harness.stockUnitFor(product)),
         ],
         updatedAt: DateTime.utc(2026, 2, 3, 10, 45),
       );

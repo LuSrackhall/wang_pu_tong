@@ -85,7 +85,13 @@ void main() {
     expect(find.text('¥3.50'), findsOneWidget);
 
     final productId = repository.listProducts().single.productId;
-    await tester.tap(find.byKey(ValueKey<String>('product-tile-$productId')));
+    await tester.tap(
+      find.byKey(
+        ValueKey<String>(
+          'product-tile-${repository.listStockUnits().single.stockUnitId}',
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('价格历史'), findsOneWidget);
@@ -144,16 +150,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('已停用'), findsOneWidget);
+    expect(find.text('已停用'), findsWidgets);
     expect(find.text('启用商品'), findsOneWidget);
 
     final eventTypes = store
         .eventsForDevice('device-test')
         .map((event) => event.type)
         .toList();
-    expect(eventTypes, contains('product.created'));
-    expect(eventTypes, contains('product.updated'));
-    expect(eventTypes, contains('price.changed'));
+    expect(eventTypes, contains('stock.unit.created'));
+    expect(eventTypes, isNot(contains('product.created')));
+    expect(eventTypes, isNot(contains('product.updated')));
+    expect(eventTypes, contains('stock.unit.deactivated'));
+    expect(eventTypes, contains('stock.unit.updated'));
+    expect(eventTypes, isNot(contains('price.changed')));
     expect(repository.priceHistory(productId).single.operatorId, '王五');
   });
 
@@ -231,8 +240,8 @@ void main() {
 
     expect(find.text('手动商品'), findsOneWidget);
 
-    final String productId = repository.listProducts().single.productId;
-    await tester.tap(find.byKey(ValueKey<String>('product-tile-$productId')));
+    final String stockUnitId = repository.listStockUnits().single.stockUnitId;
+    await tester.tap(find.byKey(ValueKey<String>('product-tile-$stockUnitId')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('product-edit')));
     await tester.pumpAndSettle();

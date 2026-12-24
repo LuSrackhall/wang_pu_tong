@@ -38,7 +38,7 @@ void main() {
 
     await container.read(checkoutControllerProvider.future);
     final controller = container.read(checkoutControllerProvider.notifier);
-    await controller.addProduct(product);
+    await controller.addStockUnit(product);
     await controller.overridePrice(
       productId: product.productId,
       newPrice: Money.fromYuan(3),
@@ -55,14 +55,11 @@ void main() {
     expect(line.unitPrice, Money.fromYuan(3));
     expect(line.originalPrice, Money.fromYuan(3.5));
     expect(line.priceOverriddenBy, '店主');
-    expect(productRepository.priceHistory(product.productId), isEmpty);
-    expect(
-      productRepository.productDetail(product.productId)!.product.currentPrice,
-      Money.fromYuan(3.5),
-    );
+    expect(productRepository.priceHistory(product.stockUnitId), isEmpty);
+    expect(product.priceCents, 350);
     expect(
       store.latest().where(
-        (LedgerEvent event) => event.type == 'price.changed',
+        (LedgerEvent event) => event.type == 'stock.unit.updated',
       ),
       isEmpty,
     );
@@ -84,6 +81,6 @@ void main() {
     final override = saleLine['price_override']! as Map<String, Object?>;
     expect(override['original_price'], 3.5);
     expect(override['authorized_by'], '店主');
-    expect(productRepository.priceHistory(product.productId), isEmpty);
+    expect(productRepository.priceHistory(product.stockUnitId), isEmpty);
   });
 }

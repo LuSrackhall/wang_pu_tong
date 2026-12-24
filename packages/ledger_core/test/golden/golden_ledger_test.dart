@@ -37,12 +37,14 @@ Map<String, Object?> _productCreated({
   required String category,
   required num initialPrice,
 }) => <String, Object?>{
+  'stock_unit_id': productId,
   'product_id': productId,
-  'sku': sku,
+  'barcode': sku,
   'name': name,
   'category': category,
   'unit': '件',
-  'initial_price': initialPrice,
+  'price_cents': (initialPrice * 100).round(),
+  'operator_id': 'op-1',
 };
 
 Map<String, Object?> _stockMoved({
@@ -146,7 +148,7 @@ List<LedgerEvent> _buildGoldenDay() {
 
   builder.add(
     deviceId: cashier1,
-    type: 'product.created',
+    type: 'stock.unit.created',
     payload: _productCreated(
       productId: 'p1',
       sku: 'SKU-COLA',
@@ -158,7 +160,7 @@ List<LedgerEvent> _buildGoldenDay() {
   );
   builder.add(
     deviceId: cashier1,
-    type: 'product.created',
+    type: 'stock.unit.created',
     payload: _productCreated(
       productId: 'p2',
       sku: 'SKU-CHIPS',
@@ -170,7 +172,7 @@ List<LedgerEvent> _buildGoldenDay() {
   );
   builder.add(
     deviceId: cashier1,
-    type: 'product.created',
+    type: 'stock.unit.created',
     payload: _productCreated(
       productId: 'p3',
       sku: 'SKU-MILK',
@@ -307,11 +309,13 @@ List<LedgerEvent> _buildGoldenDay() {
   );
   builder.add(
     deviceId: cashier1,
-    type: 'price.changed',
+    type: 'stock.unit.updated',
     payload: <String, Object?>{
-      'product_id': 'p1',
-      'old_price': 3,
-      'new_price': 3.5,
+      'stock_unit_id': 'p1',
+      'changed_fields': <Object?>[
+        <String, Object?>{'price_cents': 350},
+      ],
+      'old_values': <String, Object?>{'price_cents': 300},
       'effective_at': _at(17).toIso8601String(),
       'operator_id': 'op-1',
     },
@@ -475,23 +479,17 @@ void main() {
 
   group('黄金账目：一天营业数据', () {
     test('商品与价格历史符合手工账', () {
-      final cola = projection.products.product('p1')!;
-      expect(cola.currentPrice, Money.fromYuan(3.5));
+      final cola = projection.stockUnits.stockUnit('p1')!;
+      expect(cola.priceCents, 350);
       expect(cola.name, '可口可乐 330ml');
 
-      final history = projection.products.priceHistory('p1');
+      final history = projection.stockUnits.priceHistory('p1');
       expect(history, hasLength(1));
       expect(history.single.oldPrice, Money.fromYuan(3));
       expect(history.single.newPrice, Money.fromYuan(3.5));
 
-      expect(
-        projection.products.product('p2')!.currentPrice,
-        Money.fromYuan(6),
-      );
-      expect(
-        projection.products.product('p3')!.currentPrice,
-        Money.fromYuan(8),
-      );
+      expect(projection.stockUnits.stockUnit('p2')!.priceCents, 600);
+      expect(projection.stockUnits.stockUnit('p3')!.priceCents, 800);
     });
 
     test('库存 = 初始 + Σ(入库 − 出库 + 盘点差额)', () {

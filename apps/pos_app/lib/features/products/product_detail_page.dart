@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
 import '../stock/application/stock_controller.dart';
+import '../stock/data/stock_repository_provider.dart';
 import '../stock/stock_unit_page.dart';
 import 'application/product_catalog_controller.dart';
 import 'data/product_repository.dart';
@@ -49,6 +50,12 @@ class _ProductDetailBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ProductRecord product = detail.product;
+    final List<StockUnitRecord> stockUnits =
+        ref.watch(stockUnitsProvider(product.productId)).value ??
+        const <StockUnitRecord>[];
+    final StockUnitRecord? primaryUnit = stockUnits.isEmpty
+        ? null
+        : stockUnits.first;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
@@ -75,19 +82,15 @@ class _ProductDetailBody extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 12),
-                _InfoRow(label: 'SKU', value: product.sku),
                 _InfoRow(
                   label: '分类',
                   value: product.category.isEmpty ? '未分类' : product.category,
                 ),
-                _InfoRow(
-                  label: '单位',
-                  value: product.unit.isEmpty ? '—' : product.unit,
-                ),
-                _InfoRow(
-                  label: '当前售价',
-                  value: formatMoney(product.currentPrice),
-                ),
+                if (primaryUnit != null)
+                  _InfoRow(
+                    label: '当前售价',
+                    value: formatMoney(primaryUnit.price),
+                  ),
               ],
             ),
           ),
@@ -105,7 +108,11 @@ class _ProductDetailBody extends ConsumerWidget {
             ),
             OutlinedButton.icon(
               key: const ValueKey<String>('product-edit'),
-              onPressed: () => _editProduct(context),
+              onPressed: () => _editProduct(
+                context,
+                ref,
+                stockUnits.isEmpty ? null : stockUnits.first,
+              ),
               icon: const Icon(Icons.edit_outlined),
               label: const Text('编辑资料'),
             ),
@@ -125,7 +132,7 @@ class _ProductDetailBody extends ConsumerWidget {
         Row(
           children: <Widget>[
             Expanded(
-              child: Text('规格', style: Theme.of(context).textTheme.titleLarge),
+              child: Text('同款组', style: Theme.of(context).textTheme.titleLarge),
             ),
             TextButton(
               key: const ValueKey<String>('product-stock-units-manage'),
@@ -134,7 +141,7 @@ class _ProductDetailBody extends ConsumerWidget {
                   builder: (_) => StockUnitPage(productId: product.productId),
                 ),
               ),
-              child: const Text('管理规格'),
+              child: const Text('管理同款组'),
             ),
           ],
         ),
@@ -143,7 +150,7 @@ class _ProductDetailBody extends ConsumerWidget {
         Text('价格历史', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 4),
         Text(
-          '商品档案改价会保留旧价、新价、操作人与时间；收银台上的「本单优惠价」只作用于本单，不进入价格历史。',
+          '修改售价会保留旧价、新价、操作人与时间；收银台上的「本单优惠价」只作用于本单，不进入价格历史。',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 8),
@@ -174,21 +181,40 @@ class _ProductDetailBody extends ConsumerWidget {
   }
 
   Future<void> _changePrice(BuildContext context, WidgetRef ref) async {
-    final request = await showPriceChangeDialog(
-      context,
-      product: detail.product,
+    final List<StockUnitRecord> units = await ref.read(
+      stockUnitsProvider(detail.product.productId).future,
     );
+    if (!context.mounted) {
+      return;
+    }
+    StockUnitRecord? target;
+    for (final StockUnitRecord unit in units) {
+      if (unit.active) {
+        target = unit;
+        break;
+      }
+    }
+    if (target == null) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('该商品暂无可用库存单位，无法改价')));
+      }
+      return;
+    }
+    final request = await showPriceChangeDialog(context, stockUnit: target);
     if (request == null) {
       return;
     }
     try {
-      await ref
-          .read(productCatalogProvider.notifier)
-          .changePrice(
-            productId: detail.product.productId,
-            newPrice: request.newPrice,
-            operatorId: request.operatorId,
-          );
+      final repository = await ref.read(stockRepositoryProvider.future);
+      repository.updateStockUnit(
+        stockUnitId: target.stockUnitId,
+        priceCents: request.newPrice.cents,
+        operatorId: request.operatorId,
+      );
+      ref.invalidate(stockProvider);
+      ref.invalidate(productCatalogProvider);
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
@@ -203,12 +229,18 @@ class _ProductDetailBody extends ConsumerWidget {
     }
   }
 
-  Future<void> _editProduct(BuildContext context) async {
+  Future<void> _editProduct(
+    BuildContext context,
+    WidgetRef ref,
+    StockUnitRecord? stockUnit,
+  ) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => ProductEditorPage(product: detail.product),
+        builder: (_) => ProductEditorPage(stockUnit: stockUnit),
       ),
     );
+    ref.invalidate(productCatalogProvider);
+    ref.invalidate(stockProvider);
   }
 
   Future<void> _toggleActive(BuildContext context, WidgetRef ref) async {
@@ -293,9 +325,9 @@ class _StockUnitSummary extends ConsumerWidget {
         padding: EdgeInsets.all(8),
         child: LinearProgressIndicator(),
       ),
-      error: (Object error, StackTrace stackTrace) => Text('规格加载失败：$error'),
+      error: (Object error, StackTrace stackTrace) => Text('同款组加载失败：$error'),
       data: (List<StockUnitRecord> list) => list.isEmpty
-          ? const Padding(padding: EdgeInsets.all(8), child: Text('暂无规格'))
+          ? const Padding(padding: EdgeInsets.all(8), child: Text('暂无同款组成员'))
           : Column(
               children: <Widget>[
                 for (final StockUnitRecord unit in list)
@@ -305,7 +337,11 @@ class _StockUnitSummary extends ConsumerWidget {
                     ),
                     child: ListTile(
                       title: Text('条码 ${unit.barcode} · ${unit.unit}'),
-                      subtitle: Text('售价 ${formatMoney(unit.price)}'),
+                      subtitle: Text(
+                        '条码 ${unit.barcode} · ${unit.unit} · '
+                        '售价 ${formatMoney(unit.price)}'
+                        '${unit.groupId == null ? '' : ' · 同款组'}',
+                      ),
                       trailing: Chip(label: Text(unit.active ? '启用' : '已停用')),
                     ),
                   ),

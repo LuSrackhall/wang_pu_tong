@@ -94,25 +94,6 @@ class CheckoutRepository {
 
   DateTime now() => _clock();
 
-  /// 按条码（商品 SKU）精确查找商品；不存在返回 null。
-  ///
-  /// 历史数据可能存在重复 SKU：匹配到多个商品时抛出明确异常而不是
-  /// 静默返回排序靠前的第一个，避免把价格/库存记到错误商品。
-  ProductRecord? findProductByBarcode(String barcode) {
-    final normalized = barcode.trim();
-    if (normalized.isEmpty) {
-      return null;
-    }
-    final matches = _productRepository
-        .listProducts()
-        .where((product) => product.sku == normalized)
-        .toList(growable: false);
-    if (matches.length > 1) {
-      throw CheckoutException('SKU 对应多个商品，请手工选择');
-    }
-    return matches.isEmpty ? null : matches.first;
-  }
-
   /// 按条码精确查找库存单位；条码命中多个库存单位时显式列候选，不静默。
   List<StockUnitRecord> findStockUnitsByBarcode(String barcode) {
     final normalized = barcode.trim();

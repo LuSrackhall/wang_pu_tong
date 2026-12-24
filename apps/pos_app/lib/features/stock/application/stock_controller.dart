@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
+import '../../products/data/product_repository_provider.dart';
 import '../data/stock_repository.dart';
 import '../data/stock_repository_provider.dart';
 
@@ -66,6 +67,8 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     required String barcode,
     required String unit,
     required int priceCents,
+    String? name,
+    String? category,
     String? operatorId,
   }) async {
     final repository = await ref.read(stockRepositoryProvider.future);
@@ -74,6 +77,8 @@ class StockController extends AsyncNotifier<List<StockItem>> {
       barcode: barcode,
       unit: unit,
       priceCents: priceCents,
+      name: name,
+      category: category,
       operatorId: operatorId,
     );
     state = AsyncData<List<StockItem>>(repository.listStockItems());
@@ -83,16 +88,24 @@ class StockController extends AsyncNotifier<List<StockItem>> {
 
   Future<StockUnitRecord> updateStockUnit({
     required String stockUnitId,
+    String? name,
+    String? category,
     String? barcode,
     String? unit,
     int? priceCents,
+    String? operatorId,
+    DateTime? effectiveAt,
   }) async {
     final repository = await ref.read(stockRepositoryProvider.future);
     final record = repository.updateStockUnit(
       stockUnitId: stockUnitId,
+      name: name,
+      category: category,
       barcode: barcode,
       unit: unit,
       priceCents: priceCents,
+      operatorId: operatorId,
+      effectiveAt: effectiveAt,
     );
     state = AsyncData<List<StockItem>>(repository.listStockItems());
     return record;
@@ -105,6 +118,24 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     final repository = await ref.read(stockRepositoryProvider.future);
     final record = repository.deactivateStockUnit(stockUnitId, reason: reason);
     state = AsyncData<List<StockItem>>(repository.listStockItems());
+    return record;
+  }
+
+  Future<List<StockUnitRecord>> joinStockUnitGroup({
+    required String stockUnitId,
+    required String otherStockUnitId,
+    String? operatorId,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.joinStockUnitGroup(
+      stockUnitId: stockUnitId,
+      otherStockUnitId: otherStockUnitId,
+      operatorId: operatorId,
+    );
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
+    for (final unit in record) {
+      ref.invalidate(stockUnitsProvider(unit.productId));
+    }
     return record;
   }
 
@@ -222,6 +253,15 @@ final stockUnpacksProvider =
       final repository = await ref.watch(stockRepositoryProvider.future);
       return repository.stockUnpacksFor(stockUnitId);
     });
+
+/// 全店可售商品列表，供「加入同款组」从已有商品选择。
+final allStockUnitsProvider = FutureProvider<List<StockUnitRecord>>((
+  Ref ref,
+) async {
+  ref.watch(stockProvider);
+  final repository = await ref.watch(productRepositoryProvider.future);
+  return repository.listAllStockUnits();
+});
 
 /// 指定商品下的可拆配对列表。
 final stockUnitPairsProvider =

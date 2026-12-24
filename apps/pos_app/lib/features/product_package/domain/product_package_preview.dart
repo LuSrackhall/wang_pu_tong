@@ -87,7 +87,7 @@ class ProductPackagePreview {
   ///
   /// [existingProducts] 为当前店铺商品快照；[existingAction] 决定已存在行的处理；
   /// [importedBatchHashes] 为已导入批次的内容哈希集合，命中则整批判为重复
-  /// （content_hash 批次去重，与 SKU 业务去重双保险）。
+  /// （content_hash 批次去重，与条码业务去重双保险）。
   factory ProductPackagePreview.build({
     required Iterable<ProductPackageRow> rows,
     Iterable<ProductPackageExistingProduct> existingProducts =

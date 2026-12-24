@@ -455,6 +455,54 @@ INSERT INTO events (
     );
   });
 
+  test('v5 旧库升 v6：无数据迁移，整库重置为新基线并幂等', () {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    migrateLedgerDatabase(db, targetVersion: 5);
+    db.execute('''
+CREATE TABLE IF NOT EXISTS projection_stock_units (
+  stock_unit_id TEXT NOT NULL PRIMARY KEY,
+  product_id TEXT NOT NULL,
+  barcode TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  price_cents INTEGER NOT NULL,
+  active INTEGER NOT NULL,
+  created_event_id TEXT NOT NULL,
+  created_at_ms INTEGER NOT NULL,
+  field_versions_json TEXT NOT NULL
+) WITHOUT ROWID
+''');
+    db.execute(
+      'INSERT INTO events (event_id, store_id, device_id, seq, type, '
+      'schema_version, hlc_physical, hlc_logical, occurred_at_ms, '
+      'received_at_ms, payload_json) VALUES '
+      "('legacy-1', 'store-1', 'device-a', 1, 'stock.moved', 1, "
+      "1000, 0, 1000, 1000, '{}')",
+    );
+    expect(
+      () => db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_group '
+        'ON projection_stock_units (group_id)',
+      ),
+      throwsA(isA<SqliteException>()),
+    );
+
+    final store = SqliteEventStore(db);
+    expect(db.userVersion, ledgerSchemaVersion);
+    expect(ledgerSchemaVersion, 6);
+    expect(store.count(), 0);
+    expect(() => migrateLedgerDatabase(db), returnsNormally);
+    expect(db.userVersion, ledgerSchemaVersion);
+
+    final projectionStore = SqliteProjectionStore(store);
+    expect(projectionStore.rebuild().appliedEventCount, 0);
+    final columns = db
+        .select('PRAGMA table_info(projection_stock_units)')
+        .map((row) => row['name'] as String)
+        .toSet();
+    expect(columns, containsAll(<String>['name', 'category', 'group_id']));
+  });
+
   test('eventsAfterJson forwards rows without schema validation', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.dispose);

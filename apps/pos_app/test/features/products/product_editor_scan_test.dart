@@ -26,14 +26,16 @@ void _appendHistoricalDuplicate(SqliteEventStore store, String sku) {
   store.appendNew(
     storeId: 'store-test',
     deviceId: 'device-test',
-    type: 'product.created',
+    type: 'stock.unit.created',
     payload: <String, Object?>{
       'product_id': newEventId(),
-      'sku': sku,
+      'barcode': sku,
+      'stock_unit_id': newEventId(),
       'name': '历史重复商品',
       'category': '饮料',
-      'unit': '瓶',
-      'initial_price': 12,
+      'unit': '箱',
+      'price_cents': 1200,
+      'operator_id': 'op-1',
     },
   );
 }
@@ -55,7 +57,7 @@ void main() {
 
   Future<void> pumpEditor(
     WidgetTester tester, {
-    ProductRecord? product,
+    StockUnitRecord? stockUnit,
     BarcodeScanPlatform platform = const BarcodeScanPlatform(),
     ScannerMode scannerMode = ScannerMode.hidKeyboard,
     BarcodeScanWidgetBuilder? barcodeScanBuilder,
@@ -73,7 +75,7 @@ void main() {
         ],
         child: MaterialApp(
           home: ProductEditorPage(
-            product: product,
+            stockUnit: stockUnit,
             barcodeScanBuilder: barcodeScanBuilder,
             initialSku: initialSku,
           ),
@@ -99,14 +101,14 @@ void main() {
     expect(find.bySemanticsLabel('扫码输入条码'), findsWidgets);
     semantics.dispose();
 
-    final ProductRecord product = repository.createProduct(
+    final StockUnitRecord product = repository.createProduct(
       sku: 'SKU-001',
       name: '测试商品',
       category: '饮料',
       unit: '瓶',
       initialPrice: Money.fromYuan(3.5),
     );
-    await pumpEditor(tester, product: product, platform: android);
+    await pumpEditor(tester, stockUnit: product, platform: android);
     expect(
       find.byKey(const ValueKey<String>('product-sku-scan-button')),
       findsOneWidget,
@@ -289,9 +291,7 @@ void main() {
     expect(skuField.controller!.text, 'SKU-009');
   });
 
-  testWidgets('已存在 SKU 扫码提示「SKU 已存在：<SKU>」并可取消保持原值', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('已存在条码扫码提示「条码已存在：<条码>」并可取消保持原值', (WidgetTester tester) async {
     repository.createProduct(
       sku: 'SKU-1',
       name: '已有商品',
@@ -318,7 +318,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('fake-scan-result')));
     await tester.pumpAndSettle();
 
-    expect(find.text('SKU 已存在：SKU-1'), findsOneWidget);
+    expect(find.text('条码已存在：SKU-1'), findsOneWidget);
     expect(find.text('修改'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
 
@@ -363,9 +363,7 @@ void main() {
     expect(skuField.controller!.text, 'SKU-1');
   });
 
-  testWidgets('历史重复 SKU 提示「SKU 对应多个商品，请手工选择」且不改字段', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('历史重复条码提示「条码对应多个商品，请手工选择」且不改字段', (WidgetTester tester) async {
     repository.createProduct(
       sku: 'DUP-1',
       name: '重复商品 A',
@@ -393,7 +391,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('fake-scan-result')));
     await tester.pumpAndSettle();
 
-    expect(find.text('SKU 对应多个商品，请手工选择'), findsOneWidget);
+    expect(find.text('条码对应多个商品，请手工选择'), findsOneWidget);
     final TextFormField skuField = tester.widget<TextFormField>(
       find.byKey(const ValueKey<String>('product-sku-field')),
     );
@@ -401,7 +399,7 @@ void main() {
   });
 
   testWidgets('编辑页扫描自身当前 SKU 不提示已存在并正常回填', (WidgetTester tester) async {
-    final ProductRecord product = repository.createProduct(
+    final StockUnitRecord product = repository.createProduct(
       sku: 'SKU-9',
       name: '编辑商品',
       category: '饮料',
@@ -410,7 +408,7 @@ void main() {
     );
     await pumpEditor(
       tester,
-      product: product,
+      stockUnit: product,
       platform: const BarcodeScanPlatform(isAndroid: true),
       barcodeScanBuilder: _resultBuilder(
         const BarcodeScanResult(rawValue: 'SKU-9', format: BarcodeFormat.ean13),
@@ -424,7 +422,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('fake-scan-result')));
     await tester.pumpAndSettle();
 
-    expect(find.text('SKU 已存在：SKU-9'), findsNothing);
+    expect(find.text('条码已存在：SKU-9'), findsNothing);
     final TextFormField skuField = tester.widget<TextFormField>(
       find.byKey(const ValueKey<String>('product-sku-field')),
     );

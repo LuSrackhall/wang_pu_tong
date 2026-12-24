@@ -54,11 +54,13 @@ Map<String, Object?> _movementPayload(int index) => <String, Object?>{
 Map<String, Object?> _productPayload({String productId = 'product-1'}) =>
     <String, Object?>{
       'product_id': productId,
-      'sku': 'SKU-$productId',
+      'stock_unit_id': 'stock-unit-$productId',
+      'barcode': 'SKU-$productId',
       'name': '可乐',
       'category': '饮料',
       'unit': '瓶',
-      'initial_price': 3.5,
+      'price_cents': 350,
+      'operator_id': 'operator-1',
     };
 
 Map<String, Object?> _shiftPayload({String shiftId = 'shift-1'}) =>
@@ -92,6 +94,8 @@ Map<String, Object?> _salePayload({String saleId = 'sale-1'}) =>
 Map<String, Object?> _stockUnitCreatedPayload({
   String stockUnitId = 'su-1',
   String productId = 'product-1',
+  String name = '测试商品',
+  String category = '饮料',
   String barcode = '6901234567890',
   String unit = '瓶',
   int priceCents = 350,
@@ -99,6 +103,8 @@ Map<String, Object?> _stockUnitCreatedPayload({
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
   'product_id': productId,
+  'name': name,
+  'category': category,
   'barcode': barcode,
   'unit': unit,
   'price_cents': priceCents,
@@ -143,7 +149,7 @@ Future<String> _exportStoreOneBackup(_FakeBackupFileService fileService) async {
   sourceStore.appendNew(
     storeId: 'store-1',
     deviceId: 'device-a',
-    type: 'product.created',
+    type: 'stock.unit.created',
     payload: _productPayload(),
   );
   final exported = await BackupService(
@@ -170,14 +176,16 @@ void main() {
     sourceStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: <String, Object?>{
         'product_id': 'product-1',
-        'sku': 'SKU-1',
+        'barcode': 'SKU-1',
+        'stock_unit_id': 'stock-unit-1',
         'name': '可乐',
         'category': '饮料',
         'unit': '瓶',
-        'initial_price': 3.5,
+        'price_cents': 350,
+        'operator_id': 'operator-1',
       },
     );
     for (var index = 0; index < 2; index++) {
@@ -340,7 +348,7 @@ void main() {
     targetStore.appendNew(
       storeId: BackupService.placeholderStoreId,
       deviceId: 'device-b',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(productId: 'local-product'),
     );
 
@@ -402,7 +410,7 @@ void main() {
     targetStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-b',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(productId: 'local-product'),
     );
 
@@ -427,7 +435,7 @@ void main() {
     sourceStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(),
     );
     final exported = await BackupService(
@@ -467,7 +475,7 @@ void main() {
     sourceStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(),
     );
     final exported = await BackupService(
@@ -512,13 +520,13 @@ void main() {
     store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(productId: 'product-1'),
     );
     store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(productId: 'product-2'),
     );
     store.appendNew(
@@ -554,13 +562,6 @@ void main() {
     store.setMeta('store_id', 'store-1');
     store.setMeta('device_id', 'device-a');
     final DateTime early = DateTime.utc(2026, 1, 1);
-    store.appendNew(
-      storeId: 'store-1',
-      deviceId: 'device-a',
-      type: 'product.created',
-      payload: _productPayload(productId: 'product-1'),
-      now: early,
-    );
     store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
@@ -642,7 +643,7 @@ void main() {
     expect(rangeManifest['range_to'], isNotNull);
 
     final fullResult = await service.export();
-    expect(fullResult.eventCount, 5);
+    expect(fullResult.eventCount, 4);
     expect(fullResult.productCount, 1);
     expect(fullResult.orderCount, 0);
     expect(fullResult.shiftCount, 0);

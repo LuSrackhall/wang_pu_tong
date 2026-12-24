@@ -42,7 +42,7 @@ void main() {
 
     await container.read(checkoutControllerProvider.future);
     final controller = container.read(checkoutControllerProvider.notifier);
-    await controller.addProduct(product);
+    await controller.addStockUnit(product);
 
     await expectLater(
       controller.overridePrice(

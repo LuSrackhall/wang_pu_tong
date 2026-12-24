@@ -326,7 +326,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                 children: <Widget>[
                   Text(line.name, style: textTheme.titleMedium),
                   const SizedBox(height: 2),
-                  Text('SKU ${line.sku}', style: textTheme.bodySmall),
+                  Text('条码 ${line.sku}', style: textTheme.bodySmall),
                   if (state.isStockShort(line))
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
@@ -565,7 +565,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     });
   }
 
-  /// 条码命中多个规格候选：全部列出让收银员手工选，绝不静默取第一个。
+  /// 条码命中多个可售商品候选：全部列出让收银员手工选，绝不静默取第一个。
   Future<void> _handleMultipleCandidates(String code) async {
     final CheckoutController controller = ref.read(
       checkoutControllerProvider.notifier,
@@ -579,7 +579,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final StockUnitRecord? selected = await showDialog<StockUnitRecord>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
-        title: const Text('条码对应多个规格，请选择'),
+        title: const Text('条码对应多个可售商品，请选择'),
         content: SizedBox(
           width: 420,
           child: ListView(
@@ -636,9 +636,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   }
 
   Future<void> _openNewProductFromEmptyCart() async {
-    final ProductRecord? created = await Navigator.of(context)
-        .push<ProductRecord>(
-          MaterialPageRoute<ProductRecord>(
+    final StockUnitRecord? created = await Navigator.of(context)
+        .push<StockUnitRecord>(
+          MaterialPageRoute<StockUnitRecord>(
             builder: (_) => const ProductEditorPage(),
           ),
         );
@@ -646,7 +646,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       return;
     }
     await _run(
-      () => ref.read(checkoutControllerProvider.notifier).addProduct(created),
+      () => ref.read(checkoutControllerProvider.notifier).addStockUnit(created),
       successMessage: '已添加商品：${created.name}',
     );
   }
@@ -657,9 +657,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     }
     _quickAddInFlight = true;
     try {
-      final ProductRecord? created = await Navigator.of(context)
-          .push<ProductRecord>(
-            MaterialPageRoute<ProductRecord>(
+      final StockUnitRecord? created = await Navigator.of(context)
+          .push<StockUnitRecord>(
+            MaterialPageRoute<StockUnitRecord>(
               builder: (_) => ProductEditorPage(initialSku: code.trim()),
             ),
           );
@@ -671,7 +671,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         return;
       }
       await _run(
-        () => ref.read(checkoutControllerProvider.notifier).addProduct(created),
+        () =>
+            ref.read(checkoutControllerProvider.notifier).addStockUnit(created),
         successMessage: '已添加商品：${created.name}',
       );
       if (!mounted) {

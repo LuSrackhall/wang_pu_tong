@@ -115,7 +115,7 @@ final class InventoryConflictRecord {
 
 /// 库存流水与当前库存投影。
 ///
-/// 库存按库存单位（条码 + 单位）计数：`_stock` 的键是 `stock_unit_id`，
+/// 库存按可售商品（库存单位，条码 + 单位）计数：`_stock` 的键是 `stock_unit_id`，
 /// 不再有 product 级共享池，也不做任何固定换算。
 ///
 /// 不存在可变的库存字段：当前库存始终等于

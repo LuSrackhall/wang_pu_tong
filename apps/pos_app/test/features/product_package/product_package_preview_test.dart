@@ -55,7 +55,7 @@ void main() {
       expect(preview.rows[3].isExisting, isTrue);
       expect(preview.rows[3].reason, '已存在，跳过');
       expect(preview.rows[4].isError, isTrue);
-      expect(preview.rows[4].reason, 'SKU/条码 必填');
+      expect(preview.rows[4].reason, '条码 必填');
       expect(preview.issues.single.lineNumber, 5);
     });
 
@@ -313,7 +313,7 @@ void main() {
           errorRows[i].reason,
         ]);
       }
-      expect(records[1], <String>['2', 'SKU/条码 必填']);
+      expect(records[1], <String>['2', '条码 必填']);
       expect(records[2], <String>['3', '商品名称 必填']);
     });
 
