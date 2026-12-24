@@ -67,6 +67,7 @@ Map<String, Object?> _productPayload() => <String, Object?>{
   'category': '饮料',
   'unit': '瓶',
   'price_cents': 350,
+  'operator_id': 'operator-1',
 };
 
 StoreConfig _storeHostConfig() => StoreConfig(

@@ -350,6 +350,10 @@ void main() {
       '新商品',
     );
     await tester.enterText(
+      find.byKey(const ValueKey<String>('product-unit-field')),
+      '瓶',
+    );
+    await tester.enterText(
       find.byKey(const ValueKey<String>('product-price-field')),
       '5',
     );

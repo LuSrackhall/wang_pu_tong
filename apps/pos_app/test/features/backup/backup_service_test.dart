@@ -94,6 +94,8 @@ Map<String, Object?> _salePayload({String saleId = 'sale-1'}) =>
 Map<String, Object?> _stockUnitCreatedPayload({
   String stockUnitId = 'su-1',
   String productId = 'product-1',
+  String name = '测试商品',
+  String category = '饮料',
   String barcode = '6901234567890',
   String unit = '瓶',
   int priceCents = 350,
@@ -101,6 +103,8 @@ Map<String, Object?> _stockUnitCreatedPayload({
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
   'product_id': productId,
+  'name': name,
+  'category': category,
   'barcode': barcode,
   'unit': unit,
   'price_cents': priceCents,

@@ -303,14 +303,14 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                     onPressed: () => Navigator.of(context).push<void>(
                       MaterialPageRoute<void>(
                         builder: (_) =>
-                            StockUnitPage(productId: widget.product!.productId),
+                            StockUnitPage(productId: _productIdForEdit),
                       ),
                     ),
                     child: const Text('管理同款组'),
                   ),
                 ],
               ),
-              _EditorStockUnitList(productId: widget.product!.productId),
+              _EditorStockUnitList(productId: _productIdForEdit),
             ],
             const SizedBox(height: 24),
             FilledButton(
@@ -511,7 +511,6 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
           name: _nameController.text,
           category: _categoryController.text,
         );
-        ref.invalidate(stockProvider);
         created = null;
       } else {
         created = await controller.createStockUnit(
