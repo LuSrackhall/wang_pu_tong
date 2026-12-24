@@ -91,6 +91,7 @@ class _CheckoutPaymentDialogState extends State<_CheckoutPaymentDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('结账收款'),
+      scrollable: true,
       content: SizedBox(
         width: 420,
         child: Column(
