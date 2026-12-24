@@ -32,6 +32,7 @@ class ProductCatalogController extends AsyncNotifier<List<StockUnitRecord>> {
     );
     _reload(repository);
     ref.invalidate(stockProvider);
+    ref.invalidate(stockUnitsProvider(record.productId));
     return record;
   }
 
@@ -52,6 +53,7 @@ class ProductCatalogController extends AsyncNotifier<List<StockUnitRecord>> {
     );
     _reload(repository);
     ref.invalidate(stockProvider);
+    ref.invalidate(stockUnitsProvider(productId));
     return record;
   }
 
@@ -68,6 +70,7 @@ class ProductCatalogController extends AsyncNotifier<List<StockUnitRecord>> {
     );
     _reload(repository);
     ref.invalidate(stockProvider);
+    ref.invalidate(stockUnitsProvider(productId));
     return record;
   }
 

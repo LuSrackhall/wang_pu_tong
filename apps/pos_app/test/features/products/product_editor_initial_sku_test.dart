@@ -192,6 +192,9 @@ void main() {
   });
 
   testWidgets('编辑保存分支返回 null', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final StockUnitRecord product = repository.createProduct(
       sku: 'SKU-OLD',
       name: '已有商品',
@@ -238,6 +241,15 @@ void main() {
       find.byKey(const ValueKey<String>('product-name-field')),
       '已有商品改名',
     );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('product-save-button')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 

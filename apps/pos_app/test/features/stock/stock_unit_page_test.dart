@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/products/data/product_repository_provider.dart';
 import 'package:pos_app/features/stock/data/stock_repository.dart';
 import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
 import 'package:pos_app/features/stock/stock_unit_page.dart';
@@ -293,5 +294,79 @@ void main() {
       find.byKey(const ValueKey<String>('stock-unit-barcode-field')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('关联规格只列其他成员，当前商品规格不重复出现', (WidgetTester tester) async {
+    final product = products.createProduct(
+      sku: 'SKU-GROUP',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final box = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    final other = products.createProduct(
+      sku: 'SKU-OTHER',
+      name: '可口可乐大箱',
+      category: '饮料',
+      unit: '大箱',
+      initialPrice: Money.fromYuan(60),
+    );
+    const String groupId = 'group-test';
+    final List<String> unitIds = <String>[
+      product.stockUnitId,
+      box.stockUnitId,
+      other.stockUnitId,
+    ];
+    for (int i = 0; i < unitIds.length; i++) {
+      store.appendNew(
+        storeId: 'store-test',
+        deviceId: 'device-test',
+        type: LedgerEventType.stockUnitGroupJoined.wireName,
+        payload: <String, Object?>{
+          'stock_unit_id': unitIds[i],
+          'group_id': groupId,
+          'operator_id': '',
+        },
+        now: DateTime.utc(2026, 1, 2, 3, 4 + i),
+      );
+    }
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+          productRepositoryProvider.overrideWith((Ref ref) async => products),
+        ],
+        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('关联规格'), findsOneWidget);
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-unit-group-member-${other.stockUnitId}'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-unit-group-member-${box.stockUnitId}'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-unit-group-member-${product.stockUnitId}'),
+      ),
+      findsNothing,
+    );
+    expect(find.text('条码 BC-BOX · 箱'), findsOneWidget);
   });
 }

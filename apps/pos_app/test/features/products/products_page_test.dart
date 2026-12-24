@@ -6,16 +6,27 @@ import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/products/data/product_repository_provider.dart';
+import 'package:pos_app/features/products/product_detail_page.dart';
 import 'package:pos_app/features/products/products_page.dart';
 import 'package:pos_app/features/scanner/barcode_scan_capability.dart';
+import 'package:pos_app/features/stock/data/stock_repository.dart';
+import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
 
 void main() {
   late SqliteEventStore store;
   late ProductRepository repository;
+  late StockRepository stockRepository;
 
   setUp(() {
     store = SqliteEventStore(openInMemoryLedgerDatabase());
     repository = ProductRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+      clock: () => DateTime.utc(2026, 1, 2, 3, 4),
+    );
+    stockRepository = StockRepository(
       eventStore: store,
       projectionStore: SqliteProjectionStore(store),
       storeId: 'store-test',
@@ -30,6 +41,9 @@ void main() {
         overrides: [
           eventStoreProvider.overrideWith((Ref ref) async => store),
           productRepositoryProvider.overrideWith((Ref ref) async => repository),
+          stockRepositoryProvider.overrideWith(
+            (Ref ref) async => stockRepository,
+          ),
         ],
         child: const MaterialApp(home: ProductsPage()),
       ),
@@ -38,6 +52,9 @@ void main() {
   }
 
   testWidgets('商品建档、改价、价格历史与停用完整流程', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await pumpProductsPage(tester);
     expect(find.text('暂无商品'), findsOneWidget);
 
@@ -130,11 +147,6 @@ void main() {
       find.byKey(const ValueKey<String>('product-name-field')),
       '可口可乐 500ml',
     );
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey<String>('product-save-button')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
     await tester.ensureVisible(
       find.byKey(const ValueKey<String>('product-save-button')),
     );
@@ -153,7 +165,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('已停用'), findsWidgets);
+    expect(find.text('已停用'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('product-status-chip')),
+      findsOneWidget,
+    );
     expect(find.text('启用商品'), findsOneWidget);
 
     await tester.tap(
@@ -197,6 +213,9 @@ void main() {
         overrides: [
           eventStoreProvider.overrideWith((Ref ref) async => store),
           productRepositoryProvider.overrideWith((Ref ref) async => repository),
+          stockRepositoryProvider.overrideWith(
+            (Ref ref) async => stockRepository,
+          ),
           barcodeScanPlatformProvider.overrideWithValue(
             const BarcodeScanPlatform(isAndroid: true),
           ),
@@ -258,6 +277,68 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey<String>('product-sku-scan-button')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('商品详情状态只保留一处且以库存单位启用态为准', (WidgetTester tester) async {
+    final primary = repository.createProduct(
+      sku: 'SKU-001',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final box = stockRepository.createStockUnit(
+      productId: primary.productId,
+      barcode: 'SKU-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    stockRepository.deactivateStockUnit(primary.stockUnitId, reason: '手动停用');
+    stockRepository.deactivateStockUnit(box.stockUnitId, reason: '手动停用');
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          productRepositoryProvider.overrideWith((Ref ref) async => repository),
+          stockRepositoryProvider.overrideWith(
+            (Ref ref) async => stockRepository,
+          ),
+        ],
+        child: MaterialApp(
+          home: ProductDetailPage(productId: primary.productId),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('product-status-chip')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('product-status-chip')),
+        matching: find.text('已停用'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('启用'), findsNothing);
+    expect(find.text('在售'), findsNothing);
+    expect(find.text('启用商品'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('product-stock-unit-current')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(
+          ValueKey<String>('product-stock-unit-${primary.stockUnitId}'),
+        ),
+        matching: find.text('当前'),
+      ),
       findsOneWidget,
     );
   });
