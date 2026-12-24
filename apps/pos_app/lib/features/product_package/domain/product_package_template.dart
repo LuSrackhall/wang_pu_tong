@@ -33,7 +33,7 @@ const List<ProductPackageTemplateColumnGuide>
 productPackageTemplateColumnGuides = <ProductPackageTemplateColumnGuide>[
   ProductPackageTemplateColumnGuide(
     column: ProductPackageColumn.sku,
-    meaning: '商品唯一编码（SKU/条码），全店唯一，保留前导 0',
+    meaning: '商品唯一编码（条码），全店唯一，保留前导 0',
     requiredRule: '必填',
     formatRule: '1-64 个字符',
     example: '00123',
@@ -97,7 +97,7 @@ String buildProductPackageTemplate() {
   }
   buffer.writeln();
   buffer.writeln('1. 第一行为固定表头，请勿修改；数据从第二行开始，一行一个商品。');
-  buffer.writeln('2. SKU/条码 与 商品名称 为必填；分类留空默认「未分类」，单位留空默认「件」，状态留空默认「在售」。');
+  buffer.writeln('2. 条码 与 商品名称 为必填；分类留空默认「未分类」，单位留空默认「件」，状态留空默认「在售」。');
   buffer.writeln('3. 初始售价为新增行必填，须 ≥0 且最多两位小数（如 3.50）。');
   buffer.writeln('4. 请按示例行格式填写后，删除示例行与「填写说明」再导入。');
   return buffer.toString();

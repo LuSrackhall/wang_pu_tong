@@ -19,6 +19,8 @@ LedgerEvent _event(String type, Map<String, Object?> payload) {
 Map<String, Object?> _created({
   String stockUnitId = 'su-1',
   String productId = 'p-1',
+  String name = '测试商品',
+  String category = '测试分类',
   String barcode = '6901234567890',
   String unit = '瓶',
   int priceCents = 350,
@@ -26,6 +28,8 @@ Map<String, Object?> _created({
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
   'product_id': productId,
+  'name': name,
+  'category': category,
   'barcode': barcode,
   'unit': unit,
   'price_cents': priceCents,
@@ -86,6 +90,8 @@ void main() {
       final unit = projection.stockUnits.stockUnit('su-1');
       expect(unit, isNotNull);
       expect(unit!.productId, 'p-1');
+      expect(unit.name, '测试商品');
+      expect(unit.category, '测试分类');
       expect(unit.barcode, '6901234567890');
       expect(unit.unit, '瓶');
       expect(unit.priceCents, 350);
@@ -97,6 +103,61 @@ void main() {
         hasLength(1),
       );
     });
+
+    test('stock.unit.created 的 name/category 必填并可更新', () {
+      final projection = LedgerProjection.rebuild(<LedgerEvent>[
+        _event('stock.unit.created', _created()),
+        _event('stock.unit.updated', <String, Object?>{
+          'stock_unit_id': 'su-1',
+          'changed_fields': <Object?>[
+            <String, Object?>{'name': '新商品名'},
+            <String, Object?>{'category': '新分类'},
+          ],
+          'old_values': <String, Object?>{'name': '测试商品', 'category': '测试分类'},
+        }),
+      ]);
+      final unit = projection.stockUnits.stockUnit('su-1')!;
+      expect(unit.name, '新商品名');
+      expect(unit.category, '新分类');
+      expect(
+        () => LedgerProjection.rebuild(<LedgerEvent>[
+          _event('stock.unit.created', <String, Object?>{
+            'stock_unit_id': 'su-1',
+            'product_id': 'p-1',
+            'barcode': '6901234567890',
+            'unit': '瓶',
+            'price_cents': 350,
+            'operator_id': 'op-1',
+          }),
+        ]),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test(
+      'stock.unit.updated 改价记 StockUnitPriceChangeRecord（按 stock_unit_id）',
+      () {
+        final projection = LedgerProjection.rebuild(<LedgerEvent>[
+          _event('stock.unit.created', _created()),
+          _event('stock.unit.updated', <String, Object?>{
+            'stock_unit_id': 'su-1',
+            'changed_fields': <Object?>[
+              <String, Object?>{'price_cents': 400},
+            ],
+            'old_values': <String, Object?>{'price_cents': 350},
+            'effective_at': '2026-12-24T00:00:00.000Z',
+            'operator_id': 'op-2',
+          }),
+        ]);
+        final history = projection.stockUnits.priceHistory('su-1');
+        expect(history, hasLength(1));
+        expect(history.single.stockUnitId, 'su-1');
+        expect(history.single.oldPrice.cents, 350);
+        expect(history.single.newPrice.cents, 400);
+        expect(history.single.operatorId, 'op-2');
+        expect(projection.stockUnits.allPriceChanges, hasLength(1));
+      },
+    );
 
     test('同一 (barcode, unit) 全店唯一：重复创建显式报错', () {
       expect(
@@ -337,6 +398,150 @@ void main() {
       expect(conflict.requiredQty, 1);
       expect(conflict.reason, '库存不足');
       expect(conflict.eventId, isNotEmpty);
+    });
+
+    test('stock.unit.group.joined/left 组内平级互见、唯一归属与关系对称', () {
+      final events = <LedgerEvent>[
+        _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+        _event(
+          'stock.unit.created',
+          _created(stockUnitId: 'su-2', barcode: '690999', unit: '箱'),
+        ),
+        _event('stock.unit.group.joined', <String, Object?>{
+          'stock_unit_id': 'su-1',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        }),
+        _event('stock.unit.group.joined', <String, Object?>{
+          'stock_unit_id': 'su-2',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        }),
+      ];
+      final projection = LedgerProjection.rebuild(events);
+      expect(projection.stockUnits.stockUnit('su-1')!.groupId, 'group-1');
+      expect(projection.stockUnits.stockUnit('su-2')!.groupId, 'group-1');
+      expect(
+        projection.stockUnits.stockUnit('su-1')!.fieldVersions,
+        contains('group_id'),
+      );
+      expect(projection.stockUnits.stockUnitsForGroup('group-1'), hasLength(2));
+      expect(
+        projection.stockUnits.groupMembersFor('su-1').single.stockUnitId,
+        'su-2',
+      );
+      expect(
+        projection.stockUnits.groupMembersFor('su-2').single.stockUnitId,
+        'su-1',
+      );
+
+      final left = LedgerProjection.rebuild(<LedgerEvent>[
+        ...events,
+        _event('stock.unit.group.left', <String, Object?>{
+          'stock_unit_id': 'su-2',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        }),
+      ]);
+      expect(left.stockUnits.stockUnit('su-2')!.groupId, isNull);
+      expect(left.stockUnits.stockUnit('su-1')!.groupId, 'group-1');
+      expect(left.stockUnits.groupMembersFor('su-1'), isEmpty);
+    });
+
+    test('同款组唯一归属：已入组商品再加入另一组显式报错', () {
+      expect(
+        () => LedgerProjection.rebuild(<LedgerEvent>[
+          _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+          _event(
+            'stock.unit.created',
+            _created(stockUnitId: 'su-2', barcode: '690999'),
+          ),
+          _event('stock.unit.group.joined', <String, Object?>{
+            'stock_unit_id': 'su-1',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          }),
+          _event('stock.unit.group.joined', <String, Object?>{
+            'stock_unit_id': 'su-1',
+            'group_id': 'group-2',
+            'operator_id': 'op-1',
+          }),
+        ]),
+        throwsA(isA<StockUnitGroupException>()),
+      );
+      expect(
+        () => LedgerProjection.rebuild(<LedgerEvent>[
+          _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+          _event('stock.unit.group.joined', <String, Object?>{
+            'stock_unit_id': 'su-1',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          }),
+          _event('stock.unit.group.left', <String, Object?>{
+            'stock_unit_id': 'su-1',
+            'group_id': 'group-2',
+            'operator_id': 'op-1',
+          }),
+        ]),
+        throwsA(isA<StockUnitGroupException>()),
+      );
+    });
+
+    test('同组不等于拆箱方向：group 不派生 pair 或授权 stock.unpacked', () {
+      final grouped = LedgerProjection.rebuild(<LedgerEvent>[
+        _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+        _event('stock.unit.created', _created(stockUnitId: 'su-2', unit: '箱')),
+        _event('stock.unit.group.joined', <String, Object?>{
+          'stock_unit_id': 'su-1',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        }),
+        _event('stock.unit.group.joined', <String, Object?>{
+          'stock_unit_id': 'su-2',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        }),
+        _event('stock.moved', _moved('m1', 'su-2', 'in', 2)),
+      ]);
+      expect(grouped.stockUnits.pairs, isEmpty);
+      expect(grouped.stockUnits.hasActivePair('su-2', 'su-1'), isFalse);
+      expect(
+        () => LedgerProjection.rebuild(<LedgerEvent>[
+          _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+          _event(
+            'stock.unit.created',
+            _created(stockUnitId: 'su-2', unit: '箱'),
+          ),
+          _event('stock.unit.group.joined', <String, Object?>{
+            'stock_unit_id': 'su-1',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          }),
+          _event('stock.unit.group.joined', <String, Object?>{
+            'stock_unit_id': 'su-2',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          }),
+          _event('stock.moved', _moved('m1', 'su-2', 'in', 2)),
+          _event('stock.unpacked', _unpacked()),
+        ]),
+        throwsA(isA<StockUnitPairException>()),
+      );
+    });
+
+    test('stock.unit.group.joined 序列化往返保留 groupId', () {
+      final projection = LedgerProjection.rebuild(<LedgerEvent>[
+        _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+        _event('stock.unit.group.joined', <String, Object?>{
+          'stock_unit_id': 'su-1',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        }),
+      ]);
+      final restored = StockUnitProjection.fromJson(
+        projection.stockUnits.toJson(),
+      );
+      expect(restored.stockUnit('su-1')!.groupId, 'group-1');
     });
 
     test('stock.unpacked 拒绝负数 actual_qty，实点 0 必须带 note', () {

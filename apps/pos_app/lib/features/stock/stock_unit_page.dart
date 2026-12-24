@@ -7,7 +7,7 @@ import '../products/product_formatters.dart';
 import 'application/stock_controller.dart';
 import 'application/stock_unit_pair_suggestion.dart';
 
-/// 商品规格列表页：条码、单位、售价、启停。
+/// 同款组与拆箱搭配页：条码、单位、售价、启停与同组成员。
 class StockUnitPage extends ConsumerWidget {
   const StockUnitPage({super.key, required this.productId});
 
@@ -23,19 +23,21 @@ class StockUnitPage extends ConsumerWidget {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('规格')),
+      appBar: AppBar(title: const Text('同款组')),
       body: units.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (Object error, StackTrace stackTrace) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text('规格加载失败：$error', textAlign: TextAlign.center),
+            child: Text('同款组加载失败：$error', textAlign: TextAlign.center),
           ),
         ),
         data: (List<StockUnitRecord> list) => ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
           children: <Widget>[
             for (final StockUnitRecord unit in list) _StockUnitCard(unit: unit),
+            const Divider(height: 32),
+            _buildGroupSection(context, ref, list),
             const Divider(height: 32),
             _buildPairSection(context, ref, list, pairs),
           ],
@@ -45,8 +47,47 @@ class StockUnitPage extends ConsumerWidget {
         key: const ValueKey<String>('stock-unit-add-button'),
         onPressed: () => _openEditor(context, ref),
         icon: const Icon(Icons.add),
-        label: const Text('添加规格'),
+        label: const Text('添加同款组'),
       ),
+    );
+  }
+
+  Widget _buildGroupSection(
+    BuildContext context,
+    WidgetRef ref,
+    List<StockUnitRecord> units,
+  ) {
+    final String? groupId = units.isEmpty ? null : units.first.groupId;
+    final List<StockUnitRecord> members = groupId == null
+        ? const <StockUnitRecord>[]
+        : ref
+                  .watch(allStockUnitsProvider)
+                  .value
+                  ?.where((unit) => unit.groupId == groupId)
+                  .toList() ??
+              const <StockUnitRecord>[];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text('同款组成员', style: Theme.of(context).textTheme.titleMedium),
+        if (members.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text('尚未加入同款组，可在新建商品时从已有商品中选择'),
+          )
+        else
+          for (final StockUnitRecord member in members)
+            ListTile(
+              key: ValueKey<String>(
+                'stock-unit-group-member-${member.stockUnitId}',
+              ),
+              title: Text(member.name.isEmpty ? '未命名商品' : member.name),
+              subtitle: Text(
+                '条码 ${member.barcode} · ${member.unit} · '
+                '售价 ${formatMoney(member.price)}',
+              ),
+            ),
+      ],
     );
   }
 
@@ -94,13 +135,13 @@ class StockUnitPage extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
               children: <Widget>[
-                const Expanded(child: Text('还差一个规格，先点「添加规格」')),
+                const Expanded(child: Text('还差一个同款组商品，先点「添加同款组」')),
                 TextButton(
                   key: const ValueKey<String>(
                     'stock-unit-pair-add-spec-button',
                   ),
                   onPressed: () => _openEditor(context, ref),
-                  child: const Text('添加规格'),
+                  child: const Text('添加同款组'),
                 ),
               ],
             ),
@@ -511,7 +552,7 @@ class _StockUnitDialogState extends State<_StockUnitDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.unit == null ? '添加规格' : '编辑规格'),
+      title: Text(widget.unit == null ? '添加同款组' : '编辑同款组'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[

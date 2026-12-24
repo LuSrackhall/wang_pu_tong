@@ -59,22 +59,23 @@ GeneratedEventSet generateEventSet(int seed) {
       return event;
     }
 
-    final productIds = <String>[];
-    final productPrices = <String, num>{};
+    final stockUnitIds = <String>[];
+    final stockUnitPrices = <String, int>{};
     final productCount = 1 + random.nextInt(3);
     for (var productIndex = 0; productIndex < productCount; productIndex++) {
-      final productId = 'prod-$deviceIndex-$productIndex';
+      final stockUnitId = 'stock-unit-$deviceIndex-$productIndex';
       final initialPrice = 100 + random.nextInt(1901);
-      add('product.created', <String, Object?>{
-        'product_id': productId,
-        'sku': 'SKU-$deviceIndex-$productIndex',
+      add('stock.unit.created', <String, Object?>{
+        'stock_unit_id': stockUnitId,
+        'product_id': 'prod-$deviceIndex-$productIndex',
+        'barcode': 'SKU-$deviceIndex-$productIndex',
         'name': '属性商品 $deviceIndex-$productIndex',
         'category': 'property',
         'unit': '件',
-        'initial_price': initialPrice,
+        'price_cents': initialPrice,
       });
-      productIds.add(productId);
-      productPrices[productId] = initialPrice;
+      stockUnitIds.add(stockUnitId);
+      stockUnitPrices[stockUnitId] = initialPrice;
     }
 
     final shiftId = 'shift-$deviceIndex';
@@ -94,13 +95,14 @@ GeneratedEventSet generateEventSet(int seed) {
         final lines = <Map<String, Object?>>[];
         var total = 0;
         for (var lineIndex = 0; lineIndex < lineCount; lineIndex++) {
-          final productId = random.pick(productIds);
+          final productId = random.pick(stockUnitIds);
           final qty = 1 + random.nextInt(3);
           final unitPrice = 100 + random.nextInt(1901);
           final discount = random.nextInt(50);
           total += qty * unitPrice - discount;
           lines.add(<String, Object?>{
-            'product_id': productId,
+            'product_id': 'prod-$productId',
+            'stock_unit_id': productId,
             'sku': 'SKU-$productId',
             'name': '属性商品 $productId',
             'qty': qty,
@@ -129,7 +131,7 @@ GeneratedEventSet generateEventSet(int seed) {
         final direction = random.pick(<String>['in', 'out', 'adjust']);
         add('stock.moved', <String, Object?>{
           'movement_id': 'move-$deviceIndex-$opIndex',
-          'stock_unit_id': random.pick(productIds),
+          'stock_unit_id': random.pick(stockUnitIds),
           'direction': direction,
           'qty': 1 + random.nextInt(20),
           'reason': 'property',
@@ -137,7 +139,7 @@ GeneratedEventSet generateEventSet(int seed) {
         });
       } else if (roll < 80 && saleIds.isNotEmpty) {
         final originalSaleId = random.pick(saleIds);
-        final productId = random.pick(productIds);
+        final productId = random.pick(stockUnitIds);
         final qty = 1 + random.nextInt(2);
         final unitPrice = 100 + random.nextInt(1901);
         add('return.committed', <String, Object?>{
@@ -145,7 +147,8 @@ GeneratedEventSet generateEventSet(int seed) {
           'original_sale_id': originalSaleId,
           'lines': <Map<String, Object?>>[
             <String, Object?>{
-              'product_id': productId,
+              'product_id': 'prod-$productId',
+              'stock_unit_id': productId,
               'sku': 'SKU-$productId',
               'name': '属性商品 $productId',
               'qty': qty,
@@ -156,26 +159,20 @@ GeneratedEventSet generateEventSet(int seed) {
           'refund_method': random.pick(<String>['cash', 'wechat']),
           'operator_id': 'op-$deviceIndex',
         });
-      } else if (roll < 90) {
-        final productId = random.pick(productIds);
-        final oldPrice = productPrices[productId] ?? 100;
-        final newPrice = oldPrice + random.rangeInclusive(-50, 200);
-        add('price.changed', <String, Object?>{
-          'product_id': productId,
-          'old_price': oldPrice,
-          'new_price': newPrice,
-          'effective_at': at.toIso8601String(),
-          'operator_id': 'op-$deviceIndex',
-        });
-        productPrices[productId] = newPrice;
       } else {
-        final productId = random.pick(productIds);
-        add('product.updated', <String, Object?>{
-          'product_id': productId,
-          'changed_fields': <Object?>['name'],
-          'old_values': <String, Object?>{'name': '属性商品 $productId'},
-          'new_values': <String, Object?>{'name': '属性商品-$opIndex'},
+        final stockUnitId = random.pick(stockUnitIds);
+        final newPrice = (stockUnitPrices[stockUnitId] ?? 100) +
+            random.rangeInclusive(-50, 200);
+        add('stock.unit.updated', <String, Object?>{
+          'stock_unit_id': stockUnitId,
+          'changed_fields': <Object?>[
+            <String, Object?>{'price_cents': newPrice},
+          ],
+          'old_values': <String, Object?>{
+            'price_cents': stockUnitPrices[stockUnitId] ?? 100,
+          },
         });
+        stockUnitPrices[stockUnitId] = newPrice;
       }
     }
 

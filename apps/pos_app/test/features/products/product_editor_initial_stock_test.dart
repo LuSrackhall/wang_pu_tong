@@ -30,7 +30,10 @@ void main() {
     store.database.dispose();
   });
 
-  Future<void> pumpEditor(WidgetTester tester, {ProductRecord? product}) async {
+  Future<void> pumpEditor(
+    WidgetTester tester, {
+    StockUnitRecord? stockUnit,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -40,7 +43,7 @@ void main() {
             const BarcodeScanPlatform(),
           ),
         ],
-        child: MaterialApp(home: ProductEditorPage(product: product)),
+        child: MaterialApp(home: ProductEditorPage(stockUnit: stockUnit)),
       ),
     );
     await tester.pumpAndSettle();
@@ -84,12 +87,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
-    final ProductRecord product = repository.listProducts().single;
-    final String stockUnitId = repository
-        .listStockUnits()
-        .where((StockUnitRecord unit) => unit.productId == product.productId)
-        .single
-        .stockUnitId;
+    final String stockUnitId = repository.listStockUnits().single.stockUnitId;
     expect(
       SqliteProjectionStore(store).restore().inventory.stockFor(stockUnitId),
       12,
@@ -116,7 +114,7 @@ void main() {
 
     expect(
       store.eventsForDevice('device-test').map((event) => event.type),
-      <String>['product.created', 'stock.unit.created'],
+      <String>['stock.unit.created'],
     );
   });
 
@@ -156,18 +154,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('初始库存不能为负数'), findsOneWidget);
-    expect(repository.listProducts(), isEmpty);
+    expect(repository.listStockUnits(), isEmpty);
   });
 
   testWidgets('编辑商品时不显示「初始库存（可选）」字段', (WidgetTester tester) async {
-    final ProductRecord product = repository.createProduct(
+    final StockUnitRecord product = repository.createProduct(
       sku: 'SKU-001',
       name: '可口可乐',
       category: '饮料',
       unit: '瓶',
       initialPrice: Money.fromYuan(3.5),
     );
-    await pumpEditor(tester, product: product);
+    await pumpEditor(tester, stockUnit: product);
 
     expect(find.text('初始库存（可选）'), findsNothing);
   });

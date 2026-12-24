@@ -51,12 +51,12 @@ void main() {
       expect(result.initialPriceProvided, isTrue);
     });
 
-    test('EX-003 SKU 为空报「SKU/条码 必填」', () {
+    test('EX-003 SKU 为空报「条码 必填」', () {
       final ProductPackageRowValidation result = validateProductPackageRow(
         _row(3, sku: '   ', name: '可乐', initialPrice: '3.50'),
       );
       expect(result.isValid, isFalse);
-      expect(result.issues.single.text, '第 3 行：SKU/条码 必填');
+      expect(result.issues.single.text, '第 3 行：条码 必填');
     });
 
     test('EX-004 商品名称为空报「商品名称 必填」', () {
@@ -179,9 +179,9 @@ void main() {
       );
       expect(result.isValid, isFalse);
       expect(result.issues.length, 3);
-      expect(result.reason, 'SKU/条码 必填；商品名称 必填；初始售价 须 ≥0 且最多两位小数');
+      expect(result.reason, '条码 必填；商品名称 必填；初始售价 须 ≥0 且最多两位小数');
       expect(result.issues.first.lineNumber, 7);
-      expect(result.issues.first.text, '第 7 行：SKU/条码 必填');
+      expect(result.issues.first.text, '第 7 行：条码 必填');
     });
   });
 }

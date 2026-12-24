@@ -46,14 +46,15 @@ List<LedgerEvent> buildDemoEvents() {
     buildEvent(
       ordinal: 1,
       seq: 1,
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: <String, Object?>{
+        'stock_unit_id': 'stock-unit-1',
         'product_id': 'product-1',
-        'sku': 'SKU-1',
+        'barcode': 'SKU-1',
         'name': '测试商品',
         'category': 'test',
         'unit': '件',
-        'initial_price': 500,
+        'price_cents': 500,
       },
       occurredAt: t0,
     ),

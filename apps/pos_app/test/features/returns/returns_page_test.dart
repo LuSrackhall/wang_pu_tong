@@ -56,7 +56,7 @@ class _Harness {
   late final CheckoutRepository checkout;
   late final ReturnsRepository returns;
 
-  ProductRecord createProduct() {
+  StockUnitRecord createProduct() {
     return products.createProduct(
       sku: '690000000001',
       name: '可口可乐',
@@ -67,22 +67,19 @@ class _Harness {
     );
   }
 
-  StockUnitRecord stockUnitFor(ProductRecord product) => products
-      .listStockUnits()
-      .where((StockUnitRecord unit) => unit.productId == product.productId)
-      .single;
+  StockUnitRecord stockUnitFor(StockUnitRecord product) => product;
 
-  CommitSaleResult sell(ProductRecord product, {num qty = 2}) {
+  CommitSaleResult sell(StockUnitRecord product, {num qty = 2}) {
     final CartDraft draft = checkout.createDraft();
     final CartDraft populated = draft.copyWith(
       lines: <CheckoutLine>[
         CheckoutLine(
           productId: product.productId,
           stockUnitId: stockUnitFor(product).stockUnitId,
-          sku: product.sku,
+          sku: product.barcode,
           name: product.name,
           qty: qty,
-          unitPrice: product.currentPrice,
+          unitPrice: product.price,
         ),
       ],
     );

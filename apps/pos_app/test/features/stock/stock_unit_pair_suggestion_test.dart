@@ -11,6 +11,8 @@ StockUnitRecord _unit({
   return StockUnitRecord.fromJson(<String, Object?>{
     'stock_unit_id': id,
     'product_id': productId,
+    'name': '测试商品',
+    'category': '测试分类',
     'barcode': 'BC-$id',
     'unit': unit,
     'price_cents': 100,

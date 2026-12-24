@@ -37,28 +37,46 @@ LedgerEvent _event({
 }
 
 Map<String, Object?> _productPayload(
-  String productId, {
+  String stockUnitId, {
   num initialPrice = 10,
   String name = '测试商品',
 }) => <String, Object?>{
-  'product_id': productId,
-  'sku': 'SKU-$productId',
+  'stock_unit_id': stockUnitId,
+  'product_id': 'p-$stockUnitId',
+  'barcode': 'SKU-$stockUnitId',
   'name': name,
   'category': '食品',
   'unit': '个',
-  'initial_price': initialPrice,
+  'price_cents': (initialPrice * 100).round(),
 };
 
-Map<String, Object?> _pricePayload(
-  String productId, {
+Map<String, Object?> _stockUnitCreated(
+  String stockUnitId, {
+  num initialPrice = 10,
+  String barcode = 'SKU-1',
+  String name = '测试商品',
+}) => <String, Object?>{
+  'stock_unit_id': stockUnitId,
+  'product_id': 'p-$stockUnitId',
+  'barcode': barcode,
+  'name': name,
+  'category': '食品',
+  'unit': '个',
+  'price_cents': (initialPrice * 100).round(),
+  'operator_id': 'op-1',
+};
+
+Map<String, Object?> _stockUnitPriceUpdated(
+  String stockUnitId, {
   required num oldPrice,
   required num newPrice,
-  String effectiveAt = '2026-03-01T08:00:00Z',
 }) => <String, Object?>{
-  'product_id': productId,
-  'old_price': oldPrice,
-  'new_price': newPrice,
-  'effective_at': effectiveAt,
+  'stock_unit_id': stockUnitId,
+  'changed_fields': <Object?>[
+    <String, Object?>{'price_cents': (newPrice * 100).round()},
+  ],
+  'old_values': <String, Object?>{'price_cents': (oldPrice * 100).round()},
+  'effective_at': '2026-03-01T08:00:00Z',
   'operator_id': 'op-1',
 };
 
@@ -148,143 +166,119 @@ Map<String, Object?> _shiftClosePayload(
 
 void main() {
   group('商品与价格历史投影', () {
-    test('product.created 建立商品，price.changed 更新当前价并保留历史', () {
+    test('stock.unit.created 建立可售商品，stock.unit.updated 改价并保留历史', () {
       final projection = LedgerProjection.rebuild(<LedgerEvent>[
         _event(
-          type: 'product.created',
-          payload: _productPayload('p1', initialPrice: 10),
+          type: 'stock.unit.created',
+          payload: _stockUnitCreated('su-1', initialPrice: 10),
           seq: 1,
         ),
         _event(
-          type: 'price.changed',
-          payload: _pricePayload('p1', oldPrice: 10, newPrice: 12),
+          type: 'stock.unit.updated',
+          payload: _stockUnitPriceUpdated('su-1', oldPrice: 10, newPrice: 12),
           seq: 2,
         ),
         _event(
-          type: 'price.changed',
-          payload: _pricePayload('p1', oldPrice: 12, newPrice: 11.5),
+          type: 'stock.unit.updated',
+          payload: _stockUnitPriceUpdated('su-1', oldPrice: 12, newPrice: 11.5),
           seq: 3,
         ),
       ]);
 
-      final product = projection.products.product('p1');
-      expect(product, isNotNull);
-      expect(product!.sku, 'SKU-p1');
-      expect(product.name, '测试商品');
-      expect(product.currentPrice, Money.fromYuan(11.5));
+      final unit = projection.stockUnits.stockUnit('su-1');
+      expect(unit, isNotNull);
+      expect(unit!.barcode, 'SKU-1');
+      expect(unit.name, '测试商品');
+      expect(unit.priceCents, 1150);
 
-      final history = projection.products.priceHistory('p1');
+      final history = projection.stockUnits.priceHistory('su-1');
       expect(history, hasLength(2));
       expect(history[0].oldPrice, Money.fromYuan(10));
       expect(history[0].newPrice, Money.fromYuan(12));
       expect(history[1].newPrice, Money.fromYuan(11.5));
     });
 
-    test('product.updated 按字段级 LWW 合并并保留审计历史', () {
+    test('stock.unit.updated 按字段级 LWW 合并并联动商品视图', () {
       final projection = LedgerProjection.rebuild(<LedgerEvent>[
-        _event(type: 'product.created', payload: _productPayload('p1'), seq: 1),
         _event(
-          type: 'product.updated',
+          type: 'stock.unit.created',
+          payload: _productPayload('p1'),
+          seq: 1,
+        ),
+        _event(
+          type: 'stock.unit.updated',
           payload: <String, Object?>{
-            'product_id': 'p1',
-            'changed_fields': <Object?>['name', 'category'],
+            'stock_unit_id': 'p1',
+            'changed_fields': <Object?>[
+              <String, Object?>{'name': '新名称'},
+              <String, Object?>{'category': '饮料'},
+            ],
             'old_values': <String, Object?>{'name': '测试商品'},
-            'new_values': <String, Object?>{'name': '新名称', 'category': '饮料'},
           },
           seq: 2,
         ),
-        // 兼容旧 schema：没有 new_values 时只记录审计历史，不改当前值。
         _event(
-          type: 'product.updated',
+          type: 'stock.unit.deactivated',
           payload: <String, Object?>{
-            'product_id': 'p1',
-            'changed_fields': <Object?>['unit'],
-            'old_values': <String, Object?>{'unit': '个'},
+            'stock_unit_id': 'p1',
+            'reason': '',
           },
           seq: 3,
         ),
+        _event(
+          type: 'stock.unit.reactivated',
+          payload: <String, Object?>{'stock_unit_id': 'p1'},
+          seq: 4,
+        ),
       ]);
 
-      final product = projection.products.product('p1')!;
+      final unit = projection.stockUnits.stockUnit('p1')!;
+      expect(unit.name, '新名称');
+      expect(unit.category, '饮料');
+      expect(unit.active, isTrue);
+      final product = projection.products.product('p-p1')!;
       expect(product.name, '新名称');
       expect(product.category, '饮料');
-      expect(product.unit, '个');
-      expect(projection.products.updateHistory('p1'), hasLength(2));
-      expect(
-        projection.products.updateHistory('p1').first.oldValues['name'],
-        '测试商品',
-      );
+      expect(product.active, isTrue);
     });
 
-    test('allPriceChanges/allProductUpdates 按全局 HLC 排序', () {
-      Map<String, Object?> update(String productId, String name) =>
-          <String, Object?>{
-            'product_id': productId,
-            'changed_fields': <Object?>['name'],
-            'old_values': <String, Object?>{'name': '旧名称'},
-            'new_values': <String, Object?>{'name': name},
-          };
-
+    test('allPriceChanges 按全局 HLC 排序', () {
       final projection = LedgerProjection.rebuild(<LedgerEvent>[
         _event(
-          type: 'product.created',
-          payload: _productPayload('pA'),
+          type: 'stock.unit.created',
+          payload: _stockUnitCreated('pA'),
           seq: 1,
           at: _base.add(const Duration(minutes: 1)),
         ),
         _event(
-          type: 'product.created',
-          payload: _productPayload('pB'),
+          type: 'stock.unit.created',
+          payload: _stockUnitCreated('pB'),
           seq: 2,
           at: _base.add(const Duration(minutes: 2)),
         ),
         _event(
-          type: 'price.changed',
-          payload: _pricePayload('pA', oldPrice: 10, newPrice: 11),
+          type: 'stock.unit.updated',
+          payload: _stockUnitPriceUpdated('pA', oldPrice: 10, newPrice: 11),
           seq: 3,
           at: _base.add(const Duration(minutes: 3)),
         ),
         _event(
-          type: 'price.changed',
-          payload: _pricePayload('pB', oldPrice: 10, newPrice: 12),
+          type: 'stock.unit.updated',
+          payload: _stockUnitPriceUpdated('pB', oldPrice: 10, newPrice: 12),
           seq: 4,
           at: _base.add(const Duration(minutes: 4)),
         ),
         _event(
-          type: 'price.changed',
-          payload: _pricePayload('pA', oldPrice: 11, newPrice: 13),
+          type: 'stock.unit.updated',
+          payload: _stockUnitPriceUpdated('pA', oldPrice: 11, newPrice: 13),
           seq: 5,
           at: _base.add(const Duration(minutes: 5)),
-        ),
-        _event(
-          type: 'product.updated',
-          payload: update('pA', 'A1'),
-          seq: 6,
-          at: _base.add(const Duration(minutes: 6)),
-        ),
-        _event(
-          type: 'product.updated',
-          payload: update('pB', 'B1'),
-          seq: 7,
-          at: _base.add(const Duration(minutes: 7)),
-        ),
-        _event(
-          type: 'product.updated',
-          payload: update('pA', 'A2'),
-          seq: 8,
-          at: _base.add(const Duration(minutes: 8)),
         ),
       ]);
 
       expect(
-        projection.products.allPriceChanges
-            .map((record) => record.productId)
-            .toList(),
-        <String>['pA', 'pB', 'pA'],
-      );
-      expect(
-        projection.products.allProductUpdates
-            .map((record) => record.productId)
+        projection.stockUnits.allPriceChanges
+            .map((record) => record.stockUnitId)
             .toList(),
         <String>['pA', 'pB', 'pA'],
       );
@@ -511,8 +505,8 @@ void main() {
     test('相同事件集合无论输入顺序如何，重建结果一致', () {
       final events = <LedgerEvent>[
         _event(
-          type: 'product.created',
-          payload: _productPayload('p1', initialPrice: 10),
+          type: 'stock.unit.created',
+          payload: _stockUnitCreated('p1', initialPrice: 10),
           seq: 1,
         ),
         _event(
@@ -526,8 +520,8 @@ void main() {
           seq: 3,
         ),
         _event(
-          type: 'price.changed',
-          payload: _pricePayload('p1', oldPrice: 10, newPrice: 12),
+          type: 'stock.unit.updated',
+          payload: _stockUnitPriceUpdated('p1', oldPrice: 10, newPrice: 12),
           seq: 4,
         ),
       ];
@@ -544,22 +538,22 @@ void main() {
       expect(forward.snapshot().contentHash, reversed.snapshot().contentHash);
       expect(forward.snapshot().contentHash, shuffled.snapshot().contentHash);
       expect(forward.inventory.stockFor('p1'), 5);
-      expect(forward.products.product('p1')!.currentPrice, Money.fromYuan(12));
+      expect(forward.stockUnits.stockUnit('p1')!.priceCents, 1200);
       expect(forward.sales.grossSales, Money.fromYuan(30));
     });
 
     test('跨设备事件按 HLC 全序合并且结果确定', () {
       final events = <LedgerEvent>[
         _event(
-          type: 'product.created',
-          payload: _productPayload('p1', initialPrice: 10),
+          type: 'stock.unit.created',
+          payload: _stockUnitCreated('p1', initialPrice: 10),
           seq: 1,
           deviceId: 'device-a',
           at: DateTime.utc(2026, 3, 1, 8),
         ),
         _event(
-          type: 'price.changed',
-          payload: _pricePayload('p1', oldPrice: 10, newPrice: 13),
+          type: 'stock.unit.updated',
+          payload: _stockUnitPriceUpdated('p1', oldPrice: 10, newPrice: 13),
           seq: 1,
           deviceId: 'device-b',
           at: DateTime.utc(2026, 3, 1, 8, 0, 1),
@@ -577,7 +571,7 @@ void main() {
       final reversed = LedgerProjection.rebuild(events.reversed);
 
       expect(forward.snapshot().contentHash, reversed.snapshot().contentHash);
-      expect(forward.products.product('p1')!.currentPrice, Money.fromYuan(13));
+      expect(forward.stockUnits.stockUnit('p1')!.priceCents, 1300);
       expect(forward.inventory.stockFor('p1'), 2);
       expect(forward.versionVector, <String, int>{
         'device-a': 2,
@@ -601,13 +595,13 @@ void main() {
     test('快照恢复后回放尾部事件与全量重建一致', () {
       final events = <LedgerEvent>[
         _event(
-          type: 'product.created',
-          payload: _productPayload('p1', initialPrice: 10),
+          type: 'stock.unit.created',
+          payload: _stockUnitCreated('p1', initialPrice: 10),
           seq: 1,
         ),
         _event(
-          type: 'price.changed',
-          payload: _pricePayload('p1', oldPrice: 10, newPrice: 12),
+          type: 'stock.unit.updated',
+          payload: _stockUnitPriceUpdated('p1', oldPrice: 10, newPrice: 12),
           seq: 2,
         ),
         _event(
@@ -636,13 +630,13 @@ void main() {
       expect(restored.snapshot().contentHash, full.snapshot().contentHash);
       expect(restored.appliedEventCount, 5);
       expect(restored.inventory.stockFor('p1'), 5);
-      expect(restored.products.product('p1')!.currentPrice, Money.fromYuan(12));
+      expect(restored.stockUnits.stockUnit('p1')!.priceCents, 1200);
       expect(restored.sales.summary.netSales, Money.fromYuan(20));
     });
 
     test('投影快照 JSON 往返保持内容哈希一致', () {
       final projection = LedgerProjection.rebuild(<LedgerEvent>[
-        _event(type: 'product.created', payload: _productPayload('p1'), seq: 1),
+        _event(type: 'stock.unit.created', payload: _productPayload('p1'), seq: 1),
         _event(
           type: 'stock.moved',
           payload: _stockPayload('m1', 'p1', 'in', 3),
@@ -660,7 +654,7 @@ void main() {
     test('1 万条事件投影重建 ≤ 2 秒', () {
       final events = <LedgerEvent>[
         _event(
-          type: 'product.created',
+          type: 'stock.unit.created',
           payload: _productPayload('p1'),
           seq: 1,
           at: DateTime.utc(2026, 1, 1),

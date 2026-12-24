@@ -54,11 +54,12 @@ Map<String, Object?> _movementPayload(int index) => <String, Object?>{
 Map<String, Object?> _productPayload({String productId = 'product-1'}) =>
     <String, Object?>{
       'product_id': productId,
-      'sku': 'SKU-$productId',
+      'stock_unit_id': 'stock-unit-$productId',
+      'barcode': 'SKU-$productId',
       'name': '可乐',
       'category': '饮料',
       'unit': '瓶',
-      'initial_price': 3.5,
+      'price_cents': 350,
     };
 
 Map<String, Object?> _shiftPayload({String shiftId = 'shift-1'}) =>
@@ -143,7 +144,7 @@ Future<String> _exportStoreOneBackup(_FakeBackupFileService fileService) async {
   sourceStore.appendNew(
     storeId: 'store-1',
     deviceId: 'device-a',
-    type: 'product.created',
+    type: 'stock.unit.created',
     payload: _productPayload(),
   );
   final exported = await BackupService(
@@ -170,14 +171,15 @@ void main() {
     sourceStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: <String, Object?>{
         'product_id': 'product-1',
-        'sku': 'SKU-1',
+        'barcode': 'SKU-1',
+        'stock_unit_id': 'stock-unit-1',
         'name': '可乐',
         'category': '饮料',
         'unit': '瓶',
-        'initial_price': 3.5,
+        'price_cents': 350,
       },
     );
     for (var index = 0; index < 2; index++) {
@@ -340,7 +342,7 @@ void main() {
     targetStore.appendNew(
       storeId: BackupService.placeholderStoreId,
       deviceId: 'device-b',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(productId: 'local-product'),
     );
 
@@ -402,7 +404,7 @@ void main() {
     targetStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-b',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(productId: 'local-product'),
     );
 
@@ -427,7 +429,7 @@ void main() {
     sourceStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(),
     );
     final exported = await BackupService(
@@ -467,7 +469,7 @@ void main() {
     sourceStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(),
     );
     final exported = await BackupService(

@@ -60,7 +60,7 @@ void main() {
         find.byKey(const ValueKey<String>('stock-unit-pair-add-button')),
         findsNothing,
       );
-      expect(find.text('还差一个规格，先点「添加规格」'), findsOneWidget);
+      expect(find.text('还差一个同款组商品，先点「添加同款组」'), findsOneWidget);
       await createStockUnitViaUi(
         tester,
         barcode: _barcodeBox,

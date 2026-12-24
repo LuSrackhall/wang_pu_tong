@@ -1,86 +1,83 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
+import '../../stock/application/stock_controller.dart';
 import '../data/product_repository.dart';
 import '../data/product_repository_provider.dart';
 
-/// 商品目录状态与写操作入口。
-class ProductCatalogController extends AsyncNotifier<List<ProductRecord>> {
+/// 可售商品（库存单位）目录状态与写操作入口。
+class ProductCatalogController extends AsyncNotifier<List<StockUnitRecord>> {
   @override
-  Future<List<ProductRecord>> build() async {
+  Future<List<StockUnitRecord>> build() async {
     final repository = await ref.watch(productRepositoryProvider.future);
-    return repository.listProducts();
+    return repository.listStockUnits();
   }
 
-  Future<ProductRecord> createProduct({
-    required String sku,
+  Future<StockUnitRecord> createStockUnit({
     required String name,
     required String category,
+    required String barcode,
     required String unit,
-    required Money initialPrice,
+    required Money price,
     num initialStock = 0,
   }) async {
     final repository = await ref.read(productRepositoryProvider.future);
-    final product = repository.createProduct(
-      sku: sku,
+    final record = repository.createProduct(
+      sku: barcode,
       name: name,
       category: category,
       unit: unit,
-      initialPrice: initialPrice,
+      initialPrice: price,
       initialStock: initialStock,
     );
     _reload(repository);
-    return product;
+    ref.invalidate(stockProvider);
+    return record;
   }
 
-  Future<ProductRecord> updateProduct({
+  Future<List<StockUnitRecord>> updateProduct({
     required String productId,
-    required String sku,
-    required String name,
-    required String category,
-    required String unit,
+    String? name,
+    String? category,
+    bool? active,
+    String? operatorId,
   }) async {
     final repository = await ref.read(productRepositoryProvider.future);
-    final product = repository.updateProduct(
+    final record = repository.updateProduct(
       productId: productId,
-      sku: sku,
       name: name,
       category: category,
-      unit: unit,
-    );
-    _reload(repository);
-    return product;
-  }
-
-  Future<ProductRecord> setActive(String productId, bool active) async {
-    final repository = await ref.read(productRepositoryProvider.future);
-    final product = repository.setActive(productId, active);
-    _reload(repository);
-    return product;
-  }
-
-  Future<ProductRecord> changePrice({
-    required String productId,
-    required Money newPrice,
-    required String operatorId,
-  }) async {
-    final repository = await ref.read(productRepositoryProvider.future);
-    final product = repository.changePrice(
-      productId: productId,
-      newPrice: newPrice,
+      active: active,
       operatorId: operatorId,
     );
     _reload(repository);
-    return product;
+    ref.invalidate(stockProvider);
+    return record;
+  }
+
+  Future<List<StockUnitRecord>> setActive(
+    String productId,
+    bool active, {
+    String? operatorId,
+  }) async {
+    final repository = await ref.read(productRepositoryProvider.future);
+    final record = repository.setActive(
+      productId,
+      active,
+      operatorId: operatorId,
+    );
+    _reload(repository);
+    ref.invalidate(stockProvider);
+    return record;
   }
 
   void _reload(ProductRepository repository) {
-    state = AsyncData<List<ProductRecord>>(repository.listProducts());
+    state = AsyncData<List<StockUnitRecord>>(repository.listStockUnits());
   }
 }
 
 final productCatalogProvider =
-    AsyncNotifierProvider<ProductCatalogController, List<ProductRecord>>(
+    AsyncNotifierProvider<ProductCatalogController, List<StockUnitRecord>>(
       ProductCatalogController.new,
     );
 
@@ -90,6 +87,7 @@ final productDetailProvider = FutureProvider.family<ProductDetail?, String>((
   String productId,
 ) async {
   ref.watch(productCatalogProvider);
+  ref.invalidate(stockProvider);
   final repository = await ref.watch(productRepositoryProvider.future);
   return repository.productDetail(productId);
 });

@@ -49,7 +49,7 @@ class _Harness {
   late final CheckoutRepository checkout;
   late final ReturnsRepository returns;
 
-  ProductRecord createProduct({
+  StockUnitRecord createProduct({
     String sku = '690000000001',
     String name = '可口可乐',
     Money price = const Money.cents(1000),
@@ -65,13 +65,10 @@ class _Harness {
     );
   }
 
-  StockUnitRecord stockUnitFor(ProductRecord product) => products
-      .listStockUnits()
-      .where((StockUnitRecord unit) => unit.productId == product.productId)
-      .single;
+  StockUnitRecord stockUnitFor(StockUnitRecord product) => product;
 
   CommitSaleResult sell(
-    ProductRecord product, {
+    StockUnitRecord product, {
     num qty = 1,
     Money discount = Money.zero,
     String operatorId = '店员',
@@ -82,10 +79,10 @@ class _Harness {
         CheckoutLine(
           productId: product.productId,
           stockUnitId: stockUnitFor(product).stockUnitId,
-          sku: product.sku,
+          sku: product.barcode,
           name: product.name,
           qty: qty,
-          unitPrice: product.currentPrice,
+          unitPrice: product.price,
           discount: discount,
         ),
       ],
@@ -422,7 +419,7 @@ void main() {
           CheckoutLine(
             productId: product.productId,
             stockUnitId: harness.stockUnitFor(product).stockUnitId,
-            sku: product.sku,
+            sku: product.barcode,
             name: product.name,
             qty: 1,
             unitPrice: Money.fromYuan(10),
@@ -430,7 +427,7 @@ void main() {
           CheckoutLine(
             productId: product.productId,
             stockUnitId: harness.stockUnitFor(product).stockUnitId,
-            sku: product.sku,
+            sku: product.barcode,
             name: product.name,
             qty: 1,
             unitPrice: Money.fromYuan(10),
@@ -509,7 +506,7 @@ void main() {
           'lines': <Object?>[
             <String, Object?>{
               'product_id': product.productId,
-              'sku': product.sku,
+              'sku': product.barcode,
               'name': product.name,
               'qty': 1,
               'unit_price': 10,
@@ -517,7 +514,7 @@ void main() {
             },
             <String, Object?>{
               'product_id': product.productId,
-              'sku': product.sku,
+              'sku': product.barcode,
               'name': product.name,
               'qty': 1,
               'unit_price': 10,
@@ -542,7 +539,7 @@ void main() {
           'lines': <Object?>[
             <String, Object?>{
               'product_id': product.productId,
-              'sku': product.sku,
+              'sku': product.barcode,
               'name': product.name,
               'qty': 1,
               'unit_price': 10,

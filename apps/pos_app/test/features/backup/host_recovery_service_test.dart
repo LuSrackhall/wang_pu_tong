@@ -61,11 +61,12 @@ Map<String, Object?> _movementPayload(int index) => <String, Object?>{
 
 Map<String, Object?> _productPayload() => <String, Object?>{
   'product_id': 'product-1',
-  'sku': 'SKU-1',
+  'barcode': 'SKU-1',
+        'stock_unit_id': 'stock-unit-1',
   'name': '可乐',
   'category': '饮料',
   'unit': '瓶',
-  'initial_price': 3.5,
+  'price_cents': 350,
 };
 
 StoreConfig _storeHostConfig() => StoreConfig(
@@ -86,7 +87,7 @@ Future<String> _exportSourceBackup(
   sourceStore.appendNew(
     storeId: 'store-1',
     deviceId: 'device-old-host',
-    type: 'product.created',
+    type: 'stock.unit.created',
     payload: _productPayload(),
   );
   for (var index = 0; index < movementCount; index++) {
@@ -248,7 +249,7 @@ void main() {
     targetStore.appendNew(
       storeId: BackupService.placeholderStoreId,
       deviceId: 'device-new-host',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(),
     );
 
@@ -283,7 +284,7 @@ void main() {
     store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(),
     );
 
@@ -380,7 +381,7 @@ void main() {
     sourceStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-old-host',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(),
     );
     final exported = await HostRecoveryService(

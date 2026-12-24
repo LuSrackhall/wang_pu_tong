@@ -73,7 +73,7 @@ void main() {
     test('默认导出全部商品且包含停用商品（状态列标明）', () {
       final repository = _repositoryWithProducts();
       final export = buildProductPackageExport(
-        repository.listProducts(),
+        repository.listStockUnits(),
         now: DateTime.utc(2026, 12, 16, 2, 3, 4),
         appVersion: '9.9.9',
       );
@@ -90,7 +90,7 @@ void main() {
 
     test('CSV 以 UTF-8 BOM 开头且首行为固定表头', () {
       final repository = _repositoryWithProducts();
-      final export = buildProductPackageExport(repository.listProducts());
+      final export = buildProductPackageExport(repository.listStockUnits());
 
       expect(export.csv.startsWith('﻿'), isTrue);
       final String firstLine = export.csv
@@ -105,7 +105,7 @@ void main() {
       () {
         final repository = _repositoryWithProducts();
         final export = buildProductPackageExport(
-          repository.listProducts(),
+          repository.listStockUnits(),
           now: DateTime.utc(2026, 12, 16, 2, 3, 4),
           appVersion: '1.2.3',
         );
@@ -135,9 +135,9 @@ void main() {
     test('当前筛选只导出筛选命中的商品', () {
       final repository = _repositoryWithProducts();
       final export = buildProductPackageExport(
-        repository.listProducts(),
+        repository.listStockUnits(),
         scope: ProductPackageExportScope.currentFilter,
-        filter: (ProductRecord product) => product.category == '饮料',
+        filter: (StockUnitRecord unit) => unit.category == '饮料',
       );
 
       expect(export.count, 3);
@@ -148,17 +148,17 @@ void main() {
       );
     });
 
-    test('选中只导出选中的 productId', () {
+    test('选中只导出选中的 stockUnitId', () {
       final repository = _repositoryWithProducts();
-      final List<ProductRecord> all = repository.listProducts();
+      final List<StockUnitRecord> all = repository.listStockUnits();
       final String selectedId = all
-          .firstWhere((ProductRecord product) => product.sku == 'A-01')
-          .productId;
+          .firstWhere((StockUnitRecord unit) => unit.barcode == 'A-01')
+          .stockUnitId;
 
       final export = buildProductPackageExport(
         all,
         scope: ProductPackageExportScope.selected,
-        selectedProductIds: <String>{selectedId},
+        selectedStockUnitIds: <String>{selectedId},
       );
 
       expect(export.count, 1);
@@ -169,7 +169,7 @@ void main() {
   group('导出内容边界', () {
     test('导出只含公开字段，不含内部字段或经营数据', () {
       final repository = _repositoryWithProducts();
-      final export = buildProductPackageExport(repository.listProducts());
+      final export = buildProductPackageExport(repository.listStockUnits());
 
       final Map<String, Object?> envelope =
           jsonDecode(export.json) as Map<String, Object?>;
@@ -201,7 +201,7 @@ void main() {
 
     test('初始售价列取 currentPrice 并固定两位小数', () {
       final repository = _repositoryWithProducts();
-      final export = buildProductPackageExport(repository.listProducts());
+      final export = buildProductPackageExport(repository.listStockUnits());
       final result = parseProductPackageCsv(export.csv);
 
       expect(_rowBySku(result, 'A-02')['initial_price'], '12.25');
@@ -212,7 +212,7 @@ void main() {
   group('往返一致', () {
     test('导出 CSV 再解析得到相同商品资料', () {
       final repository = _repositoryWithProducts();
-      final export = buildProductPackageExport(repository.listProducts());
+      final export = buildProductPackageExport(repository.listStockUnits());
       final result = parseProductPackageCsv(export.csv);
 
       final Map<String, Map<String, String>> exported =
@@ -240,8 +240,8 @@ void main() {
 
     test('同一商品集合重复导出内容哈希稳定', () {
       final repository = _repositoryWithProducts();
-      final first = buildProductPackageExport(repository.listProducts());
-      final second = buildProductPackageExport(repository.listProducts());
+      final first = buildProductPackageExport(repository.listStockUnits());
+      final second = buildProductPackageExport(repository.listStockUnits());
       expect(first.manifest.contentHash, second.manifest.contentHash);
     });
   });
@@ -256,7 +256,7 @@ void main() {
       );
 
       final result = await service.export(
-        products: repository.listProducts(),
+        products: repository.listStockUnits(),
         storeId: 'abcdef1234567890',
       );
 
@@ -276,7 +276,7 @@ void main() {
       );
 
       await service.export(
-        products: repository.listProducts(),
+        products: repository.listStockUnits(),
         storeId: '',
         share: false,
       );

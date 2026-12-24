@@ -66,8 +66,8 @@ class ProductPackageImportResult {
 
 /// 商品档案包确认导入服务。
 ///
-/// 负责把预检结果落到事件账本：新增行走 `product.created`、更新行走
-/// `product.updated`，同批 `appendBatch` 单事务；按 `content_hash` 幂等，
+/// 负责把预检结果落到事件账本：新增行走 `stock.unit.created`、更新行走
+/// `stock.unit.updated`，同批 `appendBatch` 单事务；按 `content_hash` 幂等，
 /// 同内容文件重复导入直接返回「新增 0、全重复」，不写任何事件。
 class ProductPackageImportService {
   ProductPackageImportService({
@@ -91,8 +91,8 @@ class ProductPackageImportService {
     return ProductPackagePreview.build(
       rows: rows,
       existingProducts: <ProductPackageExistingProduct>[
-        for (final ProductRecord product in _repository.listProducts())
-          ProductPackageExistingProduct(sku: product.sku),
+        for (final StockUnitRecord unit in _repository.listStockUnits())
+          ProductPackageExistingProduct(sku: unit.barcode),
       ],
       existingAction: existingAction,
       importedBatchHashes: _importedContentHashes(),
@@ -184,8 +184,8 @@ class ProductPackageImportService {
     return ProductPackagePreview.build(
       rows: preview.rows.map((ProductPackagePreviewRow row) => row.row),
       existingProducts: <ProductPackageExistingProduct>[
-        for (final ProductRecord product in _repository.listProducts())
-          ProductPackageExistingProduct(sku: product.sku),
+        for (final StockUnitRecord unit in _repository.listStockUnits())
+          ProductPackageExistingProduct(sku: unit.barcode),
       ],
       existingAction: preview.existingAction,
       importedBatchHashes: _importedContentHashes(),

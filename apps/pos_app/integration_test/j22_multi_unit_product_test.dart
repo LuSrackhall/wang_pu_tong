@@ -2,7 +2,7 @@
 //
 // 走真实 App（app.main()）与真实 SQLite 账本（getApplicationSupportDirectory 下
 // wang_pu_tong_ledger.db），不 override 任何 provider。
-// 覆盖 LLM 用户视角 E2E #151 的「建议固化的路径」：商品 Tab → 新建商品（SKU
+// 覆盖 LLM 用户视角 E2E #151 的「建议固化的路径」：商品 Tab → 新建商品（条码
 // 6900000000011、矿泉水、单位瓶、初始售价 2、初始库存 24）→ 保存 → 商品详情 →
 // 管理规格 → 添加规格（条码 6900000000028、单位箱、售价 48）→ 保存 → 列表出现
 // 「条码 6900000000028 · 箱」及「售价 ¥48.00」。
@@ -36,7 +36,7 @@ void main() {
     });
 
     await driver.step(
-      '商品 Tab 新建商品：SKU 6900000000011、矿泉水、单位 瓶、初始售价 2、初始库存 24',
+      '商品 Tab 新建商品：条码 6900000000011、矿泉水、单位 瓶、初始售价 2、初始库存 24',
       () async {
         await createProductViaUi(
           tester,
@@ -58,14 +58,14 @@ void main() {
     );
 
     await driver.step(
-      '商品详情 → 管理规格 → 添加规格（条码 6900000000028、单位 箱、售价 48）',
+      '商品详情 → 管理同款组 → 添加同款组（条码 6900000000028、单位 箱、售价 48）',
       () async {
         await tapByText(tester, _productName);
         await pumpUntilVisible(
           tester,
           find.byKey(const ValueKey<String>('product-stock-units-manage')),
         );
-        expect(find.text('管理规格'), findsOneWidget);
+        expect(find.text('管理同款组'), findsOneWidget);
         await tapByKey(tester, 'product-stock-units-manage');
         await pumpUntilVisible(
           tester,

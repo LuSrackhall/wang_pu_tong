@@ -32,7 +32,7 @@ void main() {
 
   Future<void> pumpEditor(
     WidgetTester tester, {
-    ProductRecord? product,
+    StockUnitRecord? stockUnit,
     String? initialSku,
   }) async {
     await tester.pumpWidget(
@@ -45,7 +45,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          home: ProductEditorPage(product: product, initialSku: initialSku),
+          home: ProductEditorPage(stockUnit: stockUnit, initialSku: initialSku),
         ),
       ),
     );
@@ -76,7 +76,7 @@ void main() {
   });
 
   testWidgets('编辑模式不受 initialSku 影响，仍用商品自身 SKU', (WidgetTester tester) async {
-    final ProductRecord product = repository.createProduct(
+    final StockUnitRecord product = repository.createProduct(
       sku: 'SKU-OLD',
       name: '已有商品',
       category: '饮料',
@@ -84,7 +84,7 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
 
-    await pumpEditor(tester, product: product, initialSku: 'SKU-NEW');
+    await pumpEditor(tester, stockUnit: product, initialSku: 'SKU-NEW');
 
     expect(fieldText(tester, 'product-sku-field'), 'SKU-OLD');
     expect(fieldText(tester, 'product-name-field'), '已有商品');
@@ -94,7 +94,7 @@ void main() {
   testWidgets('新建保存成功经 Navigator.pop 回传 ProductRecord', (
     WidgetTester tester,
   ) async {
-    ProductRecord? popped;
+    StockUnitRecord? popped;
 
     await tester.pumpWidget(
       ProviderScope(
@@ -111,8 +111,8 @@ void main() {
               child: TextButton(
                 key: const ValueKey<String>('open-editor'),
                 onPressed: () async {
-                  popped = await Navigator.of(context).push<ProductRecord>(
-                    MaterialPageRoute<ProductRecord>(
+                  popped = await Navigator.of(context).push<StockUnitRecord>(
+                    MaterialPageRoute<StockUnitRecord>(
                       builder: (_) =>
                           const ProductEditorPage(initialSku: 'NEW-SKU'),
                     ),
@@ -141,14 +141,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(popped, isNotNull);
-    expect(popped!.sku, 'NEW-SKU');
+    expect(popped!.barcode, 'NEW-SKU');
     expect(popped!.name, '新建商品');
-    expect(popped!.currentPrice, Money.fromYuan(9.9));
-    expect(repository.listProducts(), hasLength(1));
+    expect(popped!.priceCents, 990);
+    expect(repository.listStockUnits(), hasLength(1));
   });
 
   testWidgets('新建取消返回 null 且不创建商品', (WidgetTester tester) async {
-    ProductRecord? popped;
+    StockUnitRecord? popped;
     bool returned = false;
 
     await tester.pumpWidget(
@@ -166,8 +166,8 @@ void main() {
               child: TextButton(
                 key: const ValueKey<String>('open-editor'),
                 onPressed: () async {
-                  popped = await Navigator.of(context).push<ProductRecord>(
-                    MaterialPageRoute<ProductRecord>(
+                  popped = await Navigator.of(context).push<StockUnitRecord>(
+                    MaterialPageRoute<StockUnitRecord>(
                       builder: (_) =>
                           const ProductEditorPage(initialSku: 'CANCEL-SKU'),
                     ),
@@ -192,14 +192,14 @@ void main() {
   });
 
   testWidgets('编辑保存分支返回 null', (WidgetTester tester) async {
-    final ProductRecord product = repository.createProduct(
+    final StockUnitRecord product = repository.createProduct(
       sku: 'SKU-OLD',
       name: '已有商品',
       category: '饮料',
       unit: '瓶',
       initialPrice: Money.fromYuan(3.5),
     );
-    ProductRecord? popped;
+    StockUnitRecord? popped;
     bool returned = false;
 
     await tester.pumpWidget(
@@ -217,9 +217,9 @@ void main() {
               child: TextButton(
                 key: const ValueKey<String>('open-editor'),
                 onPressed: () async {
-                  popped = await Navigator.of(context).push<ProductRecord>(
-                    MaterialPageRoute<ProductRecord>(
-                      builder: (_) => ProductEditorPage(product: product),
+                  popped = await Navigator.of(context).push<StockUnitRecord>(
+                    MaterialPageRoute<StockUnitRecord>(
+                      builder: (_) => ProductEditorPage(stockUnit: product),
                     ),
                   );
                   returned = true;

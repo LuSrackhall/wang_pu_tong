@@ -25,11 +25,11 @@ enum LedgerEventType {
   stockUnitCreated('stock.unit.created', 1),
   stockUnitUpdated('stock.unit.updated', 1),
   stockUnitDeactivated('stock.unit.deactivated', 1),
+  stockUnitReactivated('stock.unit.reactivated', 1),
   stockUnitPairCreated('stock.unit.pair.created', 1),
   stockUnitPairRemoved('stock.unit.pair.removed', 1),
-  productCreated('product.created', 1),
-  productUpdated('product.updated', 1),
-  priceChanged('price.changed', 1),
+  stockUnitGroupJoined('stock.unit.group.joined', 1),
+  stockUnitGroupLeft('stock.unit.group.left', 1),
   shiftOpened('shift.opened', 1),
   shiftClosed('shift.closed', 1),
   storeSettingsUpdated('store.settings_updated', 1);
@@ -378,6 +378,8 @@ abstract final class EventSchemaRegistry {
       fields: <String, PayloadField>{
         'stock_unit_id': PayloadField(PayloadFieldKind.string),
         'product_id': PayloadField(PayloadFieldKind.string),
+        'name': PayloadField(PayloadFieldKind.string),
+        'category': PayloadField(PayloadFieldKind.string),
         'barcode': PayloadField(PayloadFieldKind.string),
         'unit': PayloadField(PayloadFieldKind.string),
         'price_cents': PayloadField(PayloadFieldKind.integer),
@@ -415,45 +417,26 @@ abstract final class EventSchemaRegistry {
         'reason': PayloadField(PayloadFieldKind.string),
       },
     ),
-    LedgerEventType.productCreated: EventPayloadSchema(
-      eventType: LedgerEventType.productCreated,
+    LedgerEventType.stockUnitGroupJoined: EventPayloadSchema(
+      eventType: LedgerEventType.stockUnitGroupJoined,
       fields: <String, PayloadField>{
-        'product_id': PayloadField(PayloadFieldKind.string),
-        'sku': PayloadField(PayloadFieldKind.string),
-        'name': PayloadField(PayloadFieldKind.string),
-        'category': PayloadField(PayloadFieldKind.string),
-        'unit': PayloadField(PayloadFieldKind.string),
-        'initial_price': PayloadField(PayloadFieldKind.number),
-        'initial_price_cents': PayloadField(
-          PayloadFieldKind.integer,
-          required: false,
-        ),
-      },
-    ),
-    LedgerEventType.productUpdated: EventPayloadSchema(
-      eventType: LedgerEventType.productUpdated,
-      fields: <String, PayloadField>{
-        'product_id': PayloadField(PayloadFieldKind.string),
-        'changed_fields': PayloadField(PayloadFieldKind.list),
-        'old_values': PayloadField(PayloadFieldKind.map),
-      },
-    ),
-    LedgerEventType.priceChanged: EventPayloadSchema(
-      eventType: LedgerEventType.priceChanged,
-      fields: <String, PayloadField>{
-        'product_id': PayloadField(PayloadFieldKind.string),
-        'old_price': PayloadField(PayloadFieldKind.number),
-        'old_price_cents': PayloadField(
-          PayloadFieldKind.integer,
-          required: false,
-        ),
-        'new_price': PayloadField(PayloadFieldKind.number),
-        'new_price_cents': PayloadField(
-          PayloadFieldKind.integer,
-          required: false,
-        ),
-        'effective_at': PayloadField(PayloadFieldKind.string),
+        'stock_unit_id': PayloadField(PayloadFieldKind.string),
+        'group_id': PayloadField(PayloadFieldKind.string),
         'operator_id': PayloadField(PayloadFieldKind.string),
+      },
+    ),
+    LedgerEventType.stockUnitGroupLeft: EventPayloadSchema(
+      eventType: LedgerEventType.stockUnitGroupLeft,
+      fields: <String, PayloadField>{
+        'stock_unit_id': PayloadField(PayloadFieldKind.string),
+        'group_id': PayloadField(PayloadFieldKind.string),
+        'operator_id': PayloadField(PayloadFieldKind.string),
+      },
+    ),
+    LedgerEventType.stockUnitReactivated: EventPayloadSchema(
+      eventType: LedgerEventType.stockUnitReactivated,
+      fields: <String, PayloadField>{
+        'stock_unit_id': PayloadField(PayloadFieldKind.string),
       },
     ),
     LedgerEventType.shiftOpened: EventPayloadSchema(

@@ -218,8 +218,8 @@ void main() {
       expect(find.textContaining('授权人'), findsNothing);
       expect(find.text('备注：实点 10 盒'), findsOneWidget);
       expect(find.text('商品：$_productName'), findsOneWidget);
-      expect(find.text('源规格：$_barcodeTiao · 条'), findsOneWidget);
-      expect(find.text('目标规格：$_barcodeBox · 盒'), findsOneWidget);
+      expect(find.text('源商品：$_barcodeTiao · 条'), findsOneWidget);
+      expect(find.text('目标商品：$_barcodeBox · 盒'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
     });

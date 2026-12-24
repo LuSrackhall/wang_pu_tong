@@ -63,9 +63,7 @@ void main() {
         .where((StockUnitRecord unit) => unit.productId == product.productId)
         .single;
     final populated = draft.copyWith(
-      lines: <CheckoutLine>[
-        CheckoutLine.fromStockUnit(stockUnit, product, qty: 2),
-      ],
+      lines: <CheckoutLine>[CheckoutLine.fromStockUnit(stockUnit, qty: 2)],
     );
     checkout.saveDraft(populated);
     final commit = checkout.commitSale(

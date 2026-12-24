@@ -41,10 +41,10 @@ class ProductPackageExportService {
 
   /// 保存导出文件，返回落盘结果；可选随后调用系统分享。
   Future<ProductPackageExportResult> export({
-    required List<ProductRecord> products,
+    required List<StockUnitRecord> products,
     ProductPackageExportScope scope = ProductPackageExportScope.all,
-    bool Function(ProductRecord product)? filter,
-    Set<String> selectedProductIds = const <String>{},
+    bool Function(StockUnitRecord product)? filter,
+    Set<String> selectedStockUnitIds = const <String>{},
     String? storeId,
     bool share = true,
   }) async {
@@ -52,7 +52,7 @@ class ProductPackageExportService {
       products,
       scope: scope,
       filter: filter,
-      selectedProductIds: selectedProductIds,
+      selectedStockUnitIds: selectedStockUnitIds,
       now: _clock(),
     );
     final String fileName = productPackageFileName(

@@ -151,9 +151,12 @@ void main() {
         .eventsForDevice('device-test')
         .map((event) => event.type)
         .toList();
-    expect(eventTypes, contains('product.created'));
-    expect(eventTypes, contains('product.updated'));
-    expect(eventTypes, contains('price.changed'));
+    expect(eventTypes, contains('stock.unit.created'));
+    expect(eventTypes, isNot(contains('product.created')));
+    expect(eventTypes, isNot(contains('product.updated')));
+    expect(eventTypes, contains('stock.unit.deactivated'));
+    expect(eventTypes, contains('stock.unit.updated'));
+    expect(eventTypes, isNot(contains('price.changed')));
     expect(repository.priceHistory(productId).single.operatorId, '王五');
   });
 

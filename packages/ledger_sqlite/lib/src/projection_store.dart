@@ -302,17 +302,11 @@ class SqliteProjectionStore {
       for (final table in _projectionTables) {
         _db.execute('DELETE FROM $table');
       }
-      for (final record in projection.products.products.values) {
-        _insertProduct(record);
-      }
-      for (final record in projection.products.allPriceChanges) {
-        _insertPriceChange(record);
-      }
-      for (final record in projection.products.allProductUpdates) {
-        _insertProductUpdate(record);
-      }
       for (final record in projection.stockUnits.stockUnits.values) {
         _insertStockUnit(record);
+      }
+      for (final record in projection.stockUnits.allPriceChanges) {
+        _insertStockUnitPriceChange(record);
       }
       for (final record in projection.stockUnits.pairs.values) {
         _insertStockUnitPair(record);
@@ -351,89 +345,21 @@ class SqliteProjectionStore {
     }
   }
 
-  void _insertProduct(ProductRecord record) {
-    _db.execute(
-      '''
-INSERT INTO projection_products (
-  product_id, sku, name, category, unit, current_price, active,
-  created_event_id, created_at_ms,
-  last_hlc_physical, last_hlc_logical, last_hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-''',
-      <Object?>[
-        record.productId,
-        record.sku,
-        record.name,
-        record.category,
-        record.unit,
-        record.currentPrice.cents,
-        record.active ? 1 : 0,
-        record.createdEventId,
-        record.createdAt.millisecondsSinceEpoch,
-        record.lastHlc?.physical,
-        record.lastHlc?.logical,
-        record.lastHlc?.deviceId,
-      ],
-    );
-  }
-
-  void _insertPriceChange(PriceChangeRecord record) {
-    _db.execute(
-      '''
-INSERT INTO projection_price_history (
-  event_id, product_id, old_price, new_price, effective_at, operator_id,
-  occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-''',
-      <Object?>[
-        record.eventId,
-        record.productId,
-        record.oldPrice.cents,
-        record.newPrice.cents,
-        record.effectiveAt,
-        record.operatorId,
-        record.occurredAt.millisecondsSinceEpoch,
-        record.hlc.physical,
-        record.hlc.logical,
-        record.hlc.deviceId,
-      ],
-    );
-  }
-
-  void _insertProductUpdate(ProductUpdateRecord record) {
-    _db.execute(
-      '''
-INSERT INTO projection_product_updates (
-  event_id, product_id, changed_fields_json, old_values_json,
-  new_values_json, occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-''',
-      <Object?>[
-        record.eventId,
-        record.productId,
-        jsonEncode(record.changedFields),
-        jsonEncode(record.oldValues),
-        jsonEncode(record.newValues),
-        record.occurredAt.millisecondsSinceEpoch,
-        record.hlc.physical,
-        record.hlc.logical,
-        record.hlc.deviceId,
-      ],
-    );
-  }
-
   void _insertStockUnit(StockUnitRecord record) {
     _db.execute(
       '''
 INSERT INTO projection_stock_units (
-  stock_unit_id, product_id, barcode, unit, price_cents, active,
-  created_event_id, created_at_ms, field_versions_json,
+  stock_unit_id, product_id, name, category, group_id, barcode, unit,
+  price_cents, active, created_event_id, created_at_ms, field_versions_json,
   last_hlc_physical, last_hlc_logical, last_hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ''',
       <Object?>[
         record.stockUnitId,
         record.productId,
+        record.name,
+        record.category,
+        record.groupId,
         record.barcode,
         record.unit,
         record.priceCents,
@@ -447,6 +373,29 @@ INSERT INTO projection_stock_units (
         record.lastHlc?.physical,
         record.lastHlc?.logical,
         record.lastHlc?.deviceId,
+      ],
+    );
+  }
+
+  void _insertStockUnitPriceChange(StockUnitPriceChangeRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_stock_unit_price_history (
+  event_id, stock_unit_id, old_price, new_price, effective_at, operator_id,
+  occurred_at_ms, hlc_physical, hlc_logical, hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.eventId,
+        record.stockUnitId,
+        record.oldPrice.cents,
+        record.newPrice.cents,
+        record.effectiveAt,
+        record.operatorId,
+        record.occurredAt.millisecondsSinceEpoch,
+        record.hlc.physical,
+        record.hlc.logical,
+        record.hlc.deviceId,
       ],
     );
   }
@@ -819,23 +768,14 @@ ORDER BY occurred_at_ms ASC, unpack_id ASC
     return rows.isEmpty ? null : Map<String, Object?>.from(rows.first);
   }
 
-  /// 商品投影行；不存在返回 null。
-  Map<String, Object?>? productRow(String productId) {
-    final rows = _db.select(
-      'SELECT * FROM projection_products WHERE product_id = ?',
-      <Object?>[productId],
-    );
-    return rows.isEmpty ? null : Map<String, Object?>.from(rows.first);
-  }
-
-  /// 价格历史，按 HLC 升序。
-  List<Map<String, Object?>> priceHistory(String productId) {
+  /// 库存单位价格历史，按 HLC 升序。
+  List<Map<String, Object?>> stockUnitPriceHistory(String stockUnitId) {
     final rows = _db.select(
       '''
-SELECT * FROM projection_price_history WHERE product_id = ?
+SELECT * FROM projection_stock_unit_price_history WHERE stock_unit_id = ?
 ORDER BY hlc_physical ASC, hlc_logical ASC, hlc_device_id ASC
 ''',
-      <Object?>[productId],
+      <Object?>[stockUnitId],
     );
     return rows
         .map((row) => Map<String, Object?>.from(row))
@@ -939,10 +879,8 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value
   }
 
   static const List<String> _projectionTables = <String>[
-    'projection_products',
-    'projection_price_history',
-    'projection_product_updates',
     'projection_stock_units',
+    'projection_stock_unit_price_history',
     'projection_stock_unit_pairs',
     'projection_stock_unpacks',
     'projection_purchases',
@@ -960,53 +898,12 @@ CREATE TABLE IF NOT EXISTS projection_meta (
 ) WITHOUT ROWID
 ''',
     '''
-CREATE TABLE IF NOT EXISTS projection_products (
-  product_id TEXT NOT NULL PRIMARY KEY,
-  sku TEXT NOT NULL,
-  name TEXT NOT NULL,
-  category TEXT NOT NULL,
-  unit TEXT NOT NULL,
-  current_price REAL NOT NULL,
-  active INTEGER NOT NULL,
-  created_event_id TEXT NOT NULL,
-  created_at_ms INTEGER NOT NULL,
-  last_hlc_physical INTEGER,
-  last_hlc_logical INTEGER,
-  last_hlc_device_id TEXT
-) WITHOUT ROWID
-''',
-    '''
-CREATE TABLE IF NOT EXISTS projection_price_history (
-  event_id TEXT NOT NULL PRIMARY KEY,
-  product_id TEXT NOT NULL,
-  old_price REAL NOT NULL,
-  new_price REAL NOT NULL,
-  effective_at TEXT NOT NULL,
-  operator_id TEXT NOT NULL,
-  occurred_at_ms INTEGER NOT NULL,
-  hlc_physical INTEGER NOT NULL,
-  hlc_logical INTEGER NOT NULL,
-  hlc_device_id TEXT NOT NULL
-) WITHOUT ROWID
-''',
-    'CREATE INDEX IF NOT EXISTS idx_projection_price_history_product ON projection_price_history (product_id, hlc_physical, hlc_logical, hlc_device_id)',
-    '''
-CREATE TABLE IF NOT EXISTS projection_product_updates (
-  event_id TEXT NOT NULL PRIMARY KEY,
-  product_id TEXT NOT NULL,
-  changed_fields_json TEXT NOT NULL,
-  old_values_json TEXT NOT NULL,
-  new_values_json TEXT NOT NULL,
-  occurred_at_ms INTEGER NOT NULL,
-  hlc_physical INTEGER NOT NULL,
-  hlc_logical INTEGER NOT NULL,
-  hlc_device_id TEXT NOT NULL
-) WITHOUT ROWID
-''',
-    '''
 CREATE TABLE IF NOT EXISTS projection_stock_units (
   stock_unit_id TEXT NOT NULL PRIMARY KEY,
   product_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  group_id TEXT,
   barcode TEXT NOT NULL,
   unit TEXT NOT NULL,
   price_cents INTEGER NOT NULL,
@@ -1022,6 +919,22 @@ CREATE TABLE IF NOT EXISTS projection_stock_units (
 ''',
     'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_product ON projection_stock_units (product_id)',
     'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_barcode ON projection_stock_units (barcode)',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_group ON projection_stock_units (group_id)',
+    '''
+CREATE TABLE IF NOT EXISTS projection_stock_unit_price_history (
+  event_id TEXT NOT NULL PRIMARY KEY,
+  stock_unit_id TEXT NOT NULL,
+  old_price INTEGER NOT NULL,
+  new_price INTEGER NOT NULL,
+  effective_at TEXT NOT NULL,
+  operator_id TEXT NOT NULL,
+  occurred_at_ms INTEGER NOT NULL,
+  hlc_physical INTEGER NOT NULL,
+  hlc_logical INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL
+) WITHOUT ROWID
+''',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_unit_price_history_unit ON projection_stock_unit_price_history (stock_unit_id, hlc_physical, hlc_logical, hlc_device_id)',
     '''
 CREATE TABLE IF NOT EXISTS projection_stock_unit_pairs (
   pair_id TEXT NOT NULL PRIMARY KEY,

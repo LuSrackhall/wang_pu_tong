@@ -80,15 +80,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     final repository = await _repository();
     final units = repository.findStockUnitsByBarcode(barcode);
     if (units.isEmpty) {
-      final product = repository.findProductByBarcode(barcode);
-      if (product == null) {
-        return AddProductOutcome.notFound;
-      }
-      if (!product.active) {
-        return AddProductOutcome.inactive;
-      }
-      await addProduct(product);
-      return AddProductOutcome.added;
+      return AddProductOutcome.notFound;
     }
     final activeUnits = units
         .where((StockUnitRecord unit) => unit.active)
@@ -119,12 +111,6 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     if (current == null) {
       return;
     }
-    final product = repository.listProducts().where(
-      (ProductRecord item) => item.productId == stockUnit.productId,
-    );
-    if (product.isEmpty) {
-      return;
-    }
     final lines = current.cart.lines.toList();
     final index = lines.indexWhere(
       (CheckoutLine line) => line.stockUnitId == stockUnit.stockUnitId,
@@ -132,7 +118,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     if (index >= 0) {
       lines[index] = lines[index].withQty(lines[index].qty + 1);
     } else {
-      lines.add(CheckoutLine.fromStockUnit(stockUnit, product.first));
+      lines.add(CheckoutLine.fromStockUnit(stockUnit));
     }
     final cart = current.cart.copyWith(
       lines: List<CheckoutLine>.unmodifiable(lines),
@@ -147,41 +133,17 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     );
   }
 
-  /// 把商品加入当前购物车。
+  /// 把商品加入当前购物车：只认该商品名下的库存单位，无库存单位不加入。
   Future<void> addProduct(ProductRecord product) async {
     final repository = await _repository();
-    final current = _current;
-    if (current == null) {
-      return;
-    }
     final List<StockUnitRecord> units = repository
         .listStockUnits()
         .where((StockUnitRecord unit) => unit.productId == product.productId)
         .toList(growable: false);
-    if (units.isNotEmpty) {
-      await addStockUnit(units.first);
+    if (units.isEmpty) {
       return;
     }
-    final lines = current.cart.lines.toList();
-    final index = lines.indexWhere(
-      (CheckoutLine line) => line.productId == product.productId,
-    );
-    if (index >= 0) {
-      lines[index] = lines[index].withQty(lines[index].qty + 1);
-    } else {
-      lines.add(CheckoutLine.fromProduct(product));
-    }
-    final cart = current.cart.copyWith(
-      lines: List<CheckoutLine>.unmodifiable(lines),
-      updatedAt: DateTime.now(),
-    );
-    repository.saveDraft(cart);
-    state = AsyncData(
-      current.copyWith(
-        cart: cart,
-        stockByStockUnit: _stockSnapshot(repository),
-      ),
-    );
+    await addStockUnit(units.first);
   }
 
   /// 修改某行数量；数量不大于 0 时删除该行。
@@ -216,7 +178,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
   /// 本单优惠价：仅老板角色可发起，且必须通过管理授权码校验并记录授权人。
   ///
   /// 只改本单当前行的成交价（随 sale.committed 的 price_override 留痕），
-  /// 不修改商品档案售价，也不产生 price.changed。
+  /// 不修改可售商品售价，也不产生改价事件。
   Future<void> overridePrice({
     required String productId,
     required Money newPrice,

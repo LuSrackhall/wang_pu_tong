@@ -19,12 +19,16 @@ LedgerEvent _event(String type, Map<String, Object?> payload) {
 Map<String, Object?> _created({
   String stockUnitId = 'su-1',
   String productId = 'p-1',
+  String name = '测试商品',
+  String category = '测试分类',
   String barcode = '6901234567890',
   String unit = '瓶',
   int priceCents = 350,
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
   'product_id': productId,
+  'name': name,
+  'category': category,
   'barcode': barcode,
   'unit': unit,
   'price_cents': priceCents,

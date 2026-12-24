@@ -222,7 +222,7 @@ class _LineCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'SKU ${line.line.sku} · 单价 ${formatMoney(line.line.unitPrice)}',
+              '条码 ${line.line.sku} · 单价 ${formatMoney(line.line.unitPrice)}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             Text(

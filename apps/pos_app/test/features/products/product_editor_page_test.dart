@@ -81,10 +81,10 @@ void main() {
     );
     expect(find.text('高级选项（可选）'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey<String>('product-add-spec-entry')),
+      find.byKey(const ValueKey<String>('product-join-group-entry')),
       findsOneWidget,
     );
-    expect(find.text('添加规格（可选）'), findsOneWidget);
+    expect(find.text('加入同款组（可选）'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('product-add-spec-barcode-0')),
       findsNothing,
@@ -170,7 +170,7 @@ void main() {
     expect(stockUnit.priceCents, 350);
     expect(
       store.eventsForDevice('device-test').map((event) => event.type),
-      <String>['product.created', 'stock.unit.created'],
+      <String>['stock.unit.created'],
     );
   });
 
@@ -222,152 +222,84 @@ void main() {
     expect(repository.stockForStockUnit(stockUnit.stockUnitId), 12);
   });
 
-  testWidgets('添加规格（可选）入口默认收起，展开后可增删多行规格', (WidgetTester tester) async {
+  testWidgets('加入同款组（可选）入口默认收起，展开后只读展示已有可售商品', (WidgetTester tester) async {
     await pumpEditor(tester);
 
     final Finder entry = find.byKey(
-      const ValueKey<String>('product-add-spec-entry'),
+      const ValueKey<String>('product-join-group-entry'),
     );
     expect(entry, findsOneWidget);
-    expect(find.text('添加规格（可选）'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey<String>('product-add-spec-barcode-0')),
-      findsNothing,
-    );
+    expect(find.text('加入同款组（可选）'), findsOneWidget);
+    expect(find.text('添加规格（可选）'), findsNothing);
+    expect(find.text('添加一行规格'), findsNothing);
 
     await tester.tap(entry);
     await tester.pumpAndSettle();
+    expect(find.text('暂无可选的可售商品'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('product-add-spec-barcode-0')),
       findsNothing,
-    );
-
-    await tester.tap(
-      find.byKey(const ValueKey<String>('product-add-spec-add-button')),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey<String>('product-add-spec-barcode-0')),
-      findsOneWidget,
-    );
-
-    await tester.tap(
-      find.byKey(const ValueKey<String>('product-add-spec-add-button')),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey<String>('product-add-spec-barcode-1')),
-      findsOneWidget,
-    );
-
-    await tester.tap(
-      find.byKey(const ValueKey<String>('product-add-spec-remove-1')),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey<String>('product-add-spec-barcode-1')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const ValueKey<String>('product-add-spec-barcode-0')),
-      findsOneWidget,
     );
   });
 
-  testWidgets('展开添加两行规格并保存，同商品多规格各带条码、单位与售价', (WidgetTester tester) async {
+  testWidgets('从已有可售商品列表点选加入同款组，不重复录入条码/单位/售价', (WidgetTester tester) async {
+    final existing = repository.createProduct(
+      sku: '6900000000012',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+
     await pumpEditor(tester);
 
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-name-field')),
-      '可口可乐',
+      '可口可乐箱装',
     );
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-sku-field')),
-      '6900000000012',
+      '6900000000099',
     );
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-unit-field')),
-      '瓶',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('product-price-field')),
-      '3.5',
-    );
-
-    await tester.tap(
-      find.byKey(const ValueKey<String>('product-add-spec-entry')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey<String>('product-add-spec-add-button')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey<String>('product-add-spec-add-button')),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('product-add-spec-barcode-0')),
-      '6900000000030',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('product-add-spec-unit-0')),
       '箱',
     );
     await tester.enterText(
-      find.byKey(const ValueKey<String>('product-add-spec-price-0')),
+      find.byKey(const ValueKey<String>('product-price-field')),
       '35',
     );
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('product-add-spec-barcode-1')),
-      '6900000000031',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('product-add-spec-unit-1')),
-      '提',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('product-add-spec-price-1')),
-      '12.5',
-    );
-
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey<String>('product-save-button')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(
-      find.byKey(const ValueKey<String>('product-save-button')),
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-join-group-entry')),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
-    await tester.pumpAndSettle();
 
-    final ProductRecord product = repository.listProducts().single;
-    final List<StockUnitRecord> units = repository
-        .listStockUnits()
-        .where((StockUnitRecord unit) => unit.productId == product.productId)
-        .toList();
-    expect(units.length, 3);
-    final StockUnitRecord box = units.singleWhere(
-      (StockUnitRecord unit) => unit.barcode == '6900000000030',
-    );
-    expect(box.unit, '箱');
-    expect(box.priceCents, 3500);
-    final StockUnitRecord bundle = units.singleWhere(
-      (StockUnitRecord unit) => unit.barcode == '6900000000031',
-    );
-    expect(bundle.unit, '提');
-    expect(bundle.priceCents, 1250);
     expect(
-      store.eventsForDevice('device-test').map((event) => event.type),
-      <String>[
-        'product.created',
-        'stock.unit.created',
-        'stock.unit.created',
-        'stock.unit.created',
-      ],
+      find.byKey(
+        ValueKey<String>('product-join-group-${existing.stockUnitId}'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('条码 6900000000012 · 瓶 · 售价 ¥3.50'), findsOneWidget);
+    await tester.tap(
+      find.byKey(
+        ValueKey<String>('product-join-group-button-${existing.stockUnitId}'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final units = repository.listStockUnits();
+    expect(units, hasLength(2));
+    final created = units.singleWhere((u) => u.barcode == '6900000000099');
+    final other = units.singleWhere((u) => u.barcode == '6900000000012');
+    expect(created.groupId, isNotNull);
+    expect(created.groupId, other.groupId);
+    expect(
+      store.eventsForDevice('device-test').map((e) => e.type).toList(),
+      containsAll(<String>[
+        'stock.unit.group.joined',
+        'stock.unit.group.joined',
+      ]),
     );
   });
 }

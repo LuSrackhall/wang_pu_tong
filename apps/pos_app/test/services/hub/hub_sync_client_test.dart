@@ -113,14 +113,15 @@ void main() {
     hubStore.appendNew(
       storeId: 'store-1',
       deviceId: 'hub-1',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: <String, Object?>{
+        'stock_unit_id': 'su-p1',
         'product_id': 'p1',
-        'sku': 'SKU-p1',
+        'barcode': 'SKU-p1',
         'name': '商品一',
         'category': '食品',
         'unit': '个',
-        'initial_price': 10,
+        'price_cents': 1000,
       },
       now: DateTime.utc(2026, 1, 1),
     );

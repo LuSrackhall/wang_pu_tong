@@ -19,7 +19,7 @@ class ProductsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AsyncValue<List<ProductRecord>> products = ref.watch(
+    final AsyncValue<List<StockUnitRecord>> products = ref.watch(
       productCatalogProvider,
     );
 
@@ -65,7 +65,7 @@ class ProductsPage extends ConsumerWidget {
             ref.invalidate(productCatalogProvider);
           },
         ),
-        data: (List<ProductRecord> items) => items.isEmpty
+        data: (List<StockUnitRecord> items) => items.isEmpty
             ? const _ProductsEmptyView()
             : ListView.builder(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
@@ -75,7 +75,7 @@ class ProductsPage extends ConsumerWidget {
                   return Card(
                     child: ListTile(
                       key: ValueKey<String>(
-                        'product-tile-${product.productId}',
+                        'product-tile-${product.stockUnitId}',
                       ),
                       onTap: () => _openDetail(context, product.productId),
                       leading: CircleAvatar(
@@ -89,7 +89,7 @@ class ProductsPage extends ConsumerWidget {
                         product.name.isEmpty ? '未命名商品' : product.name,
                       ),
                       subtitle: Text(
-                        'SKU ${product.sku}'
+                        '条码 ${product.barcode}'
                         '${product.category.isEmpty ? '' : ' · ${product.category}'}'
                         '${product.unit.isEmpty ? '' : ' · ${product.unit}'}',
                       ),
@@ -98,7 +98,7 @@ class ProductsPage extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: <Widget>[
                           Text(
-                            formatMoney(product.currentPrice),
+                            formatMoney(product.price),
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           const SizedBox(height: 2),

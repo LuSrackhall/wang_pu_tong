@@ -158,7 +158,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  ProductRecord seedProduct({
+  StockUnitRecord seedProduct({
     required String sku,
     required String name,
     String category = '饮料',
@@ -251,7 +251,7 @@ void main() {
   });
 
   testWidgets('快捷添加保存成功后返回收银并加入购物车（原购物车保留）', (WidgetTester tester) async {
-    final ProductRecord existing = seedProduct(
+    final StockUnitRecord existing = seedProduct(
       sku: '6901234567890',
       name: '可口可乐',
     );
@@ -277,11 +277,11 @@ void main() {
     expect(find.byType(ProductEditorPage), findsNothing);
     expect(find.text('已添加商品：新商品'), findsOneWidget);
 
-    final ProductRecord created = productRepository.listProducts().singleWhere(
-      (ProductRecord product) => product.sku == '6900000000002',
-    );
+    final StockUnitRecord created = productRepository
+        .listStockUnits()
+        .singleWhere((StockUnitRecord unit) => unit.barcode == '6900000000002');
     expect(created.name, '新商品');
-    expect(created.currentPrice, Money.fromYuan(12.5));
+    expect(created.priceCents, 1250);
 
     final CartDraft after = checkoutRepository.loadOrCreateActiveDraft();
     expect(after.lines, hasLength(2));
@@ -308,7 +308,7 @@ void main() {
   });
 
   testWidgets('快捷添加取消返回不创建商品且购物车不变', (WidgetTester tester) async {
-    final ProductRecord existing = seedProduct(
+    final StockUnitRecord existing = seedProduct(
       sku: '6901234567890',
       name: '可口可乐',
     );
@@ -336,7 +336,7 @@ void main() {
     expect(after.lineFor(existing.productId)?.qty, 1);
   });
 
-  testWidgets('快捷添加重复 SKU 显示「SKU 已存在：<sku>」并留在表单', (WidgetTester tester) async {
+  testWidgets('快捷添加重复条码显示「条码已存在：<sku>」并留在表单', (WidgetTester tester) async {
     seedProduct(sku: 'SKU-EXIST', name: '已有商品');
     await pumpCheckout(tester);
     await openQuickAddFromManual(tester, '6900000000004');
@@ -356,7 +356,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('SKU 已存在：SKU-EXIST'), findsOneWidget);
+    expect(find.text('条码已存在：SKU-EXIST'), findsOneWidget);
     expect(find.byType(ProductEditorPage), findsOneWidget);
     expect(fieldText(tester, 'product-name-field'), '新商品');
     expect(productRepository.listProducts(), hasLength(1));
@@ -495,7 +495,7 @@ void main() {
     expect(
       store
           .eventsForDevice('device-test')
-          .where((LedgerEvent event) => event.type == 'product.created')
+          .where((LedgerEvent event) => event.type == 'stock.unit.created')
           .length,
       1,
     );

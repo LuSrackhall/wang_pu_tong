@@ -447,6 +447,8 @@ const Map<String, Map<String, Object?>> _validPayloads =
       'stock.unit.created': <String, Object?>{
         'stock_unit_id': 'stock-unit-1',
         'product_id': 'product-1',
+        'name': '牛奶',
+        'category': '乳制品',
         'barcode': '6901234567890',
         'unit': '瓶',
         'price_cents': 550,
@@ -473,25 +475,18 @@ const Map<String, Map<String, Object?>> _validPayloads =
         'pair_id': 'pair-1',
         'reason': '取消配对',
       },
-      'product.created': <String, Object?>{
-        'product_id': 'product-1',
-        'sku': 'SKU-1',
-        'name': '牛奶',
-        'category': '乳制品',
-        'unit': '盒',
-        'initial_price': 5.5,
-      },
-      'product.updated': <String, Object?>{
-        'product_id': 'product-1',
-        'changed_fields': <String>['name', 'category'],
-        'old_values': <String, Object?>{'name': '旧名称'},
-      },
-      'price.changed': <String, Object?>{
-        'product_id': 'product-1',
-        'old_price': 5.5,
-        'new_price': 6.0,
-        'effective_at': '2026-01-02T00:00:00Z',
+      'stock.unit.group.joined': <String, Object?>{
+        'stock_unit_id': 'stock-unit-1',
+        'group_id': 'group-1',
         'operator_id': 'operator-1',
+      },
+      'stock.unit.group.left': <String, Object?>{
+        'stock_unit_id': 'stock-unit-1',
+        'group_id': 'group-1',
+        'operator_id': 'operator-1',
+      },
+      'stock.unit.reactivated': <String, Object?>{
+        'stock_unit_id': 'stock-unit-1',
       },
       'shift.opened': <String, Object?>{
         'shift_id': 'shift-1',

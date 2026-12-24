@@ -13,22 +13,20 @@ final class ProductValidationException implements Exception {
   String toString() => message;
 }
 
-/// 商品详情：当前资料、价格历史与资料变更历史。
+/// 商品详情：当前资料与价格历史。
 class ProductDetail {
   const ProductDetail({
     required this.product,
     required this.priceHistory,
-    required this.updateHistory,
   });
 
   final ProductRecord product;
-  final List<PriceChangeRecord> priceHistory;
-  final List<ProductUpdateRecord> updateHistory;
+  final List<StockUnitPriceChangeRecord> priceHistory;
 }
 
 /// 商品档案包批量导入的写入结果。
 ///
-/// [eventCount] 为实际插入的事件数（新增行停用时同批补一条 product.updated），
+/// [eventCount] 为实际插入的事件数（新增行停用时同批补一条 stock.unit.deactivated），
 /// [createdCount] / [updatedCount] 为实际生效的新增/更新商品数。
 class ProductPackageImportWriteResult {
   const ProductPackageImportWriteResult({
@@ -83,12 +81,12 @@ class ProductRepository {
   /// 当前店铺 ID。
   String get storeId => _storeId;
 
-  /// 全部商品，按名称与 SKU 排序。
+  /// 全部商品，按名称排序。
   List<ProductRecord> listProducts() {
     final products = _ledger().products.products.values.toList()
       ..sort((a, b) {
         final byName = a.name.compareTo(b.name);
-        return byName != 0 ? byName : a.sku.compareTo(b.sku);
+        return byName != 0 ? byName : a.productId.compareTo(b.productId);
       });
     return List<ProductRecord>.unmodifiable(products);
   }
@@ -111,6 +109,9 @@ class ProductRepository {
     return List<StockUnitRecord>.unmodifiable(units);
   }
 
+  /// 全店可售商品列表，供「加入同款组」从已有商品选择。
+  List<StockUnitRecord> listAllStockUnits() => listStockUnits();
+
   /// 按条码精确查找规格候选。
   List<StockUnitRecord> findStockUnitsByBarcode(String barcode) {
     return _ledger().stockUnits.unitsForBarcode(barcode.trim());
@@ -119,41 +120,49 @@ class ProductRepository {
   StockUnitRecord? stockUnit(String stockUnitId) =>
       _ledger().stockUnits.stockUnit(stockUnitId);
 
-  /// 按 SKU 精确查询商品（只读）；编辑时可用 [excludeProductId] 排除自身。
-  List<ProductRecord> listProductsBySku(
-    String sku, {
-    String? excludeProductId,
+  /// 按条码精确查询库存单位（只读）；编辑时可用 [excludeStockUnitId] 排除自身。
+  List<StockUnitRecord> listStockUnitsByBarcode(
+    String barcode, {
+    String? excludeStockUnitId,
   }) {
-    final normalized = sku.trim();
-    final matches = listProducts()
+    final normalized = barcode.trim();
+    final matches = listStockUnits()
         .where(
-          (ProductRecord product) =>
-              product.productId != excludeProductId &&
-              product.sku.trim() == normalized,
+          (StockUnitRecord unit) =>
+              unit.stockUnitId != excludeStockUnitId &&
+              unit.barcode.trim() == normalized,
         )
         .toList(growable: false);
-    return List<ProductRecord>.unmodifiable(matches);
+    return List<StockUnitRecord>.unmodifiable(matches);
   }
 
   /// 单个商品的详情；不存在返回 null。
   ProductDetail? productDetail(String productId) {
-    final products = _ledger().products;
-    final record = products.product(productId);
+    final record = _ledger().products.product(productId);
     if (record == null) {
       return null;
     }
     return ProductDetail(
       product: record,
-      priceHistory: _sortedPriceHistory(products.priceHistory(productId)),
-      updateHistory: _sortedUpdateHistory(products.updateHistory(productId)),
+      priceHistory: _sortedPriceHistory(_stockUnitPriceHistory(productId)),
     );
   }
 
-  /// 商品建档，追加 `product.created` 事件，并自动建立同条码同单位的规格。
+  List<StockUnitPriceChangeRecord> _stockUnitPriceHistory(String productId) {
+    final ledger = _ledger();
+    return <StockUnitPriceChangeRecord>[
+      for (final StockUnitRecord unit in ledger.stockUnits.unitsForProduct(
+        productId,
+      ))
+        ...ledger.stockUnits.priceHistory(unit.stockUnitId),
+    ];
+  }
+
+  /// 商品建档：只追加一条 `stock.unit.created` 可售商品记录。
   ///
   /// [initialStock] 大于 0 时追加一条 `stock.moved` 期初库存事件，
   /// 让新建商品可以同时录入期初库存；库存仍由事件投影计算。
-  ProductRecord createProduct({
+  StockUnitRecord createProduct({
     required String sku,
     required String name,
     required String category,
@@ -162,40 +171,23 @@ class ProductRepository {
     num initialStock = 0,
     String? operatorId,
   }) {
-    final normalizedSku = _requiredText(sku, 'SKU');
+    final normalizedBarcode = _requiredText(sku, '条码');
     final normalizedName = _requiredText(name, '商品名称');
     final normalizedUnit = _requiredText(unit, '单位');
     if (initialPrice.isNegative) {
       throw ArgumentError('初始售价不能为负数');
     }
     _requireNonNegative(initialStock, '初始库存');
-    _requireUniqueSku(normalizedSku);
     if (_ledger().stockUnits.stockUnitByBarcodeAndUnit(
-          normalizedSku,
+          normalizedBarcode,
           normalizedUnit,
         ) !=
         null) {
       throw StockUnitConflictException(
-        '规格已存在：$normalizedSku / $normalizedUnit',
+        '库存单位已存在：$normalizedBarcode / $normalizedUnit',
       );
     }
     final productId = newEventId();
-    _eventStore.appendNew(
-      storeId: _storeId,
-      deviceId: _deviceId,
-      type: LedgerEventType.productCreated.wireName,
-      payload: <String, Object?>{
-        'product_id': productId,
-        'sku': normalizedSku,
-        'name': normalizedName,
-        'category': category.trim(),
-        'unit': normalizedUnit,
-        'initial_price': initialPrice.toYuan(),
-        'initial_price_cents': initialPrice.cents,
-        if (operatorId != null && operatorId.trim().isNotEmpty)
-          'operator_id': operatorId.trim(),
-      },
-    );
     final String stockUnitId = newEventId();
     _eventStore.appendNew(
       storeId: _storeId,
@@ -204,7 +196,9 @@ class ProductRepository {
       payload: <String, Object?>{
         'stock_unit_id': stockUnitId,
         'product_id': productId,
-        'barcode': normalizedSku,
+        'name': normalizedName,
+        'category': category.trim(),
+        'barcode': normalizedBarcode,
         'unit': normalizedUnit,
         'price_cents': initialPrice.cents,
         'operator_id': operatorId?.trim() ?? '',
@@ -228,80 +222,101 @@ class ProductRepository {
         },
       );
     }
-    return _requireProduct(productId);
+    return _ledger().stockUnits.stockUnit(stockUnitId)!;
   }
 
-  /// 编辑商品资料或启停状态，追加 `product.updated` 事件。
+  /// 编辑商品资料或启停状态，按 productId 下全部可售商品写 `stock.unit.*` 事件。
   ///
   /// 只有实际发生变化的字段会写入 `changed_fields`，并在 `old_values`
   /// 中保留变更前的值，供审计与字段级 LWW 合并使用。
-  ProductRecord updateProduct({
+  List<StockUnitRecord> updateProduct({
     required String productId,
-    String? sku,
     String? name,
     String? category,
-    String? unit,
     bool? active,
     String? operatorId,
   }) {
-    final current = _requireProduct(productId);
-    final changes = <String, Object?>{};
-    if (sku != null) {
-      final value = _requiredText(sku, 'SKU');
-      if (value != current.sku) {
-        _requireUniqueSku(value, excludeProductId: productId);
-        changes['sku'] = value;
-      }
+    final List<StockUnitRecord> units = _ledger()
+        .stockUnits
+        .unitsForProduct(productId);
+    if (units.isEmpty) {
+      throw ArgumentError('商品不存在: $productId');
     }
+    final StockUnitRecord primary = units.first;
+    final Map<String, Object?> changes = <String, Object?>{};
     if (name != null) {
-      final value = _requiredText(name, '商品名称');
-      if (value != current.name) {
+      final String value = _requiredText(name, '商品名称');
+      if (value != primary.name) {
         changes['name'] = value;
       }
     }
-    if (category != null && category.trim() != current.category) {
+    if (category != null && category.trim() != primary.category) {
       changes['category'] = category.trim();
     }
-    if (unit != null && unit.trim() != current.unit) {
-      changes['unit'] = unit.trim();
-    }
-    if (active != null && active != current.active) {
+    if (active != null && active != primary.active) {
       changes['active'] = active;
     }
     if (changes.isEmpty) {
-      return current;
+      return units;
     }
-    final oldValues = <String, Object?>{
-      for (final field in changes.keys)
-        field: switch (field) {
-          'sku' => current.sku,
-          'name' => current.name,
-          'category' => current.category,
-          'unit' => current.unit,
-          'active' => current.active,
-          _ => null,
+    for (final StockUnitRecord unit in units) {
+      final Map<String, Object?> unitChanges = <String, Object?>{
+        for (final MapEntry<String, Object?> entry in changes.entries)
+          if (entry.value != _unitField(unit, entry.key)) entry.key: entry.value,
+      };
+      if (unitChanges.isEmpty) {
+        continue;
+      }
+      final Map<String, Object?> unitOldValues = <String, Object?>{
+        for (final String field in unitChanges.keys)
+          field: _unitField(unit, field),
+      };
+      if (unitChanges.containsKey('active')) {
+        _eventStore.appendNew(
+          storeId: _storeId,
+          deviceId: _deviceId,
+          type: unitChanges['active'] == true
+              ? LedgerEventType.stockUnitReactivated.wireName
+              : LedgerEventType.stockUnitDeactivated.wireName,
+          payload: <String, Object?>{
+            'stock_unit_id': unit.stockUnitId,
+            if (unitChanges['active'] != true) 'reason': '',
+          },
+          now: _clock(),
+        );
+        unitChanges.remove('active');
+      }
+      if (unitChanges.isEmpty) {
+        continue;
+      }
+      _eventStore.appendNew(
+        storeId: _storeId,
+        deviceId: _deviceId,
+        type: LedgerEventType.stockUnitUpdated.wireName,
+        payload: <String, Object?>{
+          'stock_unit_id': unit.stockUnitId,
+          'changed_fields': <Object?>[
+            for (final MapEntry<String, Object?> entry in unitChanges.entries)
+              <String, Object?>{entry.key: entry.value},
+          ],
+          'old_values': <String, Object?>{
+            for (final String field in unitChanges.keys)
+              field: unitOldValues[field],
+          },
+          if (effectiveOperator != null) 'operator_id': effectiveOperator,
         },
-    };
-    _eventStore.appendNew(
-      storeId: _storeId,
-      deviceId: _deviceId,
-      type: LedgerEventType.productUpdated.wireName,
-      payload: <String, Object?>{
-        'product_id': productId,
-        'changed_fields': <Object?>[
-          for (final entry in changes.entries)
-            <String, Object?>{entry.key: entry.value},
-        ],
-        'old_values': oldValues,
-        if (operatorId != null && operatorId.trim().isNotEmpty)
-          'operator_id': operatorId.trim(),
-      },
-    );
-    return _requireProduct(productId);
+        now: _clock(),
+      );
+    }
+    return _ledger().stockUnits.unitsForProduct(productId);
   }
 
-  /// 停用或启用商品。
-  ProductRecord setActive(String productId, bool active, {String? operatorId}) {
+  /// 停用或启用商品下全部可售商品。
+  List<StockUnitRecord> setActive(
+    String productId,
+    bool active, {
+    String? operatorId,
+  }) {
     return updateProduct(
       productId: productId,
       active: active,
@@ -309,61 +324,24 @@ class ProductRepository {
     );
   }
 
-  /// 改价：追加 `price.changed` 事件，保留旧价、新价与操作人。
-  ProductRecord changePrice({
-    required String productId,
-    required Money newPrice,
-    required String operatorId,
-    DateTime? effectiveAt,
-  }) {
-    final current = _requireProduct(productId);
-    final operator = _requiredText(operatorId, '操作人');
-    if (newPrice.isNegative) {
-      throw ArgumentError('新价格不能为负数');
-    }
-    if (newPrice == current.currentPrice) {
-      throw ArgumentError('新价格与当前价格相同');
-    }
-    _eventStore.appendNew(
-      storeId: _storeId,
-      deviceId: _deviceId,
-      type: LedgerEventType.priceChanged.wireName,
-      payload: <String, Object?>{
-        'product_id': productId,
-        'old_price': current.currentPrice.toYuan(),
-        'old_price_cents': current.currentPrice.cents,
-        'new_price': newPrice.toYuan(),
-        'new_price_cents': newPrice.cents,
-        'effective_at': (effectiveAt ?? _clock()).toUtc().toIso8601String(),
-        'operator_id': operator,
-      },
-    );
-    return _requireProduct(productId);
-  }
-
-  /// 指定商品的价格历史，按发生顺序（HLC）升序。
-  List<PriceChangeRecord> priceHistory(String productId) {
-    return _sortedPriceHistory(_ledger().products.priceHistory(productId));
-  }
-
-  /// 指定商品的资料变更历史，按发生顺序（HLC）升序。
-  List<ProductUpdateRecord> updateHistory(String productId) {
-    return _sortedUpdateHistory(_ledger().products.updateHistory(productId));
+  /// 指定商品的库存单位价格历史，按发生顺序（HLC）升序。
+  List<StockUnitPriceChangeRecord> priceHistory(String productId) {
+    return _sortedPriceHistory(_stockUnitPriceHistory(productId));
   }
 
   /// 确认导入商品档案包：把新增/更新行转成领域事件，同批事务写入。
   ///
-  /// 新增行转 `product.created`（payload 与 [createProduct] 等价）；新增行状态
-  /// 为停用时，同批补一条 `product.updated`（`changed_fields: [{active: false}]`）。
-  /// 更新行转 `product.updated`，`changed_fields`/`old_values` 只允许
-  /// name/category/unit，绝不携带价格字段、也不产生 `price.changed`。
+  /// 新增行写 `stock.unit.created`（可售商品 = 库存单位），状态为停用时同批补
+  /// 一条 `stock.unit.deactivated`。更新行转 `stock.unit.updated`，
+  /// `changed_fields`/`old_values` 只允许 name/category/unit，
+  /// 绝不携带价格字段，只写 `stock.unit.updated`。
   ///
   /// 事件序号从 [SqliteEventStore.nextSeq] 连续分配，HLC 以 [Hlc.now] 串行推进，
   /// 与 [SqliteEventStore.appendNewBatch] 口径一致；整批 [SqliteEventStore.appendBatch]
   /// 单事务写入，任一步异常回滚，绝不直接改投影。
   ///
-  /// 提交前按最新投影重新核验：更新行的 SKU 必须仍存在，新增行的 SKU 必须仍未被
-  /// 占用，否则抛出 [ProductValidationException] 要求重新预检。
+  /// 提交前按最新投影重新核验：更新行的条码必须仍存在，新增行的 (条码, 单位)
+  /// 必须仍未被占用，否则抛出 [ProductValidationException] 要求重新预检。
   ProductPackageImportWriteResult importProductPackageRows({
     required Iterable<ProductPackageProduct> creates,
     Iterable<ProductPackageProduct> updates = const <ProductPackageProduct>[],
@@ -383,58 +361,73 @@ class ProductRepository {
       );
     }
 
-    final Map<String, ProductRecord> productsBySku = <String, ProductRecord>{
-      for (final ProductRecord product in _ledger().products.products.values)
-        product.sku.trim(): product,
-    };
+    final List<StockUnitRecord> stockUnits = _ledger()
+        .stockUnits
+        .stockUnits
+        .values
+        .toList(growable: false);
+
+    StockUnitRecord? unitsByBarcodeAndUnit(String barcode, String unit) {
+      for (final StockUnitRecord record in stockUnits) {
+        if (record.barcode == barcode && record.unit == unit) {
+          return record;
+        }
+      }
+      return null;
+    }
+
+    StockUnitRecord? unitByBarcode(String barcode) {
+      for (final StockUnitRecord record in stockUnits) {
+        if (record.barcode == barcode) {
+          return record;
+        }
+      }
+      return null;
+    }
 
     final List<Map<String, Object?>> payloads = <Map<String, Object?>>[];
     for (final ProductPackageProduct product in createList) {
-      final String sku = _requiredText(product.sku, 'SKU');
+      final String barcode = _requiredText(product.sku, '条码');
       final String name = _requiredText(product.name, '商品名称');
+      final String unit = _requiredText(product.unit, '单位');
       final Money initialPrice = Money.fromYuan(product.initialPrice);
       if (initialPrice.isNegative) {
         throw ArgumentError('初始售价不能为负数');
       }
-      if (productsBySku.containsKey(sku)) {
-        throw ProductValidationException('SKU 已存在：$sku');
+      if (unitsByBarcodeAndUnit(barcode, unit) != null) {
+        throw ProductValidationException('可售商品已存在：$barcode / $unit');
       }
       final String productId = newEventId();
+      final String stockUnitId = newEventId();
       payloads.add(<String, Object?>{
-        'type': LedgerEventType.productCreated.wireName,
+        'type': LedgerEventType.stockUnitCreated.wireName,
         'payload': <String, Object?>{
+          'stock_unit_id': stockUnitId,
           'product_id': productId,
-          'sku': sku,
           'name': name,
           'category': product.category.trim(),
-          'unit': product.unit.trim(),
-          'initial_price': initialPrice.toYuan(),
-          'initial_price_cents': initialPrice.cents,
-          if (operatorId != null && operatorId.trim().isNotEmpty)
-            'operator_id': operatorId.trim(),
+          'barcode': barcode,
+          'unit': unit,
+          'price_cents': initialPrice.cents,
+          'operator_id': operatorId?.trim() ?? '',
         },
       });
       if (!product.active) {
         payloads.add(<String, Object?>{
-          'type': LedgerEventType.productUpdated.wireName,
+          'type': LedgerEventType.stockUnitDeactivated.wireName,
           'payload': <String, Object?>{
-            'product_id': productId,
-            'changed_fields': <Object?>[
-              <String, Object?>{'active': false},
-            ],
-            'old_values': <String, Object?>{'active': true},
-            if (operatorId != null && operatorId.trim().isNotEmpty)
-              'operator_id': operatorId.trim(),
+            'stock_unit_id': stockUnitId,
+            'reason': '',
           },
         });
       }
     }
 
     for (final ProductPackageProduct product in updateList) {
-      final String sku = _requiredText(product.sku, 'SKU');
-      final ProductRecord? current = productsBySku[sku];
+      final String barcode = _requiredText(product.sku, '条码');
+      final StockUnitRecord? current = unitByBarcode(barcode);
       if (current == null) {
-        throw ProductValidationException('商品已不存在：$sku（请重新预检）');
+        throw ProductValidationException('可售商品已不存在：$barcode（请重新预检）');
       }
       final Map<String, Object?> changes = <String, Object?>{};
       final String name = _requiredText(product.name, '商品名称');
@@ -462,9 +455,9 @@ class ProductRepository {
           },
       };
       payloads.add(<String, Object?>{
-        'type': LedgerEventType.productUpdated.wireName,
+        'type': LedgerEventType.stockUnitUpdated.wireName,
         'payload': <String, Object?>{
-          'product_id': current.productId,
+          'stock_unit_id': current.stockUnitId,
           'changed_fields': <Object?>[
             for (final MapEntry<String, Object?> entry in changes.entries)
               <String, Object?>{entry.key: entry.value},
@@ -549,24 +542,24 @@ class ProductRepository {
     return record;
   }
 
-  List<PriceChangeRecord> _sortedPriceHistory(List<PriceChangeRecord> history) {
-    final sorted = history.toList()
-      ..sort((a, b) {
-        final byHlc = a.hlc.compareTo(b.hlc);
-        return byHlc != 0 ? byHlc : a.eventId.compareTo(b.eventId);
-      });
-    return List<PriceChangeRecord>.unmodifiable(sorted);
-  }
-
-  List<ProductUpdateRecord> _sortedUpdateHistory(
-    List<ProductUpdateRecord> history,
+  List<StockUnitPriceChangeRecord> _sortedPriceHistory(
+    List<StockUnitPriceChangeRecord> history,
   ) {
     final sorted = history.toList()
       ..sort((a, b) {
         final byHlc = a.hlc.compareTo(b.hlc);
         return byHlc != 0 ? byHlc : a.eventId.compareTo(b.eventId);
       });
-    return List<ProductUpdateRecord>.unmodifiable(sorted);
+    return List<StockUnitPriceChangeRecord>.unmodifiable(sorted);
+  }
+
+  static Object? _unitField(StockUnitRecord unit, String field) {
+    return switch (field) {
+      'name' => unit.name,
+      'category' => unit.category,
+      'active' => unit.active,
+      _ => null,
+    };
   }
 
   static String _requiredText(String value, String field) {
@@ -575,16 +568,6 @@ class ProductRepository {
       throw ArgumentError('$field不能为空');
     }
     return trimmed;
-  }
-
-  void _requireUniqueSku(String sku, {String? excludeProductId}) {
-    final bool duplicated = _ledger().products.products.values.any(
-      (ProductRecord product) =>
-          product.productId != excludeProductId && product.sku.trim() == sku,
-    );
-    if (duplicated) {
-      throw ProductValidationException('SKU 已存在：$sku');
-    }
   }
 
   static void _requireNonNegative(num value, String field) {

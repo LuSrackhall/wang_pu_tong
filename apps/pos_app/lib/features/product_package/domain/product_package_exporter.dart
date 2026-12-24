@@ -61,34 +61,34 @@ String productPackageStoreLabel(String? storeId) {
 
 /// 构建商品档案包导出。
 ///
-/// [allProducts] 传入 `ProductRepository.listProducts()`（含停用商品）。
+/// [allUnits] 传入 `ProductRepository.listStockUnits()`（含停用商品）。
 /// [scope] 决定范围：全量 / 当前筛选（需 [filter]）/ 选中（需 [selectedProductIds]）。
 /// [now] 与 [appVersion] 可注入以便测试；默认取当前 UTC 时间与 [AppInfo.version]。
 ProductPackageExport buildProductPackageExport(
-  List<ProductRecord> allProducts, {
+  List<StockUnitRecord> allUnits, {
   ProductPackageExportScope scope = ProductPackageExportScope.all,
-  bool Function(ProductRecord product)? filter,
-  Set<String> selectedProductIds = const <String>{},
+  bool Function(StockUnitRecord unit)? filter,
+  Set<String> selectedStockUnitIds = const <String>{},
   DateTime? now,
   String appVersion = AppInfo.version,
 }) {
-  final Iterable<ProductRecord> selected = switch (scope) {
-    ProductPackageExportScope.all => allProducts,
+  final Iterable<StockUnitRecord> selected = switch (scope) {
+    ProductPackageExportScope.all => allUnits,
     ProductPackageExportScope.currentFilter =>
-      filter == null ? allProducts : allProducts.where(filter),
-    ProductPackageExportScope.selected => allProducts.where(
-      (ProductRecord product) => selectedProductIds.contains(product.productId),
+      filter == null ? allUnits : allUnits.where(filter),
+    ProductPackageExportScope.selected => allUnits.where(
+      (StockUnitRecord unit) => selectedStockUnitIds.contains(unit.stockUnitId),
     ),
   };
 
-  final List<ProductRecord> ordered = selected.toList(growable: false)
-    ..sort((ProductRecord a, ProductRecord b) {
-      final int bySku = a.sku.compareTo(b.sku);
-      if (bySku != 0) {
-        return bySku;
+  final List<StockUnitRecord> ordered = selected.toList(growable: false)
+    ..sort((StockUnitRecord a, StockUnitRecord b) {
+      final int byBarcode = a.barcode.compareTo(b.barcode);
+      if (byBarcode != 0) {
+        return byBarcode;
       }
       final int byName = a.name.compareTo(b.name);
-      return byName != 0 ? byName : a.productId.compareTo(b.productId);
+      return byName != 0 ? byName : a.stockUnitId.compareTo(b.stockUnitId);
     });
 
   final List<ProductPackageProduct> products = ordered
@@ -112,13 +112,13 @@ ProductPackageExport buildProductPackageExport(
   );
 }
 
-ProductPackageProduct _toPackageProduct(ProductRecord record) {
+ProductPackageProduct _toPackageProduct(StockUnitRecord record) {
   return ProductPackageProduct(
-    sku: record.sku,
+    sku: record.barcode,
     name: record.name,
     category: normalizeProductPackageCategory(record.category),
     unit: normalizeProductPackageUnit(record.unit),
-    initialPrice: _exportPrice(record.currentPrice),
+    initialPrice: _exportPrice(record.price),
     active: record.active,
   );
 }

@@ -334,7 +334,7 @@ class _ReturnFormPageState extends ConsumerState<ReturnFormPage> {
                   Text(line.line.name),
                   const SizedBox(height: 4),
                   Text(
-                    'SKU ${line.line.sku} · 单价 ${formatMoney(line.line.unitPrice)}'
+                    '条码 ${line.line.sku} · 单价 ${formatMoney(line.line.unitPrice)}'
                     ' · 可退 ${_formatQty(line.remainingQty)}',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),

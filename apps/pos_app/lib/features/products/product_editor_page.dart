@@ -27,11 +27,13 @@ class ProductEditorPage extends ConsumerStatefulWidget {
   const ProductEditorPage({
     super.key,
     this.product,
+    this.stockUnit,
     this.barcodeScanBuilder,
     this.initialSku,
   });
 
   final ProductRecord? product;
+  final StockUnitRecord? stockUnit;
   final BarcodeScanWidgetBuilder? barcodeScanBuilder;
   final String? initialSku;
 
@@ -49,7 +51,6 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
   late final TextEditingController _unitController;
   late final TextEditingController _priceController;
   late final TextEditingController _initialStockController;
-  final List<_ProductSpecDraft> _specDrafts = <_ProductSpecDraft>[];
   bool _submitting = false;
   bool _skuScanArmed = false;
   String? _scannerError;
@@ -61,13 +62,21 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     super.initState();
     final product = widget.product;
     _skuController = TextEditingController(
-      text: product?.sku ?? widget.initialSku?.trim() ?? '',
+      text: widget.stockUnit?.barcode ?? widget.initialSku?.trim() ?? '',
     );
-    _nameController = TextEditingController(text: product?.name ?? '');
-    _categoryController = TextEditingController(text: product?.category ?? '');
-    _unitController = TextEditingController(text: product?.unit ?? '件');
+    _nameController = TextEditingController(
+      text: widget.stockUnit?.name ?? product?.name ?? '',
+    );
+    _categoryController = TextEditingController(
+      text: widget.stockUnit?.category ?? product?.category ?? '',
+    );
+    _unitController = TextEditingController(
+      text: widget.stockUnit?.unit ?? '件',
+    );
     _priceController = TextEditingController(
-      text: product == null ? '' : _plainPrice(product.currentPrice),
+      text: widget.stockUnit == null
+          ? ''
+          : _plainPrice(widget.stockUnit!.price),
     );
     _initialStockController = TextEditingController();
     _scanSubscription = BarcodeScanSubscription(
@@ -94,9 +103,6 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     _unitController.dispose();
     _priceController.dispose();
     _initialStockController.dispose();
-    for (final _ProductSpecDraft draft in _specDrafts) {
-      draft.dispose();
-    }
     super.dispose();
   }
 
@@ -222,22 +228,18 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
               ),
               const SizedBox(height: 16),
               ExpansionTile(
-                key: const ValueKey<String>('product-add-spec-entry'),
-                title: const Text('添加规格（可选）'),
+                key: const ValueKey<String>('product-join-group-entry'),
+                title: const Text('加入同款组（可选）'),
                 initiallyExpanded: false,
                 children: <Widget>[
-                  for (int index = 0; index < _specDrafts.length; index++)
-                    _buildSpecRow(index),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      key: const ValueKey<String>(
-                        'product-add-spec-add-button',
-                      ),
-                      onPressed: _addSpecRow,
-                      icon: const Icon(Icons.add),
-                      label: const Text('添加一行规格'),
-                    ),
+                  _JoinGroupCandidates(
+                    formKey: _formKey,
+                    nameController: _nameController,
+                    categoryController: _categoryController,
+                    skuController: _skuController,
+                    unitController: _unitController,
+                    priceController: _priceController,
+                    initialStockController: _initialStockController,
                   ),
                 ],
               ),
@@ -274,7 +276,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
             ] else ...<Widget>[
               const SizedBox(height: 16),
               Text(
-                '当前售价：${formatMoney(widget.product!.currentPrice)}',
+                '当前售价：${widget.stockUnit == null ? '—' : formatMoney(widget.stockUnit!.price)}',
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
               const SizedBox(height: 4),
@@ -289,7 +291,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                 children: <Widget>[
                   Expanded(
                     child: Text(
-                      '规格',
+                      '同款组',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
@@ -301,7 +303,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                             StockUnitPage(productId: widget.product!.productId),
                       ),
                     ),
-                    child: const Text('管理规格'),
+                    child: const Text('管理同款组'),
                   ),
                 ],
               ),
@@ -384,12 +386,12 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     if (!mounted) {
       return;
     }
-    final List<ProductRecord> matches = repository.listProductsBySku(
+    final List<StockUnitRecord> matches = repository.listStockUnitsByBarcode(
       value,
-      excludeProductId: widget.product?.productId,
+      excludeStockUnitId: widget.stockUnit?.stockUnitId,
     );
     if (matches.length > 1) {
-      _showSkuScanMessage('SKU 对应多个商品，请手工选择');
+      _showSkuScanMessage('条码对应多个商品，请手工选择');
       return;
     }
     if (matches.length == 1) {
@@ -408,8 +410,8 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     return showDialog<bool>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
-        title: Text('SKU 已存在：$sku'),
-        content: const Text('该 SKU 已被其它商品使用，请选择修改或取消。'),
+        title: Text('条码已存在：$sku'),
+        content: const Text('该条码已被其它商品使用，请选择修改或取消。'),
         actions: <Widget>[
           TextButton(
             key: const ValueKey<String>('product-sku-exists-cancel-button'),
@@ -462,64 +464,6 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     return null;
   }
 
-  void _addSpecRow() {
-    setState(() => _specDrafts.add(_ProductSpecDraft()));
-  }
-
-  void _removeSpecRow(int index) {
-    setState(() => _specDrafts.removeAt(index).dispose());
-  }
-
-  Widget _buildSpecRow(int index) {
-    final _ProductSpecDraft draft = _specDrafts[index];
-    return Padding(
-      key: ValueKey<String>('product-add-spec-row-$index'),
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Expanded(
-            child: TextFormField(
-              key: ValueKey<String>('product-add-spec-barcode-$index'),
-              controller: draft.barcodeController,
-              decoration: const InputDecoration(labelText: '条码'),
-              validator: (String? value) =>
-                  (value == null || value.trim().isEmpty) ? '请输入条码' : null,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextFormField(
-              key: ValueKey<String>('product-add-spec-unit-$index'),
-              controller: draft.unitController,
-              decoration: const InputDecoration(labelText: '单位'),
-              validator: (String? value) =>
-                  (value == null || value.trim().isEmpty) ? '请输入单位' : null,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextFormField(
-              key: ValueKey<String>('product-add-spec-price-$index'),
-              controller: draft.priceController,
-              decoration: const InputDecoration(labelText: '售价'),
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              validator: _validatePrice,
-            ),
-          ),
-          IconButton(
-            key: ValueKey<String>('product-add-spec-remove-$index'),
-            tooltip: '删除规格',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => _removeSpecRow(index),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) {
       return;
@@ -527,38 +471,23 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     setState(() => _submitting = true);
     try {
       final controller = ref.read(productCatalogProvider.notifier);
-      final ProductRecord? created;
+      final StockUnitRecord? created;
       if (_isEditing) {
         await controller.updateProduct(
           productId: widget.product!.productId,
-          sku: _skuController.text,
           name: _nameController.text,
           category: _categoryController.text,
-          unit: _unitController.text,
         );
         created = null;
       } else {
-        created = await controller.createProduct(
-          sku: _skuController.text,
+        created = await controller.createStockUnit(
           name: _nameController.text,
           category: _categoryController.text,
+          barcode: _skuController.text,
           unit: _unitController.text,
-          initialPrice: Money.tryParseYuan(_priceController.text.trim())!,
+          price: Money.tryParseYuan(_priceController.text.trim())!,
           initialStock: num.tryParse(_initialStockController.text.trim()) ?? 0,
         );
-        if (_specDrafts.isNotEmpty) {
-          final stockController = ref.read(stockProvider.notifier);
-          for (final _ProductSpecDraft draft in _specDrafts) {
-            await stockController.createStockUnit(
-              productId: created.productId,
-              barcode: draft.barcodeController.text.trim(),
-              unit: draft.unitController.text.trim(),
-              priceCents: Money.tryParseYuan(
-                draft.priceController.text.trim(),
-              )!.cents,
-            );
-          }
-        }
       }
       if (!mounted) {
         return;
@@ -592,15 +521,111 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
   }
 }
 
-class _ProductSpecDraft {
-  final TextEditingController barcodeController = TextEditingController();
-  final TextEditingController unitController = TextEditingController();
-  final TextEditingController priceController = TextEditingController();
+class _JoinGroupCandidates extends ConsumerWidget {
+  const _JoinGroupCandidates({
+    required this.formKey,
+    required this.nameController,
+    required this.categoryController,
+    required this.skuController,
+    required this.unitController,
+    required this.priceController,
+    required this.initialStockController,
+  });
 
-  void dispose() {
-    barcodeController.dispose();
-    unitController.dispose();
-    priceController.dispose();
+  final GlobalKey<FormState> formKey;
+  final TextEditingController nameController;
+  final TextEditingController categoryController;
+  final TextEditingController skuController;
+  final TextEditingController unitController;
+  final TextEditingController priceController;
+  final TextEditingController initialStockController;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<List<StockUnitRecord>> candidates = ref.watch(
+      allStockUnitsProvider,
+    );
+    return candidates.when(
+      loading: () => const Padding(
+        padding: EdgeInsets.all(8),
+        child: LinearProgressIndicator(),
+      ),
+      error: (Object error, StackTrace stackTrace) => Text('可售商品加载失败：$error'),
+      data: (List<StockUnitRecord> list) {
+        if (list.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.all(8),
+            child: Text('暂无可选的可售商品'),
+          );
+        }
+        return Column(
+          children: <Widget>[
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                '从已有可售商品中点选并入同款组，无需重复录入条码/单位/售价',
+                style: TextStyle(fontSize: 12),
+              ),
+            ),
+            for (final StockUnitRecord unit in list)
+              ListTile(
+                key: ValueKey<String>('product-join-group-${unit.stockUnitId}'),
+                title: Text(unit.name.isEmpty ? '未命名商品' : unit.name),
+                subtitle: Text(
+                  '条码 ${unit.barcode} · ${unit.unit} · '
+                  '售价 ${formatMoney(unit.price)}',
+                ),
+                trailing: unit.groupId == null
+                    ? TextButton(
+                        key: ValueKey<String>(
+                          'product-join-group-button-${unit.stockUnitId}',
+                        ),
+                        onPressed: () => _createAndJoin(context, ref, unit),
+                        child: const Text('加入同款组'),
+                      )
+                    : const Chip(label: Text('已入组')),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _createAndJoin(
+    BuildContext context,
+    WidgetRef ref,
+    StockUnitRecord other,
+  ) async {
+    if (!formKey.currentState!.validate()) {
+      return;
+    }
+    try {
+      final created = await ref
+          .read(productCatalogProvider.notifier)
+          .createStockUnit(
+            name: nameController.text,
+            category: categoryController.text,
+            barcode: skuController.text,
+            unit: unitController.text,
+            price: Money.tryParseYuan(priceController.text.trim())!,
+            initialStock: num.tryParse(initialStockController.text.trim()) ?? 0,
+          );
+      await ref
+          .read(stockProvider.notifier)
+          .joinStockUnitGroup(
+            stockUnitId: created.stockUnitId,
+            otherStockUnitId: other.stockUnitId,
+          );
+      if (context.mounted) {
+        Navigator.of(context).pop(created);
+      }
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('加入同款组失败：$error')));
+      }
+    }
   }
 }
 
@@ -619,9 +644,9 @@ class _EditorStockUnitList extends ConsumerWidget {
         padding: EdgeInsets.all(8),
         child: LinearProgressIndicator(),
       ),
-      error: (Object error, StackTrace stackTrace) => Text('规格加载失败：$error'),
+      error: (Object error, StackTrace stackTrace) => Text('同款组加载失败：$error'),
       data: (List<StockUnitRecord> list) => list.isEmpty
-          ? const Text('暂无规格')
+          ? const Text('暂无同款组成员')
           : Column(
               children: <Widget>[
                 for (final StockUnitRecord unit in list)

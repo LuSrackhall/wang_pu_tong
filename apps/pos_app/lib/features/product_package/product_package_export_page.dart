@@ -32,7 +32,7 @@ class _ProductPackageExportPageState
       _exporting = true;
     });
     try {
-      final List<ProductRecord> products = await ref.read(
+      final List<StockUnitRecord> products = await ref.read(
         productCatalogProvider.future,
       );
       final String? storeId = await _storeId();

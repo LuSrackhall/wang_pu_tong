@@ -272,9 +272,8 @@ class _SimulationEngine {
         _executeManualImport(action, device);
       case SimulationActionKind.shiftOpen:
       case SimulationActionKind.shiftClose:
-      case SimulationActionKind.productCreated:
-      case SimulationActionKind.productUpdated:
-      case SimulationActionKind.priceChanged:
+      case SimulationActionKind.stockUnitCreated:
+      case SimulationActionKind.stockUnitPriceUpdated:
       case SimulationActionKind.sale:
       case SimulationActionKind.returnSale:
       case SimulationActionKind.stockMove:

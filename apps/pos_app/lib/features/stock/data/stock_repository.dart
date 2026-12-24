@@ -229,10 +229,13 @@ class StockRepository {
     required String barcode,
     required String unit,
     required int priceCents,
+    String? name,
+    String? category,
     String? operatorId,
   }) {
     final LedgerProjection ledger = _ledger();
-    if (ledger.products.product(productId) == null) {
+    final ProductRecord? product = ledger.products.product(productId);
+    if (product == null) {
       throw ArgumentError('商品不存在: $productId');
     }
     final normalizedBarcode = barcode.trim();
@@ -252,7 +255,7 @@ class StockRepository {
         ) !=
         null) {
       throw StockUnitConflictException(
-        '规格已存在：$normalizedBarcode / $normalizedUnit',
+        '商品已存在：$normalizedBarcode / $normalizedUnit',
       );
     }
     final String stockUnitId = newEventId();
@@ -263,6 +266,8 @@ class StockRepository {
       payload: <String, Object?>{
         'stock_unit_id': stockUnitId,
         'product_id': productId,
+        'name': (name ?? product.name).trim(),
+        'category': (category ?? product.category).trim(),
         'barcode': normalizedBarcode,
         'unit': normalizedUnit,
         'price_cents': priceCents,
@@ -276,12 +281,22 @@ class StockRepository {
   /// 修改规格：追加 `stock.unit.updated` 事件。
   StockUnitRecord updateStockUnit({
     required String stockUnitId,
+    String? name,
+    String? category,
     String? barcode,
     String? unit,
     int? priceCents,
+    String? operatorId,
+    DateTime? effectiveAt,
   }) {
     final StockUnitRecord current = _requireStockUnit(stockUnitId);
     final Map<String, Object?> changes = <String, Object?>{};
+    if (name != null && name.trim() != current.name) {
+      changes['name'] = name.trim();
+    }
+    if (category != null && category.trim() != current.category) {
+      changes['category'] = category.trim();
+    }
     if (barcode != null && barcode.trim() != current.barcode) {
       changes['barcode'] = barcode.trim();
     }
@@ -306,7 +321,7 @@ class StockRepository {
       );
       if (existing != null && existing.stockUnitId != stockUnitId) {
         throw StockUnitConflictException(
-          '规格已存在：${newBarcode ?? current.barcode} / '
+          '商品已存在：${newBarcode ?? current.barcode} / '
           '${newUnit ?? current.unit}',
         );
       }
@@ -314,6 +329,8 @@ class StockRepository {
     final Map<String, Object?> oldValues = <String, Object?>{
       for (final field in changes.keys)
         field: switch (field) {
+          'name' => current.name,
+          'category' => current.category,
           'barcode' => current.barcode,
           'unit' => current.unit,
           'price_cents' => current.priceCents,
@@ -331,6 +348,10 @@ class StockRepository {
             <String, Object?>{entry.key: entry.value},
         ],
         'old_values': oldValues,
+        if (operatorId != null && operatorId.trim().isNotEmpty)
+          'operator_id': operatorId.trim(),
+        if (effectiveAt != null)
+          'effective_at': effectiveAt.toUtc().toIso8601String(),
       },
       now: _clock(),
     );
@@ -351,6 +372,90 @@ class StockRepository {
       now: _clock(),
     );
     return _requireStockUnit(stockUnitId);
+  }
+
+  /// 启用规格：追加 `stock.unit.reactivated` 事件。
+  StockUnitRecord activateStockUnit(String stockUnitId) {
+    _requireStockUnit(stockUnitId);
+    _eventStore.appendNew(
+      storeId: _storeId,
+      deviceId: _deviceId,
+      type: LedgerEventType.stockUnitReactivated.wireName,
+      payload: <String, Object?>{
+        'stock_unit_id': stockUnitId,
+      },
+      now: _clock(),
+    );
+    return _requireStockUnit(stockUnitId);
+  }
+
+  /// 从已有可售商品列表选择并入同款组：两端写同一 group_id，关系对称。
+  ///
+  /// 一个可售商品至多属于一个同款组（BR-014）；仅 groupId == null 可加入，
+  /// 已入组显式抛 [StockUnitGroupException]。同组不等于拆箱方向，不写
+  /// stock.unit.pair 也不建议可拆配对（BR-016）。
+  List<StockUnitRecord> joinStockUnitGroup({
+    required String stockUnitId,
+    required String otherStockUnitId,
+    String? operatorId,
+  }) {
+    final LedgerProjection ledger = _ledger();
+    final StockUnitRecord? unit = ledger.stockUnits.stockUnit(stockUnitId);
+    final StockUnitRecord? other = ledger.stockUnits.stockUnit(
+      otherStockUnitId,
+    );
+    if (unit == null) {
+      throw ArgumentError('可售商品不存在: $stockUnitId');
+    }
+    if (other == null) {
+      throw ArgumentError('可售商品不存在: $otherStockUnitId');
+    }
+    if (unit.stockUnitId == other.stockUnitId) {
+      throw const StockUnitGroupException('不能把自己加入同款组');
+    }
+    if (unit.groupId != null || other.groupId != null) {
+      throw const StockUnitGroupException('一个可售商品至多属于一个同款组');
+    }
+    final String groupId = newEventId();
+    final String normalizedOperator = operatorId?.trim() ?? '';
+    final database = _eventStore.database;
+    _withSqliteBusyRetry(() {
+      database.execute('BEGIN IMMEDIATE');
+      try {
+        final current = _ledger().stockUnits;
+        if (current.stockUnit(stockUnitId)?.groupId != null ||
+            current.stockUnit(otherStockUnitId)?.groupId != null) {
+          throw const StockUnitGroupException('一个可售商品至多属于一个同款组');
+        }
+        for (final memberId in <String>[stockUnitId, otherStockUnitId]) {
+          _eventStore.appendNew(
+            storeId: _storeId,
+            deviceId: _deviceId,
+            type: LedgerEventType.stockUnitGroupJoined.wireName,
+            payload: <String, Object?>{
+              'stock_unit_id': memberId,
+              'group_id': groupId,
+              'operator_id': normalizedOperator,
+            },
+            now: _clock(),
+          );
+        }
+        database.execute('COMMIT');
+      } catch (_) {
+        database.execute('ROLLBACK');
+        rethrow;
+      }
+    });
+    final updated = _ledger().stockUnits;
+    return List<StockUnitRecord>.unmodifiable(<StockUnitRecord>[
+      updated.stockUnit(stockUnitId)!,
+      updated.stockUnit(otherStockUnitId)!,
+    ]);
+  }
+
+  /// 指定同款组内的全部可售商品（平级互见）。
+  List<StockUnitRecord> listStockUnitsForGroup(String groupId) {
+    return _ledger().stockUnits.stockUnitsForGroup(groupId);
   }
 
   /// 指定商品下的全部可拆配对；不传 productId 返回全店配对。
@@ -400,13 +505,13 @@ class StockRepository {
       targetStockUnitId,
     );
     if (source == null) {
-      throw ArgumentError('源规格不存在: $sourceStockUnitId');
+      throw ArgumentError('源商品不存在: $sourceStockUnitId');
     }
     if (target == null) {
-      throw ArgumentError('目标规格不存在: $targetStockUnitId');
+      throw ArgumentError('目标商品不存在: $targetStockUnitId');
     }
     if (source.stockUnitId == target.stockUnitId) {
-      throw const StockUnitPairException('可拆配对的源规格与目标规格不能相同');
+      throw const StockUnitPairException('可拆配对的源商品与目标商品不能相同');
     }
     if (source.productId != target.productId) {
       throw const StockUnitPairException('可拆配对仅限同一商品，跨商品不允许');
@@ -497,16 +602,16 @@ class StockRepository {
       sourceStockUnitId,
     );
     if (source == null) {
-      throw ArgumentError('源规格不存在: $sourceStockUnitId');
+      throw ArgumentError('源商品不存在: $sourceStockUnitId');
     }
     final StockUnitRecord? target = ledger.stockUnits.stockUnit(
       targetStockUnitId,
     );
     if (target == null) {
-      throw ArgumentError('目标规格不存在: $targetStockUnitId');
+      throw ArgumentError('目标商品不存在: $targetStockUnitId');
     }
     if (sourceStockUnitId == targetStockUnitId) {
-      throw ArgumentError('拆箱单的源规格与目标规格不能相同');
+      throw ArgumentError('拆箱单的源商品与目标商品不能相同');
     }
     if (!ledger.stockUnits.hasActivePair(
       sourceStockUnitId,
@@ -540,7 +645,7 @@ class StockRepository {
           );
         }
         if (_ledger().inventory.stockFor(sourceStockUnitId) < 1) {
-          throw ArgumentError('库存不足：源规格库存必须 ≥1，请先拆箱');
+          throw ArgumentError('库存不足：源商品库存必须 ≥1，请先拆箱');
         }
         unpackId = newEventId();
         _eventStore.appendNew(
@@ -681,7 +786,7 @@ class StockRepository {
         throw ArgumentError('进货数量必须大于 0');
       }
       if (ledger.stockUnits.stockUnit(line.stockUnitId) == null) {
-        throw ArgumentError('规格不存在: ${line.stockUnitId}');
+        throw ArgumentError('商品不存在: ${line.stockUnitId}');
       }
     }
     final String normalizedOperator = operatorId.trim();
@@ -798,7 +903,7 @@ class StockRepository {
   StockUnitRecord _requireStockUnit(String stockUnitId) {
     final StockUnitRecord? record = _ledger().stockUnits.stockUnit(stockUnitId);
     if (record == null) {
-      throw ArgumentError('规格不存在: $stockUnitId');
+      throw ArgumentError('商品不存在: $stockUnitId');
     }
     return record;
   }

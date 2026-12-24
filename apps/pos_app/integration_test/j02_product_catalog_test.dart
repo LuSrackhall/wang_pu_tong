@@ -1,4 +1,4 @@
-// J2 商品建档（手输 SKU/条码、分类、单位、初始价）→ 改价 → 停用。
+// J2 商品建档（手输条码、分类、单位、初始价）→ 改价 → 停用。
 //
 // 走真实 App（app.main()）与真实 SQLite 账本（getApplicationSupportDirectory 下
 // wang_pu_tong_ledger.db），不 override 任何 provider。
@@ -28,7 +28,7 @@ void main() {
       await pumpUntilVisible(tester, find.text('购物车为空'));
     });
 
-    await driver.step('新建商品（手输 SKU/条码、名称、分类、单位、初始价）', () async {
+    await driver.step('新建商品（手输条码、名称、分类、单位、初始价）', () async {
       await createProductViaUi(
         tester,
         sku: _sku,
@@ -38,7 +38,7 @@ void main() {
         price: '5.50',
       );
       expect(find.text(_productName), findsOneWidget);
-      expect(find.textContaining('SKU $_sku'), findsOneWidget);
+      expect(find.textContaining('条码 $_sku'), findsOneWidget);
       expect(find.text('¥5.50'), findsOneWidget);
       expect(find.text('在售'), findsOneWidget);
     });
@@ -49,9 +49,9 @@ void main() {
         tester,
         find.byKey(const ValueKey<String>('product-change-price')),
       );
-      expect(find.text('SKU'), findsWidgets);
+      expect(find.text('条码'), findsNothing);
       expect(find.text('乳制品'), findsOneWidget);
-      expect(find.text('盒'), findsOneWidget);
+      expect(find.text('盒'), findsNothing);
       expect(find.text('¥5.50'), findsWidgets);
       await revealFinder(tester, find.text('暂无改价记录'));
       expect(find.text('暂无改价记录'), findsOneWidget);
@@ -89,6 +89,45 @@ void main() {
       await pumpUntilVisible(tester, find.text(_productName));
       expect(find.text('已停用'), findsOneWidget);
       expect(find.text('¥6.00'), findsOneWidget);
+    });
+
+    await driver.step('详情页改名与分类后列表同步', () async {
+      await tapByText(tester, _productName);
+      await pumpUntilVisible(
+        tester,
+        find.byKey(const ValueKey<String>('product-edit')),
+      );
+      await tapByKey(tester, 'product-edit');
+      await pumpUntilVisible(
+        tester,
+        find.byKey(const ValueKey<String>('product-name-field')),
+      );
+      await enterTextByKey(tester, 'product-name-field', '纯牛奶 250ml 新装');
+      await enterTextByKey(tester, 'product-category-field', '饮品');
+      await tapByKey(tester, 'product-save-button');
+      await pumpUntilVisible(tester, find.text('纯牛奶 250ml 新装'));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await pumpUntilVisible(tester, find.text('纯牛奶 250ml 新装'));
+      expect(find.text('已停用'), findsOneWidget);
+    });
+
+    await driver.step('启用后列表同步且收银可扫', () async {
+      await tapByText(tester, '纯牛奶 250ml 新装');
+      await pumpUntilVisible(
+        tester,
+        find.byKey(const ValueKey<String>('product-toggle-active')),
+      );
+      await tapByKey(tester, 'product-toggle-active');
+      await pumpUntilVisible(
+        tester,
+        find.byKey(const ValueKey<String>('product-toggle-confirm')),
+      );
+      await tapByKey(tester, 'product-toggle-confirm');
+      await pumpUntilVisible(tester, find.text('在售'));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('在售'), findsOneWidget);
     });
   });
 }
