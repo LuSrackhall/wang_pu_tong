@@ -873,7 +873,7 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value
   }
 
   void _ensureSchema() {
-    for (final statement in _schemaStatements) {
+    for (final statement in projectionSchemaStatements) {
       _db.execute(statement);
     }
   }
@@ -890,7 +890,7 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value
     'projection_shifts',
   ];
 
-  static const List<String> _schemaStatements = <String>[
+  static const List<String> projectionSchemaStatements = <String>[
     '''
 CREATE TABLE IF NOT EXISTS projection_meta (
   key TEXT NOT NULL PRIMARY KEY,

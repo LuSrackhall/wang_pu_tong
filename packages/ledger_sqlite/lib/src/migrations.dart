@@ -1,5 +1,7 @@
 import 'package:sqlite3/sqlite3.dart';
 
+import 'projection_store.dart';
+
 /// 账本数据库当前 schema 版本，存储在 SQLite 的 `user_version` pragma 中。
 ///
 /// v6：可售商品 = 库存单位新基线——`projection_stock_units` 承载
@@ -167,6 +169,10 @@ void migrateLedgerDatabase(
       db.userVersion = 3;
     }
     if (version < ledgerSchemaVersion && targetVersion >= ledgerSchemaVersion) {
+      for (final statement
+          in SqliteProjectionStore.projectionSchemaStatements) {
+        db.execute(statement);
+      }
       version = ledgerSchemaVersion;
       db.userVersion = ledgerSchemaVersion;
     }
