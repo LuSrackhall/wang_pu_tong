@@ -481,13 +481,14 @@ class StockRepository {
   ///
   /// 一条事件原子生效：源规格 −1、目标规格 +actual_qty（不另写
   /// stock.moved）。前置 active 的 source → target 可拆配对存在、源库存
-  /// ≥1；实点 N 为 integer ≥0（0 表示空箱/全损，必填 note）；授权必填。
+  /// ≥1；实点几瓶为 integer ≥0（0 表示空箱/全损，必填 note）。
+  /// 日常拆箱只记操作人，不要求授权人、管理授权码。
   StockUnpackRecord recordStockUnpack({
     required String sourceStockUnitId,
     required String targetStockUnitId,
     required int actualQty,
     required String operatorId,
-    required String authorizedBy,
+    String authorizedBy = '',
     String authorizationCode = '',
     String? note,
   }) {
@@ -525,15 +526,6 @@ class StockRepository {
       throw ArgumentError('操作人不能为空');
     }
     final String normalizedAuthorizer = authorizedBy.trim();
-    if (normalizedAuthorizer.isEmpty) {
-      throw ArgumentError('拆箱必须填写授权人');
-    }
-    if (!_permissions.canPerformSensitiveOperations) {
-      throw StockPermissionException('当前员工角色无拆箱权限，请切换老板角色');
-    }
-    if (!_permissions.verifyManagerPin(authorizationCode)) {
-      throw StockPermissionException('管理授权码不正确，操作未生效');
-    }
     final database = _eventStore.database;
     late String unpackId;
     _withSqliteBusyRetry(() {

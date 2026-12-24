@@ -4,9 +4,9 @@
 // wang_pu_tong_ledger.db），不 override 任何 provider。
 // 覆盖 §5 拆箱单原子事件：规格 箱/瓶、拆箱搭配 箱→瓶 → 入库 10 箱 →
 // 拆箱单 箱→瓶 实点 24（9 箱 / 24 瓶）→ 拆箱单 箱→瓶 实点 0（空箱全损，必填
-// 备注）→ 拆箱单流水与实点 N 逐条可查。
+// 备注）→ 拆箱单流水与实点几瓶逐条可查。
 // 另补 #152 测试盲区：新增拆箱搭配门控（库存单位 <2 → =2）、库存 Tab 右上角
-// 「拆箱单」入口与当前库存显示、拆箱单操作人/授权人/管理授权码必填校验。
+// 「拆箱单」入口与当前库存显示、拆箱单操作人必填校验。
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -155,7 +155,7 @@ void main() {
       await expectStockQuantity(tester, boxId, '10 箱');
     });
 
-    await driver.step('拆箱单必填项：操作人 / 授权人 / 管理授权码 留空被表单校验拦截', () async {
+    await driver.step('拆箱单必填项：操作人留空被表单校验拦截，不再有授权人/管理授权码字段', () async {
       await tapByKey(tester, 'stock-tile-$boxId');
       await pumpUntilVisible(
         tester,
@@ -171,15 +171,17 @@ void main() {
       await tester.pumpAndSettle();
       await enterTextByKey(tester, 'stock-unpack-actual-qty-field', '1');
       await enterTextByKey(tester, 'stock-unpack-operator-field', '');
-      await revealFinder(
-        tester,
-        find.byKey(const ValueKey<String>('stock-unpack-pin-field')),
-      );
       await tapByKey(tester, 'stock-unpack-submit-button');
       await revealFinder(tester, find.text('请填写操作人'));
       expect(find.text('请填写操作人'), findsOneWidget);
-      expect(find.text('请填写授权人'), findsOneWidget);
-      expect(find.text('请填写管理授权码'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('stock-unpack-authorizer-field')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('stock-unpack-pin-field')),
+        findsNothing,
+      );
       expect(
         (await readLedgerEvents()).where(
           (LedgerEvent e) => e.type == 'stock.unpacked',
@@ -232,7 +234,7 @@ void main() {
       await expectStockQuantity(tester, bottleId, '24 瓶');
     });
 
-    await driver.step('拆箱单流水 2 条且实点 N / 备注 / 操作人 / 授权人可查', () async {
+    await driver.step('拆箱单流水 2 条且实点几瓶 / 备注 / 操作人可查', () async {
       final List<LedgerEvent> events = await readLedgerEvents();
       final List<Map<String, Object?>> unpacked = stockUnpackedPayloads(events);
       expect(unpacked, hasLength(2));
@@ -243,7 +245,7 @@ void main() {
         expect(payload['source_stock_unit_id'], boxId);
         expect(payload['target_stock_unit_id'], bottleId);
         expect(payload['operator_id'], '店员');
-        expect(payload['authorized_by'], '店长');
+        expect(payload['authorized_by'], '');
       }
       final String lastUnpackId = unpacked.last['unpack_id']! as String;
       await tapByKey(tester, 'stock-tile-$bottleId');
@@ -252,7 +254,7 @@ void main() {
       );
       await revealFinder(tester, card);
       expect(card, findsOneWidget);
-      expect(find.text('实点 N：0'), findsOneWidget);
+      expect(find.text('实点几瓶：0'), findsOneWidget);
       expect(find.text('备注：空箱全损'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();

@@ -42,7 +42,7 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     required String targetStockUnitId,
     required int actualQty,
     required String operatorId,
-    required String authorizedBy,
+    String authorizedBy = '',
     String authorizationCode = '',
     String? note,
   }) async {

@@ -93,6 +93,66 @@ void main() {
     );
   });
 
+  test('店员角色可日常拆箱（只留操作人，无需授权人/管理授权码）', () {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    final products = ProductRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+    final stock = StockRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+    );
+    final product = products.createProduct(
+      sku: 'SKU-UNPACK',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final source = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOX-CLERK',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    final target = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOTTLE-CLERK',
+      unit: '瓶',
+      priceCents: 350,
+    );
+    stock.createStockUnitPair(
+      sourceStockUnitId: source.stockUnitId,
+      targetStockUnitId: target.stockUnitId,
+      operatorId: '店员',
+    );
+    stock.recordMovement(
+      stockUnitId: source.stockUnitId,
+      direction: StockDirection.inbound,
+      qty: 2,
+      operatorId: '店员',
+      authorizedBy: '',
+    );
+    CheckoutPermissions(store).setStaffRole(StaffRole.clerk);
+
+    final record = stock.recordStockUnpack(
+      sourceStockUnitId: source.stockUnitId,
+      targetStockUnitId: target.stockUnitId,
+      actualQty: 1,
+      operatorId: '店员',
+    );
+
+    expect(record.operatorId, '店员');
+    expect(record.authorizedBy, '');
+    expect(stock.stockItem(source.stockUnitId)!.quantity, 1);
+  });
+
   test('店员角色不可盘点', () {
     final store = SqliteEventStore(openInMemoryLedgerDatabase());
     addTearDown(store.database.dispose);

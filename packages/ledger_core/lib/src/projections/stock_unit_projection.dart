@@ -582,13 +582,17 @@ final class StockUnitProjection {
     if (!hasActivePair(sourceStockUnitId, targetStockUnitId)) {
       throw const StockUnitPairException('只有 active 的可拆配对存在才允许 stock.unpacked');
     }
+    final rawAuthorizedBy = payload['authorized_by'];
+    final String authorizedBy = rawAuthorizedBy is String
+        ? rawAuthorizedBy
+        : '';
     _unpacks[unpackId] = StockUnpackRecord(
       unpackId: unpackId,
       sourceStockUnitId: sourceStockUnitId,
       targetStockUnitId: targetStockUnitId,
       actualQty: rawActualQty,
       operatorId: projectionString(payload, 'operator_id'),
-      authorizedBy: projectionString(payload, 'authorized_by'),
+      authorizedBy: authorizedBy,
       note: note,
       occurredAt: event.occurredAt,
       eventId: event.eventId,

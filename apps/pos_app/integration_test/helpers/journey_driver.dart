@@ -418,7 +418,7 @@ Future<void> recordStockInboundForStockUnitViaUi(
   );
 }
 
-/// 库存详情页：填拆箱单（拆成： → 实点几瓶 → 操作人 / 授权人 / 管理授权码）并确认。
+/// 库存详情页：填拆箱单（拆成： → 实点几瓶 → 操作人）并确认。
 Future<void> recordStockUnpackViaUi(
   WidgetTester tester, {
   required String productName,
@@ -427,8 +427,6 @@ Future<void> recordStockUnpackViaUi(
   required String actualQty,
   required String note,
   String operatorId = '店员',
-  String authorizedBy = '店长',
-  String authorizationCode = '8888',
 }) async {
   await tapByKey(tester, 'stock-unpack-button');
   await pumpUntilVisible(
@@ -450,8 +448,6 @@ Future<void> recordStockUnpackViaUi(
   await enterTextByKey(tester, 'stock-unpack-actual-qty-field', actualQty);
   await enterTextByKey(tester, 'stock-unpack-note-field', note);
   await enterTextByKey(tester, 'stock-unpack-operator-field', operatorId);
-  await enterTextByKey(tester, 'stock-unpack-authorizer-field', authorizedBy);
-  await enterTextByKey(tester, 'stock-unpack-pin-field', authorizationCode);
   await tapByKey(tester, 'stock-unpack-submit-button');
   await pumpUntilVisible(
     tester,

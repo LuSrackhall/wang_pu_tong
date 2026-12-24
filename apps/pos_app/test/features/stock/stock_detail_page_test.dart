@@ -230,8 +230,6 @@ void main() {
       targetStockUnitId: target.stockUnitId,
       actualQty: 3,
       operatorId: '店员',
-      authorizedBy: '店长',
-      authorizationCode: '8888',
       note: '实点 3 瓶',
     );
 
@@ -241,9 +239,9 @@ void main() {
 
     expect(find.text('拆箱单'), findsOneWidget);
     expect(find.text('拆箱单号：${record.unpackId}'), findsOneWidget);
-    expect(find.text('实点 N：3'), findsOneWidget);
+    expect(find.text('实点几瓶：3'), findsOneWidget);
     expect(find.text('操作人：店员'), findsOneWidget);
-    expect(find.text('授权人：店长'), findsOneWidget);
+    expect(find.text('授权人：店长'), findsNothing);
     expect(find.text('备注：实点 3 瓶'), findsOneWidget);
   });
 }
