@@ -297,7 +297,11 @@ void main() {
       unit: '箱',
       priceCents: 3500,
     );
-    stockRepository.deactivateStockUnit(box.stockUnitId, reason: '手动停用');
+    stockRepository.joinStockUnitGroup(
+      stockUnitId: primary.stockUnitId,
+      otherStockUnitId: box.stockUnitId,
+    );
+    stockRepository.deactivateStockUnit(primary.stockUnitId, reason: '手动停用');
 
     await tester.pumpWidget(
       ProviderScope(

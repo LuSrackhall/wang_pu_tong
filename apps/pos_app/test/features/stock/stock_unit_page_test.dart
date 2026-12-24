@@ -317,11 +317,11 @@ void main() {
       initialPrice: Money.fromYuan(60),
     );
     stock.joinStockUnitGroup(
-      stockUnitId: box.stockUnitId,
-      otherStockUnitId: other.stockUnitId,
+      stockUnitId: product.stockUnitId,
+      otherStockUnitId: box.stockUnitId,
     );
     stock.joinStockUnitGroup(
-      stockUnitId: product.stockUnitId,
+      stockUnitId: other.stockUnitId,
       otherStockUnitId: box.stockUnitId,
     );
 
