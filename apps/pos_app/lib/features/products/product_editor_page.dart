@@ -480,9 +480,10 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
         final String? newUnit = _unitController.text.trim();
         StockUnitRecord? currentUnit = widget.stockUnit;
         if (currentUnit == null) {
-          final units = (await ref.read(
-            productRepositoryProvider.future,
-          )).listStockUnits(productId: _productIdForEdit);
+          final units = (await ref.read(productRepositoryProvider.future))
+              .listStockUnits()
+              .where((StockUnitRecord u) => u.productId == _productIdForEdit)
+              .toList(growable: false);
           currentUnit = units.isEmpty ? null : units.first;
           if (!mounted) {
             return;
