@@ -349,7 +349,7 @@ abstract final class EventSchemaRegistry {
         'target_stock_unit_id': PayloadField(PayloadFieldKind.string),
         'actual_qty': PayloadField(PayloadFieldKind.integer),
         'operator_id': PayloadField(PayloadFieldKind.string),
-        'authorized_by': PayloadField(PayloadFieldKind.string),
+        'authorized_by': PayloadField(PayloadFieldKind.string, required: false),
         'note': PayloadField(PayloadFieldKind.string, required: false),
       },
     ),

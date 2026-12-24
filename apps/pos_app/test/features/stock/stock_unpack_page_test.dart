@@ -126,16 +126,6 @@ void main() {
       find.byKey(const ValueKey<String>('stock-unpack-note-field')),
       '实点 5 瓶',
     );
-    await tester.drag(find.byType(ListView), const Offset(0, -400));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('stock-unpack-authorizer-field')),
-      '店长',
-    );
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('stock-unpack-pin-field')),
-      '8888',
-    );
     await tester.tap(
       find.byKey(const ValueKey<String>('stock-unpack-submit-button')),
     );
@@ -159,6 +149,15 @@ void main() {
     );
     expect(find.text('从：整箱 → 拆成：单瓶 → 实点几瓶'), findsOneWidget);
     expect(find.textContaining('库存单位'), findsNothing);
+    expect(find.text('实点 0 时请填备注'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('stock-unpack-authorizer-field')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('stock-unpack-pin-field')),
+      findsNothing,
+    );
     expect(find.text('整箱（条码 BC-BOX）'), findsWidgets);
 
     await tester.tap(
@@ -168,7 +167,7 @@ void main() {
     expect(find.text('单瓶（条码 BC-BOTTLE）'), findsWidgets);
   });
 
-  testWidgets('拆箱单页实点 0 未填备注被表单校验拦截', (WidgetTester tester) async {
+  testWidgets('拆箱单页实点 0 未填备注时确认按钮前置禁用并提示', (WidgetTester tester) async {
     final pair = createPair();
     await pumpPage(tester, pair.source.stockUnitId);
 
@@ -182,17 +181,22 @@ void main() {
       find.byKey(const ValueKey<String>('stock-unpack-actual-qty-field')),
       '0',
     );
-    await tester.tap(
-      find.byKey(const ValueKey<String>('stock-unpack-submit-button')),
-    );
     await tester.pumpAndSettle();
 
-    expect(find.text('实点数量为 0 时必须填写备注'), findsOneWidget);
+    expect(find.text('实点 0 时请填备注'), findsWidgets);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('stock-unpack-submit-button')),
+          )
+          .onPressed,
+      isNull,
+    );
     expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 2);
     expect(stock.stockItem(pair.target.stockUnitId)!.quantity, 0);
   });
 
-  testWidgets('拆箱单页操作人、授权人、管理授权码为必填项', (WidgetTester tester) async {
+  testWidgets('拆箱单页只要求操作人，不再显示授权人和管理授权码字段', (WidgetTester tester) async {
     final pair = createPair();
     await pumpPage(tester, pair.source.stockUnitId);
 
@@ -206,8 +210,6 @@ void main() {
       find.byKey(const ValueKey<String>('stock-unpack-actual-qty-field')),
       '1',
     );
-    await tester.drag(find.byType(ListView), const Offset(0, -400));
-    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey<String>('stock-unpack-operator-field')),
       '',
@@ -218,10 +220,64 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('请填写操作人'), findsOneWidget);
-    expect(find.text('请填写授权人'), findsOneWidget);
-    expect(find.text('请填写管理授权码'), findsOneWidget);
+    expect(find.text('请填写授权人'), findsNothing);
+    expect(find.text('请填写管理授权码'), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('stock-unpack-authorizer-field')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('stock-unpack-pin-field')),
+      findsNothing,
+    );
     expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 2);
     expect(stock.stockUnpacksFor(pair.source.stockUnitId), isEmpty);
+  });
+
+  testWidgets('拆箱单页 0 库存时确认按钮前置禁用并提示', (WidgetTester tester) async {
+    final pair = createPair();
+    stock.recordMovement(
+      stockUnitId: pair.source.stockUnitId,
+      direction: StockDirection.outbound,
+      qty: 2,
+      operatorId: '店员',
+      authorizedBy: '店长',
+      authorizationCode: '8888',
+    );
+    await pumpPage(tester, pair.source.stockUnitId);
+
+    expect(find.text('当前库存：0 箱'), findsOneWidget);
+    expect(find.text('当前库存为 0，请先入库后再拆箱'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('stock-unpack-submit-button')),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('拆箱单页未填实点时确认按钮前置禁用并提示', (WidgetTester tester) async {
+    final pair = createPair();
+    await pumpPage(tester, pair.source.stockUnitId);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('瓶（条码 BC-BOTTLE）').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('请先填写实点几瓶'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('stock-unpack-submit-button')),
+          )
+          .onPressed,
+      isNull,
+    );
   });
 
   testWidgets('库存页有拆箱单入口', (WidgetTester tester) async {

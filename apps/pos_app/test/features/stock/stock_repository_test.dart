@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/settings/domain/staff_role.dart';
 import 'package:pos_app/features/stock/data/stock_repository.dart';
 
 void main() {
@@ -662,8 +663,6 @@ void main() {
         targetStockUnitId: pair.target.stockUnitId,
         actualQty: 5,
         operatorId: '店员',
-        authorizedBy: '店长',
-        authorizationCode: '8888',
         note: '实点 5 瓶',
       );
 
@@ -674,7 +673,7 @@ void main() {
       expect(event.payload['target_stock_unit_id'], pair.target.stockUnitId);
       expect(event.payload['actual_qty'], 5);
       expect(event.payload['operator_id'], '店员');
-      expect(event.payload['authorized_by'], '店长');
+      expect(event.payload['authorized_by'], '');
       expect(event.payload['note'], '实点 5 瓶');
       expect(
         store
@@ -710,21 +709,8 @@ void main() {
           targetStockUnitId: pair.target.stockUnitId,
           actualQty: 0,
           operatorId: '店员',
-          authorizedBy: '店长',
-          authorizationCode: '8888',
         ),
         throwsArgumentError,
-      );
-      expect(
-        () => stock.recordStockUnpack(
-          sourceStockUnitId: pair.source.stockUnitId,
-          targetStockUnitId: pair.target.stockUnitId,
-          actualQty: 1,
-          operatorId: '店员',
-          authorizedBy: '店长',
-          authorizationCode: 'wrong',
-        ),
-        throwsA(isA<StockPermissionException>()),
       );
 
       stock.recordStockUnpack(
@@ -732,8 +718,6 @@ void main() {
         targetStockUnitId: pair.target.stockUnitId,
         actualQty: 2,
         operatorId: '店员',
-        authorizedBy: '店长',
-        authorizationCode: '8888',
       );
       expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 1);
       stock.recordStockUnpack(
@@ -741,8 +725,6 @@ void main() {
         targetStockUnitId: pair.target.stockUnitId,
         actualQty: 1,
         operatorId: '店员',
-        authorizedBy: '店长',
-        authorizationCode: '8888',
       );
       expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 0);
       expect(
@@ -751,14 +733,12 @@ void main() {
           targetStockUnitId: pair.target.stockUnitId,
           actualQty: 1,
           operatorId: '店员',
-          authorizedBy: '店长',
-          authorizationCode: '8888',
         ),
         throwsArgumentError,
       );
     });
 
-    test('recordStockUnpack 要求操作人、授权人、管理授权码必填', () {
+    test('recordStockUnpack 只要求操作人，不要求授权人、管理授权码', () {
       final pair = createPair();
 
       expect(
@@ -767,34 +747,33 @@ void main() {
           targetStockUnitId: pair.target.stockUnitId,
           actualQty: 1,
           operatorId: ' ',
-          authorizedBy: '店长',
-          authorizationCode: '8888',
         ),
         throwsArgumentError,
       );
-      expect(
-        () => stock.recordStockUnpack(
-          sourceStockUnitId: pair.source.stockUnitId,
-          targetStockUnitId: pair.target.stockUnitId,
-          actualQty: 1,
-          operatorId: '店员',
-          authorizedBy: ' ',
-          authorizationCode: '8888',
-        ),
-        throwsArgumentError,
+      final StockUnpackRecord record = stock.recordStockUnpack(
+        sourceStockUnitId: pair.source.stockUnitId,
+        targetStockUnitId: pair.target.stockUnitId,
+        actualQty: 1,
+        operatorId: '店员',
       );
-      expect(
-        () => stock.recordStockUnpack(
-          sourceStockUnitId: pair.source.stockUnitId,
-          targetStockUnitId: pair.target.stockUnitId,
-          actualQty: 1,
-          operatorId: '店员',
-          authorizedBy: '店长',
-          authorizationCode: '',
-        ),
-        throwsA(isA<StockPermissionException>()),
+      expect(record.operatorId, '店员');
+      expect(record.authorizedBy, '');
+      expect(stock.stockUnpacksFor(pair.source.stockUnitId), hasLength(1));
+    });
+
+    test('店员角色可用日常拆箱，只留操作人', () {
+      final pair = createPair();
+      CheckoutPermissions(store).setStaffRole(StaffRole.clerk);
+
+      final StockUnpackRecord record = stock.recordStockUnpack(
+        sourceStockUnitId: pair.source.stockUnitId,
+        targetStockUnitId: pair.target.stockUnitId,
+        actualQty: 1,
+        operatorId: '店员',
       );
-      expect(stock.stockUnpacksFor(pair.source.stockUnitId), isEmpty);
+
+      expect(record.operatorId, '店员');
+      expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 1);
     });
 
     test('并发：两连接同拆同箱只一笔成功、无超扣负库存', () async {

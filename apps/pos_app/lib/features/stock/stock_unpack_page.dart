@@ -8,8 +8,8 @@ import 'data/stock_repository.dart';
 import 'stock_formatters.dart';
 import 'widgets/stock_empty_action_view.dart';
 
-/// 拆箱单录入页：从：→ 拆成：→ 实点几瓶 → 操作人 /
-/// 授权人 / 备注 → 确认。
+/// 拆箱单录入页：从：→ 拆成：→ 实点几瓶 → 操作人 → 备注 → 确认。
+/// 日常拆箱只留操作人。
 class StockUnpackPage extends ConsumerStatefulWidget {
   const StockUnpackPage({super.key, this.sourceStockUnitId});
 
@@ -26,8 +26,6 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
   final TextEditingController _operatorController = TextEditingController(
     text: '店员',
   );
-  final TextEditingController _authorizerController = TextEditingController();
-  final TextEditingController _pinController = TextEditingController();
   String? _sourceStockUnitId;
   String? _targetStockUnitId;
   bool _submitting = false;
@@ -43,8 +41,6 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
     _actualQtyController.dispose();
     _noteController.dispose();
     _operatorController.dispose();
-    _authorizerController.dispose();
-    _pinController.dispose();
     super.dispose();
   }
 
@@ -92,6 +88,7 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
   }
 
   Widget _buildSubmitBar(List<StockItem> items) {
+    final String? blockReason = _submitBlockReason(items);
     return SafeArea(
       top: false,
       child: Padding(
@@ -101,13 +98,75 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
           top: 8,
           bottom: 12 + MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: FilledButton(
-          key: const ValueKey<String>('stock-unpack-submit-button'),
-          onPressed: _submitting ? null : () => _submit(items),
-          child: Text(_submitting ? '保存中…' : '确认拆箱'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (blockReason != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  blockReason,
+                  key: const ValueKey<String>('stock-unpack-submit-hint'),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const ValueKey<String>('stock-unpack-submit-button'),
+                onPressed: _submitting || blockReason != null
+                    ? null
+                    : () => _submit(items),
+                child: Text(_submitting ? '保存中…' : '确认拆箱'),
+              ),
+            ),
+          ],
         ),
       ),
     );
+  }
+
+  StockItem? _sourceItemFor(List<StockItem> items) {
+    final String? sourceId = _sourceStockUnitId;
+    if (sourceId == null) {
+      return null;
+    }
+    for (final StockItem item in items) {
+      if (item.stockUnit.stockUnitId == sourceId) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  String? _submitBlockReason(List<StockItem> items) {
+    final StockItem? sourceItem = _sourceItemFor(items);
+    if (sourceItem == null) {
+      return '请先选择从：的规格';
+    }
+    if (sourceItem.quantity < 1) {
+      return '当前库存为 0，请先入库后再拆箱';
+    }
+    if (_targetStockUnitId == null) {
+      return '请先选择拆成：的规格';
+    }
+    final String qtyText = _actualQtyController.text.trim();
+    if (qtyText.isEmpty) {
+      return '请先填写实点几瓶';
+    }
+    final int? qty = int.tryParse(qtyText);
+    if (qty == null) {
+      return '实点几瓶请填写整数';
+    }
+    if (qty < 0) {
+      return '实点数量不能为负数';
+    }
+    if (qty == 0 && _noteController.text.trim().isEmpty) {
+      return '实点 0 时请填备注';
+    }
+    return null;
   }
 
   Widget _buildForm(BuildContext context, List<StockItem> items) {
@@ -203,9 +262,11 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
             controller: _actualQtyController,
             decoration: const InputDecoration(
               labelText: '实点几瓶',
+              helperText: '拆后目标单位实盘数量',
               border: OutlineInputBorder(),
             ),
             keyboardType: TextInputType.number,
+            onChanged: (_) => setState(() {}),
             validator: _validateActualQty,
           ),
           const SizedBox(height: 16),
@@ -213,9 +274,11 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
             key: const ValueKey<String>('stock-unpack-note-field'),
             controller: _noteController,
             decoration: const InputDecoration(
-              labelText: '备注（实点 0 必填）',
+              labelText: '备注',
+              helperText: '实点 0 时请填备注',
               border: OutlineInputBorder(),
             ),
+            onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 16),
           TextFormField(
@@ -227,29 +290,6 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
             ),
             validator: (String? value) =>
                 (value ?? '').trim().isEmpty ? '请填写操作人' : null,
-          ),
-          const SizedBox(height: 16),
-          TextFormField(
-            key: const ValueKey<String>('stock-unpack-authorizer-field'),
-            controller: _authorizerController,
-            decoration: const InputDecoration(
-              labelText: '授权人',
-              border: OutlineInputBorder(),
-            ),
-            validator: (String? value) =>
-                (value ?? '').trim().isEmpty ? '请填写授权人' : null,
-          ),
-          const SizedBox(height: 16),
-          TextFormField(
-            key: const ValueKey<String>('stock-unpack-pin-field'),
-            controller: _pinController,
-            decoration: const InputDecoration(
-              labelText: '管理授权码',
-              border: OutlineInputBorder(),
-            ),
-            obscureText: true,
-            validator: (String? value) =>
-                (value ?? '').trim().isEmpty ? '请填写管理授权码' : null,
           ),
         ],
       ),
@@ -269,7 +309,7 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
       return '实点数量不能为负数';
     }
     if (qty == 0 && _noteController.text.trim().isEmpty) {
-      return '实点数量为 0 时必须填写备注';
+      return '实点 0 时请填备注';
     }
     return null;
   }
@@ -292,8 +332,6 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
             targetStockUnitId: targetStockUnitId,
             actualQty: int.parse(_actualQtyController.text.trim()),
             operatorId: _operatorController.text,
-            authorizedBy: _authorizerController.text,
-            authorizationCode: _pinController.text,
             note: _noteController.text,
           );
       if (!mounted) {

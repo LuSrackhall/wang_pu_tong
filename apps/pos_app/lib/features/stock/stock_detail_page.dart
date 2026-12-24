@@ -305,9 +305,10 @@ class _StockUnpackCard extends StatelessWidget {
             Text('商品：$productName'),
             Text('源规格：$sourceLabel'),
             Text('目标规格：$targetLabel'),
-            Text('实点 N：${record.actualQty}'),
+            Text('实点几瓶：${record.actualQty}'),
             Text('操作人：${record.operatorId}'),
-            Text('授权人：${record.authorizedBy}'),
+            if (record.authorizedBy.isNotEmpty)
+              Text('授权人：${record.authorizedBy}'),
             if (record.note.isNotEmpty) Text('备注：${record.note}'),
           ],
         ),

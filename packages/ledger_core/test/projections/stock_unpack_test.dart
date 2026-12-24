@@ -87,7 +87,7 @@ void main() {
     );
 
     test(
-      '必填字段齐全：unpack_id/source_stock_unit_id/target_stock_unit_id/actual_qty/operator_id/authorized_by，note 可选',
+      '必填字段齐全：unpack_id/source_stock_unit_id/target_stock_unit_id/actual_qty/operator_id，authorized_by 与 note 可选',
       () {
         final LedgerEvent event = _event('stock.unpacked', _unpacked());
         expect(event.type, 'stock.unpacked');
@@ -102,18 +102,24 @@ void main() {
     );
 
     test('缺必填字段被 schema 拒绝', () {
-      final Map<String, Object?> missingAuthorized = _unpacked()
-        ..remove('authorized_by');
-      expect(
-        () => _event('stock.unpacked', missingAuthorized),
-        throwsFormatException,
-      );
       final Map<String, Object?> missingActualQty = _unpacked()
         ..remove('actual_qty');
       expect(
         () => _event('stock.unpacked', missingActualQty),
         throwsFormatException,
       );
+    });
+
+    test('authorized_by 可选：日常拆箱只留操作人', () {
+      final Map<String, Object?> payload = _unpacked()..remove('authorized_by');
+      final List<LedgerEvent> baseEvents = _unpackEvents();
+      final LedgerEvent event = _event('stock.unpacked', payload);
+      expect(event.type, 'stock.unpacked');
+      expect(event.payload['operator_id'], 'op-1');
+      final LedgerProjection projection = LedgerProjection.rebuild(
+        <LedgerEvent>[...baseEvents, event],
+      );
+      expect(projection.stockUnits.unpack('unpack-1')!.authorizedBy, '');
     });
   });
 
