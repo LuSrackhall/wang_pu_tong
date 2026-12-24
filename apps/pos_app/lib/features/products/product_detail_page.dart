@@ -56,6 +56,9 @@ class _ProductDetailBody extends ConsumerWidget {
     final StockUnitRecord? primaryUnit = stockUnits.isEmpty
         ? null
         : stockUnits.first;
+    final bool hasActiveUnit = stockUnits.any(
+      (StockUnitRecord unit) => unit.active,
+    );
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
@@ -74,8 +77,9 @@ class _ProductDetailBody extends ConsumerWidget {
                       ),
                     ),
                     Chip(
-                      label: Text(product.active ? '在售' : '已停用'),
-                      backgroundColor: product.active
+                      key: const ValueKey<String>('product-status-chip'),
+                      label: Text(hasActiveUnit ? '在售' : '已停用'),
+                      backgroundColor: hasActiveUnit
                           ? Theme.of(context).colorScheme.secondaryContainer
                           : Theme.of(context).colorScheme.errorContainer,
                     ),
@@ -120,11 +124,11 @@ class _ProductDetailBody extends ConsumerWidget {
               key: const ValueKey<String>('product-toggle-active'),
               onPressed: () => _toggleActive(context, ref),
               icon: Icon(
-                product.active
+                hasActiveUnit
                     ? Icons.visibility_off_outlined
                     : Icons.visibility_outlined,
               ),
-              label: Text(product.active ? '停用商品' : '启用商品'),
+              label: Text(hasActiveUnit ? '停用商品' : '启用商品'),
             ),
           ],
         ),
@@ -145,7 +149,10 @@ class _ProductDetailBody extends ConsumerWidget {
             ),
           ],
         ),
-        _StockUnitSummary(productId: product.productId),
+        _StockUnitSummary(
+          productId: product.productId,
+          currentStockUnitId: primaryUnit?.stockUnitId,
+        ),
         const SizedBox(height: 24),
         Text('价格历史', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 4),
@@ -244,7 +251,12 @@ class _ProductDetailBody extends ConsumerWidget {
   }
 
   Future<void> _toggleActive(BuildContext context, WidgetRef ref) async {
-    final bool nextActive = !detail.product.active;
+    final bool nextActive =
+        !(ref
+                .watch(stockUnitsProvider(detail.product.productId))
+                .value
+                ?.any((StockUnitRecord unit) => unit.active) ??
+            detail.product.active);
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
@@ -311,15 +323,20 @@ class _InfoRow extends StatelessWidget {
 }
 
 class _StockUnitSummary extends ConsumerWidget {
-  const _StockUnitSummary({required this.productId});
+  const _StockUnitSummary({
+    required this.productId,
+    required this.currentStockUnitId,
+  });
 
   final String productId;
+  final String? currentStockUnitId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AsyncValue<List<StockUnitRecord>> units = ref.watch(
       stockUnitsProvider(productId),
     );
+    final ColorScheme colors = Theme.of(context).colorScheme;
     return units.when(
       loading: () => const Padding(
         padding: EdgeInsets.all(8),
@@ -338,7 +355,15 @@ class _StockUnitSummary extends ConsumerWidget {
                     child: ListTile(
                       title: Text('条码 ${unit.barcode} · ${unit.unit}'),
                       subtitle: Text('售价 ${formatMoney(unit.price)}'),
-                      trailing: Chip(label: Text(unit.active ? '启用' : '已停用')),
+                      trailing: unit.stockUnitId == currentStockUnitId
+                          ? Chip(
+                              key: const ValueKey<String>(
+                                'product-stock-unit-current',
+                              ),
+                              label: const Text('当前'),
+                              backgroundColor: colors.primaryContainer,
+                            )
+                          : Chip(label: Text(unit.active ? '启用' : '已停用')),
                     ),
                   ),
               ],

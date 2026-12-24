@@ -56,6 +56,10 @@ void main() {
       expect(find.text('规格'), findsOneWidget);
       expect(find.text('管理规格'), findsOneWidget);
       expect(find.textContaining('同款组'), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('product-stock-unit-current')),
+        findsOneWidget,
+      );
       await revealFinder(tester, find.text('暂无改价记录'));
       expect(find.text('暂无改价记录'), findsOneWidget);
     });
@@ -81,7 +85,11 @@ void main() {
       await pumpUntilVisible(tester, find.text('停用商品'));
       await tapByKey(tester, 'product-toggle-confirm');
       await revealFinder(tester, find.text('已停用'));
-      expect(find.text('已停用'), findsWidgets);
+      expect(find.text('已停用'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('product-status-chip')),
+        findsOneWidget,
+      );
       await revealFinder(tester, find.text('启用商品'));
       expect(find.text('启用商品'), findsOneWidget);
     });
@@ -106,6 +114,7 @@ void main() {
         find.byKey(const ValueKey<String>('product-name-field')),
       );
       await enterTextByKey(tester, 'product-name-field', '纯牛奶 250ml 新装');
+      await tapByKey(tester, 'product-advanced-options');
       await enterTextByKey(tester, 'product-category-field', '饮品');
       await tapByKey(tester, 'product-save-button');
       await pumpUntilVisible(tester, find.text('纯牛奶 250ml 新装'));

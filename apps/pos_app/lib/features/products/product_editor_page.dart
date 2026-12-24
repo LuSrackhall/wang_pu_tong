@@ -202,33 +202,21 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
               validator: (String? value) =>
                   (value == null || value.trim().isEmpty) ? '请输入单位' : null,
             ),
-            if (_isEditing) ...<Widget>[
-              const SizedBox(height: 16),
-              TextFormField(
-                key: const ValueKey<String>('product-category-field'),
-                controller: _categoryController,
-                decoration: const InputDecoration(
-                  labelText: '分类（可选）',
-                  border: OutlineInputBorder(),
-                ),
-                textInputAction: TextInputAction.next,
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const ValueKey<String>('product-price-field'),
+              controller: _priceController,
+              decoration: const InputDecoration(
+                labelText: '售价',
+                prefixText: '¥ ',
+                border: OutlineInputBorder(),
               ),
-            ],
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              validator: _validatePrice,
+            ),
             if (!_isEditing) ...<Widget>[
-              const SizedBox(height: 16),
-              TextFormField(
-                key: const ValueKey<String>('product-price-field'),
-                controller: _priceController,
-                decoration: const InputDecoration(
-                  labelText: '售价',
-                  prefixText: '¥ ',
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                validator: _validatePrice,
-              ),
               const SizedBox(height: 16),
               ExpansionTile(
                 key: const ValueKey<String>('product-join-group-entry'),
@@ -246,21 +234,23 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              ExpansionTile(
-                key: const ValueKey<String>('product-advanced-options'),
-                title: const Text('高级选项（可选）'),
-                initiallyExpanded: false,
-                children: <Widget>[
-                  TextFormField(
-                    key: const ValueKey<String>('product-category-field'),
-                    controller: _categoryController,
-                    decoration: const InputDecoration(
-                      labelText: '分类（可选）',
-                      border: OutlineInputBorder(),
-                    ),
-                    textInputAction: TextInputAction.next,
+            ],
+            const SizedBox(height: 16),
+            ExpansionTile(
+              key: const ValueKey<String>('product-advanced-options'),
+              title: const Text('高级选项（可选）'),
+              initiallyExpanded: false,
+              children: <Widget>[
+                TextFormField(
+                  key: const ValueKey<String>('product-category-field'),
+                  controller: _categoryController,
+                  decoration: const InputDecoration(
+                    labelText: '分类（可选）',
+                    border: OutlineInputBorder(),
                   ),
+                  textInputAction: TextInputAction.next,
+                ),
+                if (!_isEditing) ...<Widget>[
                   const SizedBox(height: 16),
                   TextFormField(
                     key: const ValueKey<String>('product-initial-stock-field'),
@@ -275,8 +265,9 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                     validator: _validateInitialStock,
                   ),
                 ],
-              ),
-            ] else ...<Widget>[
+              ],
+            ),
+            if (_isEditing) ...<Widget>[
               const SizedBox(height: 16),
               Text(
                 '当前售价：${widget.stockUnit == null ? '—' : formatMoney(widget.stockUnit!.price)}',

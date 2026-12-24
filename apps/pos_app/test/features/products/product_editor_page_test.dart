@@ -304,4 +304,75 @@ void main() {
       ]),
     );
   });
+
+  testWidgets('编辑态与新建态共用商品名称→条码→单位→售价布局且分类收在高级选项', (WidgetTester tester) async {
+    final existing = repository.createProduct(
+      sku: '6900000000012',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          productRepositoryProvider.overrideWith((Ref ref) async => repository),
+          barcodeScanPlatformProvider.overrideWithValue(
+            const BarcodeScanPlatform(),
+          ),
+        ],
+        child: MaterialApp(home: ProductEditorPage(stockUnit: existing)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final List<String> fieldKeys = <String>[
+      'product-name-field',
+      'product-sku-field',
+      'product-unit-field',
+      'product-price-field',
+    ];
+    final List<double> tops = fieldKeys
+        .map(
+          (String key) =>
+              tester.getTopLeft(find.byKey(ValueKey<String>(key))).dy,
+        )
+        .toList();
+    for (int i = 1; i < tops.length; i++) {
+      expect(tops[i], greaterThan(tops[i - 1]));
+    }
+    final List<double> lefts = fieldKeys
+        .map(
+          (String key) =>
+              tester.getTopLeft(find.byKey(ValueKey<String>(key))).dx,
+        )
+        .toList();
+    for (final double left in lefts) {
+      expect(left, lefts.first);
+    }
+    expect(
+      find.byKey(const ValueKey<String>('product-category-field')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('product-advanced-options')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('product-initial-stock-field')),
+      findsNothing,
+    );
+    expect(find.text('当前售价：¥3.50'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-advanced-options')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('product-category-field')),
+      findsOneWidget,
+    );
+  });
 }

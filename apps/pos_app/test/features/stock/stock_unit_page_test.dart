@@ -294,4 +294,66 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('关联规格只列其他成员，当前商品规格不重复出现', (WidgetTester tester) async {
+    final product = products.createProduct(
+      sku: 'SKU-GROUP',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final box = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    final other = products.createProduct(
+      sku: 'SKU-OTHER',
+      name: '可口可乐大箱',
+      category: '饮料',
+      unit: '大箱',
+      initialPrice: Money.fromYuan(60),
+    );
+    stock.joinStockUnitGroup(
+      stockUnitId: box.stockUnitId,
+      otherStockUnitId: other.stockUnitId,
+    );
+    stock.joinStockUnitGroup(
+      stockUnitId: product.stockUnitId,
+      otherStockUnitId: box.stockUnitId,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+        ],
+        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('关联规格'), findsOneWidget);
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-unit-group-member-${other.stockUnitId}'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-unit-group-member-${box.stockUnitId}'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-unit-group-member-${product.stockUnitId}'),
+      ),
+      findsNothing,
+    );
+    expect(find.text('条码 BC-BOX · 箱'), findsOneWidget);
+  });
 }

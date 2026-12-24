@@ -58,35 +58,40 @@ class StockUnitPage extends ConsumerWidget {
     List<StockUnitRecord> units,
   ) {
     final String? groupId = units.isEmpty ? null : units.first.groupId;
+    final List<String> currentIds = units
+        .map((StockUnitRecord unit) => unit.stockUnitId)
+        .toSet()
+        .toList();
     final List<StockUnitRecord> members = groupId == null
         ? const <StockUnitRecord>[]
         : ref
                   .watch(allStockUnitsProvider)
                   .value
-                  ?.where((unit) => unit.groupId == groupId)
+                  ?.where(
+                    (unit) =>
+                        unit.groupId == groupId &&
+                        !currentIds.contains(unit.stockUnitId),
+                  )
                   .toList() ??
               const <StockUnitRecord>[];
+    if (members.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text('关联规格', style: Theme.of(context).textTheme.titleMedium),
-        if (members.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text('暂无关联规格，可在新建商品时从已有规格中选择'),
-          )
-        else
-          for (final StockUnitRecord member in members)
-            ListTile(
-              key: ValueKey<String>(
-                'stock-unit-group-member-${member.stockUnitId}',
-              ),
-              title: Text(member.name.isEmpty ? '未命名商品' : member.name),
-              subtitle: Text(
-                '条码 ${member.barcode} · ${member.unit} · '
-                '售价 ${formatMoney(member.price)}',
-              ),
+        for (final StockUnitRecord member in members)
+          ListTile(
+            key: ValueKey<String>(
+              'stock-unit-group-member-${member.stockUnitId}',
             ),
+            title: Text(member.name.isEmpty ? '未命名商品' : member.name),
+            subtitle: Text(
+              '条码 ${member.barcode} · ${member.unit} · '
+              '售价 ${formatMoney(member.price)}',
+            ),
+          ),
       ],
     );
   }
