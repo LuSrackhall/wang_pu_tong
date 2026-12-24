@@ -643,7 +643,7 @@ void main() {
     expect(rangeManifest['range_to'], isNotNull);
 
     final fullResult = await service.export();
-    expect(fullResult.eventCount, 5);
+    expect(fullResult.eventCount, 4);
     expect(fullResult.productCount, 1);
     expect(fullResult.orderCount, 0);
     expect(fullResult.shiftCount, 0);

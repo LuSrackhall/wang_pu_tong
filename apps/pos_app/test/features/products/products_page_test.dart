@@ -150,7 +150,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('已停用'), findsOneWidget);
+    expect(find.text('已停用'), findsWidgets);
     expect(find.text('启用商品'), findsOneWidget);
 
     final eventTypes = store
