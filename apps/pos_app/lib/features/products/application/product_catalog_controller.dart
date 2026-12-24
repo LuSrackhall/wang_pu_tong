@@ -87,7 +87,6 @@ final productDetailProvider = FutureProvider.family<ProductDetail?, String>((
   String productId,
 ) async {
   ref.watch(productCatalogProvider);
-  ref.invalidate(stockProvider);
   final repository = await ref.watch(productRepositoryProvider.future);
   return repository.productDetail(productId);
 });

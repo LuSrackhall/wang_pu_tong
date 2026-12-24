@@ -213,9 +213,8 @@ class _ProductDetailBody extends ConsumerWidget {
         priceCents: request.newPrice.cents,
         operatorId: request.operatorId,
       );
-      ref.invalidate(stockUnitsProvider(detail.product.productId));
       ref.invalidate(stockProvider);
-      ref.invalidate(productDetailProvider(detail.product.productId));
+      ref.invalidate(productCatalogProvider);
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
@@ -242,7 +241,6 @@ class _ProductDetailBody extends ConsumerWidget {
     );
     ref.invalidate(productCatalogProvider);
     ref.invalidate(stockProvider);
-    ref.invalidate(productDetailProvider(detail.product.productId));
   }
 
   Future<void> _toggleActive(BuildContext context, WidgetRef ref) async {
@@ -276,8 +274,6 @@ class _ProductDetailBody extends ConsumerWidget {
       await ref
           .read(productCatalogProvider.notifier)
           .setActive(detail.product.productId, nextActive);
-      ref.invalidate(stockProvider);
-      ref.invalidate(productDetailProvider(detail.product.productId));
     } on Object catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(
