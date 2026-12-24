@@ -476,8 +476,8 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
       final controller = ref.read(productCatalogProvider.notifier);
       final StockUnitRecord? created;
       if (_isEditing) {
-        final String? newBarcode = _skuController.text.trim();
-        final String? newUnit = _unitController.text.trim();
+        final String newBarcode = _skuController.text.trim();
+        final String newUnit = _unitController.text.trim();
         StockUnitRecord? currentUnit = widget.stockUnit;
         if (currentUnit == null) {
           final units = (await ref.read(productRepositoryProvider.future))
