@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/products/data/product_repository_provider.dart';
 import 'package:pos_app/features/stock/data/stock_repository.dart';
 import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
 import 'package:pos_app/features/stock/stock_unit_page.dart';
@@ -340,6 +341,7 @@ void main() {
       ProviderScope(
         overrides: [
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+          productRepositoryProvider.overrideWith((Ref ref) async => products),
         ],
         child: MaterialApp(home: StockUnitPage(productId: product.productId)),
       ),
