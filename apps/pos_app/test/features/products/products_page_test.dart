@@ -318,7 +318,13 @@ void main() {
       find.byKey(const ValueKey<String>('product-status-chip')),
       findsOneWidget,
     );
-    expect(find.text('已停用'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('product-status-chip')),
+        matching: find.text('已停用'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('启用'), findsNothing);
     expect(find.text('在售'), findsNothing);
     expect(find.text('启用商品'), findsOneWidget);

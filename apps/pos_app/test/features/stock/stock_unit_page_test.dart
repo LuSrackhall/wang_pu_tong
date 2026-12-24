@@ -317,21 +317,22 @@ void main() {
       initialPrice: Money.fromYuan(60),
     );
     const String groupId = 'group-test';
-    for (final String unitId in <String>[
+    final List<String> unitIds = <String>[
       product.stockUnitId,
       box.stockUnitId,
       other.stockUnitId,
-    ]) {
+    ];
+    for (int i = 0; i < unitIds.length; i++) {
       store.appendNew(
         storeId: 'store-test',
         deviceId: 'device-test',
         type: LedgerEventType.stockUnitGroupJoined.wireName,
         payload: <String, Object?>{
-          'stock_unit_id': unitId,
+          'stock_unit_id': unitIds[i],
           'group_id': groupId,
           'operator_id': '',
         },
-        now: DateTime.utc(2026, 1, 2, 3, 4),
+        now: DateTime.utc(2026, 1, 2, 3, 4 + i),
       );
     }
 
