@@ -20,15 +20,61 @@ class BackupPage extends ConsumerStatefulWidget {
   ConsumerState<BackupPage> createState() => _BackupPageState();
 }
 
-class _BackupPageState extends ConsumerState<BackupPage> {
+class _BackupPageState extends ConsumerState<BackupPage>
+    with WidgetsBindingObserver {
   static const String _timeoutErrorMessage = '系统文件对话框等待超时，请点击「重试」重新操作，或点击「返回」。';
 
   DateTime? _rangeFrom;
   DateTime? _rangeTo;
   String? _errorText;
   VoidCallback? _retryAction;
+  bool _sawPausedWhileWaiting = false;
 
   bool get _isWindows => defaultTargetPlatform == TargetPlatform.windows;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
+    final BackupState? state = ref.read(backupControllerProvider).value;
+    final bool waiting =
+        state != null &&
+        (state.waitingForExportPicker || state.waitingForImportPicker);
+    if (lifecycleState == AppLifecycleState.paused ||
+        lifecycleState == AppLifecycleState.hidden ||
+        lifecycleState == AppLifecycleState.detached) {
+      _sawPausedWhileWaiting = waiting;
+      return;
+    }
+    if (lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    if (!waiting || !_sawPausedWhileWaiting) {
+      _sawPausedWhileWaiting = false;
+      return;
+    }
+    _sawPausedWhileWaiting = false;
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (!mounted) {
+        return;
+      }
+      final BackupState? current = ref.read(backupControllerProvider).value;
+      if (current != null &&
+          (current.waitingForExportPicker || current.waitingForImportPicker)) {
+        ref.read(backupControllerProvider.notifier).cancelWaitingForPicker();
+      }
+    });
+  }
 
   void _resetError() {
     if (_errorText == null && _retryAction == null) {

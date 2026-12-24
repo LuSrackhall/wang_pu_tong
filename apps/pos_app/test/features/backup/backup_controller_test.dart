@@ -296,4 +296,94 @@ void main() {
       const Duration(seconds: 30),
     );
   });
+
+  test('BackupController 生产默认 pickerWaitTimeout 为 30 秒', () {
+    expect(BackupController().pickerWaitTimeout, const Duration(seconds: 30));
+  });
+
+  test('系统文件对话框等待超过 pickerWaitTimeout 自动以超时结束并复位等待态', () async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final fileService = _BlockingBackupFileService();
+    final container = ProviderContainer(
+      overrides: [
+        eventStoreProvider.overrideWith((Ref ref) async => store),
+        backupServiceProvider.overrideWith(
+          (Ref ref) async =>
+              BackupService(eventStore: store, fileService: fileService),
+        ),
+        backupControllerProvider.overrideWith(
+          () => BackupController(
+            pickerWaitTimeout: const Duration(milliseconds: 20),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(backupControllerProvider.future);
+    final BackupController controller = container.read(
+      backupControllerProvider.notifier,
+    );
+
+    await expectLater(
+      controller.export(),
+      throwsA(
+        isA<SystemFilePickerTimeout>().having(
+          (SystemFilePickerTimeout error) => error.message,
+          'message',
+          '系统文件对话框等待超时',
+        ),
+      ),
+    );
+    final BackupState state = container.read(backupControllerProvider).value!;
+    expect(state.busy, isFalse);
+    expect(state.waitingForExportPicker, isFalse);
+    expect(state.waitingForImportPicker, isFalse);
+    expect(state.pickerRecover, isNull);
+  });
+
+  test('应用内路径操作不启动 picker 等待计时，不会被超时误伤', () async {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.database.dispose);
+    store.setMeta('store_id', 'store-1');
+    store.setMeta('device_id', 'device-a');
+    final fileService = _BlockingBackupFileService();
+    final container = ProviderContainer(
+      overrides: [
+        eventStoreProvider.overrideWith((Ref ref) async => store),
+        backupServiceProvider.overrideWith(
+          (Ref ref) async =>
+              BackupService(eventStore: store, fileService: fileService),
+        ),
+        backupControllerProvider.overrideWith(
+          () => BackupController(
+            pickerWaitTimeout: const Duration(milliseconds: 20),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(backupControllerProvider.future);
+    final BackupController controller = container.read(
+      backupControllerProvider.notifier,
+    );
+
+    final Future<BackupExportResult> exportFuture = controller.export(
+      savePath: '/fake/internal.wptbak',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(
+      container.read(backupControllerProvider).value!.busy,
+      isTrue,
+      reason: '应用内路径操作不应被 picker 兜底计时误判为超时',
+    );
+    fileService.saveToPath.complete('/fake/internal.wptbak');
+    final BackupExportResult result = await exportFuture;
+    expect(result.filePath, '/fake/internal.wptbak');
+    final BackupState state = container.read(backupControllerProvider).value!;
+    expect(state.busy, isFalse);
+    expect(state.lastExport, same(result));
+  });
 }
