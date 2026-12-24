@@ -37,7 +37,7 @@ void main() {
     store.database.dispose();
   });
 
-  testWidgets('同款组页展示一货多码规格与这箱可拆成什么', (WidgetTester tester) async {
+  testWidgets('规格页展示一货多码规格与这箱可拆成什么', (WidgetTester tester) async {
     final product = products.createProduct(
       sku: 'SKU-001',
       name: '可口可乐',
@@ -73,9 +73,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('同款组'), findsOneWidget);
-    expect(find.text('添加同款组'), findsOneWidget);
+    expect(find.text('规格'), findsOneWidget);
+    expect(find.text('添加规格'), findsOneWidget);
     expect(find.textContaining('库存单位'), findsNothing);
+    expect(find.textContaining('同款组'), findsNothing);
 
     expect(
       find.byKey(ValueKey<String>('stock-unit-card-${box.stockUnitId}')),
@@ -278,7 +279,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('还差一个同款组商品，先点「添加同款组」'), findsOneWidget);
+    expect(find.text('还差一个规格，先点「添加规格」'), findsOneWidget);
     expect(find.text('添加拆箱搭配'), findsNothing);
     expect(
       find.byKey(const ValueKey<String>('stock-unit-pair-add-button')),

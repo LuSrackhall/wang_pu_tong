@@ -232,7 +232,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
               const SizedBox(height: 16),
               ExpansionTile(
                 key: const ValueKey<String>('product-join-group-entry'),
-                title: const Text('加入同款组（可选）'),
+                title: const Text('添加规格（可选）'),
                 initiallyExpanded: false,
                 children: <Widget>[
                   _JoinGroupCandidates(
@@ -294,7 +294,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                 children: <Widget>[
                   Expanded(
                     child: Text(
-                      '同款组',
+                      '规格',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                   ),
@@ -306,7 +306,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                             StockUnitPage(productId: _productIdForEdit),
                       ),
                     ),
-                    child: const Text('管理同款组'),
+                    child: const Text('管理规格'),
                   ),
                 ],
               ),
@@ -594,12 +594,12 @@ class _JoinGroupCandidates extends ConsumerWidget {
         padding: EdgeInsets.all(8),
         child: LinearProgressIndicator(),
       ),
-      error: (Object error, StackTrace stackTrace) => Text('可售商品加载失败：$error'),
+      error: (Object error, StackTrace stackTrace) => Text('规格加载失败：$error'),
       data: (List<StockUnitRecord> list) {
         if (list.isEmpty) {
           return const Padding(
             padding: EdgeInsets.all(8),
-            child: Text('暂无可选的可售商品'),
+            child: Text('暂无可选规格'),
           );
         }
         return Column(
@@ -607,7 +607,7 @@ class _JoinGroupCandidates extends ConsumerWidget {
             const Padding(
               padding: EdgeInsets.only(bottom: 8),
               child: Text(
-                '从已有可售商品中点选并入同款组，无需重复录入条码/单位/售价',
+                '从已有规格中点选添加，无需重复录入条码/单位/售价',
                 style: TextStyle(fontSize: 12),
               ),
             ),
@@ -625,9 +625,9 @@ class _JoinGroupCandidates extends ConsumerWidget {
                           'product-join-group-button-${unit.stockUnitId}',
                         ),
                         onPressed: () => _createAndJoin(context, ref, unit),
-                        child: const Text('加入同款组'),
+                        child: const Text('添加规格'),
                       )
-                    : const Chip(label: Text('已入组')),
+                    : const Chip(label: Text('已添加')),
               ),
           ],
         );
@@ -667,7 +667,7 @@ class _JoinGroupCandidates extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('加入同款组失败：$error')));
+        ).showSnackBar(SnackBar(content: Text('添加规格失败：$error')));
       }
     }
   }
@@ -688,9 +688,9 @@ class _EditorStockUnitList extends ConsumerWidget {
         padding: EdgeInsets.all(8),
         child: LinearProgressIndicator(),
       ),
-      error: (Object error, StackTrace stackTrace) => Text('同款组加载失败：$error'),
+      error: (Object error, StackTrace stackTrace) => Text('规格加载失败：$error'),
       data: (List<StockUnitRecord> list) => list.isEmpty
-          ? const Text('暂无同款组成员')
+          ? const Text('暂无规格')
           : Column(
               children: <Widget>[
                 for (final StockUnitRecord unit in list)

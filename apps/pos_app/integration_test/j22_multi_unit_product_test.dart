@@ -58,19 +58,20 @@ void main() {
     );
 
     await driver.step(
-      '商品详情 → 管理同款组 → 添加同款组（条码 6900000000028、单位 箱、售价 48）',
+      '商品详情 → 管理规格 → 添加规格（条码 6900000000028、单位 箱、售价 48）',
       () async {
         await tapByText(tester, _productName);
         await pumpUntilVisible(
           tester,
           find.byKey(const ValueKey<String>('product-stock-units-manage')),
         );
-        expect(find.text('管理同款组'), findsOneWidget);
+        expect(find.text('管理规格'), findsOneWidget);
         await tapByKey(tester, 'product-stock-units-manage');
         await pumpUntilVisible(
           tester,
           find.byKey(const ValueKey<String>('stock-unit-add-button')),
         );
+        expect(find.text('添加规格'), findsWidgets);
         await createStockUnitViaUi(
           tester,
           barcode: _barcodeBox,

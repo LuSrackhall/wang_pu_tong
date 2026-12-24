@@ -255,7 +255,7 @@ class StockRepository {
         ) !=
         null) {
       throw StockUnitConflictException(
-        '商品已存在：$normalizedBarcode / $normalizedUnit',
+        '规格已存在：$normalizedBarcode / $normalizedUnit',
       );
     }
     final String stockUnitId = newEventId();
@@ -321,7 +321,7 @@ class StockRepository {
       );
       if (existing != null && existing.stockUnitId != stockUnitId) {
         throw StockUnitConflictException(
-          '商品已存在：${newBarcode ?? current.barcode} / '
+          '规格已存在：${newBarcode ?? current.barcode} / '
           '${newUnit ?? current.unit}',
         );
       }
@@ -403,16 +403,16 @@ class StockRepository {
       otherStockUnitId,
     );
     if (unit == null) {
-      throw ArgumentError('可售商品不存在: $stockUnitId');
+      throw ArgumentError('规格不存在: $stockUnitId');
     }
     if (other == null) {
-      throw ArgumentError('可售商品不存在: $otherStockUnitId');
+      throw ArgumentError('规格不存在: $otherStockUnitId');
     }
     if (unit.stockUnitId == other.stockUnitId) {
-      throw const StockUnitGroupException('不能把自己加入同款组');
+      throw const StockUnitGroupException('规格不能关联自身');
     }
     if (unit.groupId != null || other.groupId != null) {
-      throw const StockUnitGroupException('一个可售商品至多属于一个同款组');
+      throw const StockUnitGroupException('一个规格只能关联一个分组');
     }
     final String groupId = newEventId();
     final String normalizedOperator = operatorId?.trim() ?? '';
@@ -423,7 +423,7 @@ class StockRepository {
         final current = _ledger().stockUnits;
         if (current.stockUnit(stockUnitId)?.groupId != null ||
             current.stockUnit(otherStockUnitId)?.groupId != null) {
-          throw const StockUnitGroupException('一个可售商品至多属于一个同款组');
+          throw const StockUnitGroupException('一个规格只能关联一个分组');
         }
         for (final memberId in <String>[stockUnitId, otherStockUnitId]) {
           _eventStore.appendNew(
@@ -503,13 +503,13 @@ class StockRepository {
       targetStockUnitId,
     );
     if (source == null) {
-      throw ArgumentError('源商品不存在: $sourceStockUnitId');
+      throw ArgumentError('源规格不存在: $sourceStockUnitId');
     }
     if (target == null) {
-      throw ArgumentError('目标商品不存在: $targetStockUnitId');
+      throw ArgumentError('目标规格不存在: $targetStockUnitId');
     }
     if (source.stockUnitId == target.stockUnitId) {
-      throw const StockUnitPairException('可拆配对的源商品与目标商品不能相同');
+      throw const StockUnitPairException('可拆配对的源规格与目标规格不能相同');
     }
     if (source.productId != target.productId) {
       throw const StockUnitPairException('可拆配对仅限同一商品，跨商品不允许');
@@ -600,16 +600,16 @@ class StockRepository {
       sourceStockUnitId,
     );
     if (source == null) {
-      throw ArgumentError('源商品不存在: $sourceStockUnitId');
+      throw ArgumentError('源规格不存在: $sourceStockUnitId');
     }
     final StockUnitRecord? target = ledger.stockUnits.stockUnit(
       targetStockUnitId,
     );
     if (target == null) {
-      throw ArgumentError('目标商品不存在: $targetStockUnitId');
+      throw ArgumentError('目标规格不存在: $targetStockUnitId');
     }
     if (sourceStockUnitId == targetStockUnitId) {
-      throw ArgumentError('拆箱单的源商品与目标商品不能相同');
+      throw ArgumentError('拆箱单的源规格与目标规格不能相同');
     }
     if (!ledger.stockUnits.hasActivePair(
       sourceStockUnitId,
@@ -643,7 +643,7 @@ class StockRepository {
           );
         }
         if (_ledger().inventory.stockFor(sourceStockUnitId) < 1) {
-          throw ArgumentError('库存不足：源商品库存必须 ≥1，请先拆箱');
+          throw ArgumentError('库存不足：源规格库存必须 ≥1，请先拆箱');
         }
         unpackId = newEventId();
         _eventStore.appendNew(
@@ -784,7 +784,7 @@ class StockRepository {
         throw ArgumentError('进货数量必须大于 0');
       }
       if (ledger.stockUnits.stockUnit(line.stockUnitId) == null) {
-        throw ArgumentError('商品不存在: ${line.stockUnitId}');
+        throw ArgumentError('规格不存在: ${line.stockUnitId}');
       }
     }
     final String normalizedOperator = operatorId.trim();
@@ -901,7 +901,7 @@ class StockRepository {
   StockUnitRecord _requireStockUnit(String stockUnitId) {
     final StockUnitRecord? record = _ledger().stockUnits.stockUnit(stockUnitId);
     if (record == null) {
-      throw ArgumentError('商品不存在: $stockUnitId');
+      throw ArgumentError('规格不存在: $stockUnitId');
     }
     return record;
   }

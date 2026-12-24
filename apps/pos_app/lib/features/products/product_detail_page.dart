@@ -132,7 +132,7 @@ class _ProductDetailBody extends ConsumerWidget {
         Row(
           children: <Widget>[
             Expanded(
-              child: Text('同款组', style: Theme.of(context).textTheme.titleLarge),
+              child: Text('规格', style: Theme.of(context).textTheme.titleLarge),
             ),
             TextButton(
               key: const ValueKey<String>('product-stock-units-manage'),
@@ -141,7 +141,7 @@ class _ProductDetailBody extends ConsumerWidget {
                   builder: (_) => StockUnitPage(productId: product.productId),
                 ),
               ),
-              child: const Text('管理同款组'),
+              child: const Text('管理规格'),
             ),
           ],
         ),
@@ -198,7 +198,7 @@ class _ProductDetailBody extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('该商品暂无可用库存单位，无法改价')));
+        ).showSnackBar(const SnackBar(content: Text('该商品暂无可用规格，无法改价')));
       }
       return;
     }
@@ -325,9 +325,9 @@ class _StockUnitSummary extends ConsumerWidget {
         padding: EdgeInsets.all(8),
         child: LinearProgressIndicator(),
       ),
-      error: (Object error, StackTrace stackTrace) => Text('同款组加载失败：$error'),
+      error: (Object error, StackTrace stackTrace) => Text('规格加载失败：$error'),
       data: (List<StockUnitRecord> list) => list.isEmpty
-          ? const Padding(padding: EdgeInsets.all(8), child: Text('暂无同款组成员'))
+          ? const Padding(padding: EdgeInsets.all(8), child: Text('暂无规格'))
           : Column(
               children: <Widget>[
                 for (final StockUnitRecord unit in list)
@@ -337,11 +337,7 @@ class _StockUnitSummary extends ConsumerWidget {
                     ),
                     child: ListTile(
                       title: Text('条码 ${unit.barcode} · ${unit.unit}'),
-                      subtitle: Text(
-                        '条码 ${unit.barcode} · ${unit.unit} · '
-                        '售价 ${formatMoney(unit.price)}'
-                        '${unit.groupId == null ? '' : ' · 同款组'}',
-                      ),
+                      subtitle: Text('售价 ${formatMoney(unit.price)}'),
                       trailing: Chip(label: Text(unit.active ? '启用' : '已停用')),
                     ),
                   ),

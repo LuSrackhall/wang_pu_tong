@@ -106,7 +106,7 @@ class ProductRepository {
     return List<StockUnitRecord>.unmodifiable(units);
   }
 
-  /// 全店可售商品列表，供「加入同款组」从已有商品选择。
+  /// 全店规格列表，供「添加规格」从已有规格选择。
   List<StockUnitRecord> listAllStockUnits() => listStockUnits();
 
   /// 按条码精确查找规格候选。
@@ -393,7 +393,7 @@ class ProductRepository {
         throw ArgumentError('初始售价不能为负数');
       }
       if (unitsByBarcodeAndUnit(barcode, unit) != null) {
-        throw ProductValidationException('可售商品已存在：$barcode / $unit');
+        throw ProductValidationException('规格已存在：$barcode / $unit');
       }
       final String productId = newEventId();
       final String stockUnitId = newEventId();
@@ -425,7 +425,7 @@ class ProductRepository {
       final String barcode = _requiredText(product.sku, '条码');
       final StockUnitRecord? current = unitByBarcode(barcode);
       if (current == null) {
-        throw ProductValidationException('可售商品已不存在：$barcode（请重新预检）');
+        throw ProductValidationException('规格已不存在：$barcode（请重新预检）');
       }
       final Map<String, Object?> changes = <String, Object?>{};
       final String name = _requiredText(product.name, '商品名称');

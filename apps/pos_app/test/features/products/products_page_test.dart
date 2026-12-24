@@ -94,6 +94,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('规格'), findsOneWidget);
+    expect(find.text('管理规格'), findsOneWidget);
+    expect(find.textContaining('同款组'), findsNothing);
     expect(find.text('价格历史'), findsOneWidget);
     expect(find.text('暂无改价记录'), findsOneWidget);
 
@@ -152,6 +155,14 @@ void main() {
 
     expect(find.text('已停用'), findsWidgets);
     expect(find.text('启用商品'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-change-price')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('该商品暂无可用规格，无法改价'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
 
     final eventTypes = store
         .eventsForDevice('device-test')
