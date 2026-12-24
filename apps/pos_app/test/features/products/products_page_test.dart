@@ -52,6 +52,9 @@ void main() {
   }
 
   testWidgets('商品建档、改价、价格历史与停用完整流程', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await pumpProductsPage(tester);
     expect(find.text('暂无商品'), findsOneWidget);
 
@@ -143,11 +146,6 @@ void main() {
     await tester.enterText(
       find.byKey(const ValueKey<String>('product-name-field')),
       '可口可乐 500ml',
-    );
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey<String>('product-save-button')),
-      200,
-      scrollable: find.byType(Scrollable).first,
     );
     await tester.ensureVisible(
       find.byKey(const ValueKey<String>('product-save-button')),
@@ -297,11 +295,8 @@ void main() {
       unit: '箱',
       priceCents: 3500,
     );
-    stockRepository.joinStockUnitGroup(
-      stockUnitId: primary.stockUnitId,
-      otherStockUnitId: box.stockUnitId,
-    );
     stockRepository.deactivateStockUnit(primary.stockUnitId, reason: '手动停用');
+    stockRepository.deactivateStockUnit(box.stockUnitId, reason: '手动停用');
 
     await tester.pumpWidget(
       ProviderScope(

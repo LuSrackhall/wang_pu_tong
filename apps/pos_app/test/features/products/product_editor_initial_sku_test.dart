@@ -192,6 +192,9 @@ void main() {
   });
 
   testWidgets('编辑保存分支返回 null', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(800, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final StockUnitRecord product = repository.createProduct(
       sku: 'SKU-OLD',
       name: '已有商品',
