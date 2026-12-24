@@ -112,11 +112,12 @@ void main() {
 
     test('authorized_by 可选：日常拆箱只留操作人', () {
       final Map<String, Object?> payload = _unpacked()..remove('authorized_by');
+      final List<LedgerEvent> baseEvents = _unpackEvents();
       final LedgerEvent event = _event('stock.unpacked', payload);
       expect(event.type, 'stock.unpacked');
       expect(event.payload['operator_id'], 'op-1');
       final LedgerProjection projection = LedgerProjection.rebuild(
-        <LedgerEvent>[..._unpackEvents(), event],
+        <LedgerEvent>[...baseEvents, event],
       );
       expect(projection.stockUnits.unpack('unpack-1')!.authorizedBy, '');
     });
