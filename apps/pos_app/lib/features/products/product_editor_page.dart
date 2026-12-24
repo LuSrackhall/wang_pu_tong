@@ -55,7 +55,10 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
   bool _skuScanArmed = false;
   String? _scannerError;
 
-  bool get _isEditing => widget.product != null;
+  bool get _isEditing => widget.stockUnit != null || widget.product != null;
+
+  String get _productIdForEdit =>
+      widget.stockUnit?.productId ?? widget.product!.productId;
 
   @override
   void initState() {
@@ -473,11 +476,41 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
       final controller = ref.read(productCatalogProvider.notifier);
       final StockUnitRecord? created;
       if (_isEditing) {
+        final String? newBarcode = _skuController.text.trim();
+        final String? newUnit = _unitController.text.trim();
+        StockUnitRecord? currentUnit = widget.stockUnit;
+        if (currentUnit == null) {
+          final units = (await ref.read(
+            productRepositoryProvider.future,
+          )).listStockUnits(productId: _productIdForEdit);
+          currentUnit = units.isEmpty ? null : units.first;
+          if (!mounted) {
+            return;
+          }
+        }
+        if (currentUnit != null &&
+            (newBarcode != currentUnit.barcode ||
+                newUnit != currentUnit.unit ||
+                (Money.tryParseYuan(_priceController.text.trim())?.cents ??
+                        currentUnit.priceCents) !=
+                    currentUnit.priceCents)) {
+          await ref
+              .read(stockProvider.notifier)
+              .updateStockUnit(
+                stockUnitId: currentUnit.stockUnitId,
+                barcode: newBarcode != currentUnit.barcode ? newBarcode : null,
+                unit: newUnit != currentUnit.unit ? newUnit : null,
+                priceCents: Money.tryParseYuan(
+                  _priceController.text.trim(),
+                )?.cents,
+              );
+        }
         await controller.updateProduct(
-          productId: widget.product!.productId,
+          productId: _productIdForEdit,
           name: _nameController.text,
           category: _categoryController.text,
         );
+        ref.invalidate(stockProvider);
         created = null;
       } else {
         created = await controller.createStockUnit(
@@ -493,6 +526,17 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
         return;
       }
       Navigator.of(context).pop(created);
+    } on StockUnitConflictException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _submitting = false);
+      final String message = error.message.contains(' / ')
+          ? '条码已存在：${_skuController.text.trim()}'
+          : error.message;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     } on ProductValidationException catch (error) {
       if (!mounted) {
         return;

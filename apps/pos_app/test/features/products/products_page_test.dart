@@ -85,7 +85,13 @@ void main() {
     expect(find.text('¥3.50'), findsOneWidget);
 
     final productId = repository.listProducts().single.productId;
-    await tester.tap(find.byKey(ValueKey<String>('product-tile-$productId')));
+    await tester.tap(
+      find.byKey(
+        ValueKey<String>(
+          'product-tile-${repository.listStockUnits().single.stockUnitId}',
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('价格历史'), findsOneWidget);
@@ -234,8 +240,8 @@ void main() {
 
     expect(find.text('手动商品'), findsOneWidget);
 
-    final String productId = repository.listProducts().single.productId;
-    await tester.tap(find.byKey(ValueKey<String>('product-tile-$productId')));
+    final String stockUnitId = repository.listStockUnits().single.stockUnitId;
+    await tester.tap(find.byKey(ValueKey<String>('product-tile-$stockUnitId')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('product-edit')));
     await tester.pumpAndSettle();

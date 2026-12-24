@@ -157,6 +157,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(
+      find.byKey(ValueKey<String>('stock-unit-pair-remove-${pair.pairId}')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(ValueKey<String>('stock-unit-pair-remove-${pair.pairId}')),
     );

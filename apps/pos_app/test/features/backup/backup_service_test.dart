@@ -60,6 +60,7 @@ Map<String, Object?> _productPayload({String productId = 'product-1'}) =>
       'category': '饮料',
       'unit': '瓶',
       'price_cents': 350,
+      'operator_id': 'operator-1',
     };
 
 Map<String, Object?> _shiftPayload({String shiftId = 'shift-1'}) =>
@@ -180,6 +181,7 @@ void main() {
         'category': '饮料',
         'unit': '瓶',
         'price_cents': 350,
+        'operator_id': 'operator-1',
       },
     );
     for (var index = 0; index < 2; index++) {
@@ -514,13 +516,13 @@ void main() {
     store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(productId: 'product-1'),
     );
     store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
-      type: 'product.created',
+      type: 'stock.unit.created',
       payload: _productPayload(productId: 'product-2'),
     );
     store.appendNew(
@@ -556,13 +558,6 @@ void main() {
     store.setMeta('store_id', 'store-1');
     store.setMeta('device_id', 'device-a');
     final DateTime early = DateTime.utc(2026, 1, 1);
-    store.appendNew(
-      storeId: 'store-1',
-      deviceId: 'device-a',
-      type: 'product.created',
-      payload: _productPayload(productId: 'product-1'),
-      now: early,
-    );
     store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',

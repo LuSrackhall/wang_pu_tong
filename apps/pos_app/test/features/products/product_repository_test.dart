@@ -444,7 +444,7 @@ void main() {
       expect(history.single.oldPrice, Money.fromYuan(3.5));
       expect(history.single.newPrice, Money.fromYuan(4.0));
       expect(history.single.operatorId, '王五');
-      expect(secondStore.count(), 3);
+      expect(secondStore.count(), 2);
     });
 
     test('非法输入被拒绝且不写入事件', () {
@@ -521,7 +521,7 @@ void main() {
           unit: '瓶',
           initialPrice: Money.fromYuan(12),
         ),
-        throwsA(isA<ProductValidationException>()),
+        throwsA(isA<StockUnitConflictException>()),
       );
       expect(store.count(), 1);
       expect(repository.listProducts(), hasLength(1));

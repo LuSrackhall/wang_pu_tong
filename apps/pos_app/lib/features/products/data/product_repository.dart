@@ -180,9 +180,7 @@ class ProductRepository {
           normalizedUnit,
         ) !=
         null) {
-      throw StockUnitConflictException(
-        '库存单位已存在：$normalizedBarcode / $normalizedUnit',
-      );
+      throw StockUnitConflictException('条码已存在：$normalizedBarcode');
     }
     final productId = newEventId();
     final String stockUnitId = newEventId();

@@ -122,6 +122,7 @@ void main() {
         'category': '食品',
         'unit': '个',
         'price_cents': 1000,
+        'operator_id': 'op-1',
       },
       now: DateTime.utc(2026, 1, 1),
     );

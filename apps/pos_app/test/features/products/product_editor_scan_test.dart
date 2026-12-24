@@ -33,8 +33,9 @@ void _appendHistoricalDuplicate(SqliteEventStore store, String sku) {
       'stock_unit_id': newEventId(),
       'name': '历史重复商品',
       'category': '饮料',
-      'unit': '瓶',
+      'unit': '箱',
       'price_cents': 1200,
+      'operator_id': 'op-1',
     },
   );
 }

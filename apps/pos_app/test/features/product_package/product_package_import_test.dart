@@ -123,8 +123,8 @@ void main() {
       expect(result.report, '新增 1、更新 1、重复跳过 0、错误 0');
 
       final events = store.eventsForDevice('device-test');
-      expect(events, hasLength(4));
-      final batchEvents = events.sublist(2);
+      expect(events, hasLength(3));
+      final batchEvents = events.sublist(1);
       expect(batchEvents.map((LedgerEvent event) => event.type), <String>[
         'stock.unit.created',
         'stock.unit.updated',

@@ -636,9 +636,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   }
 
   Future<void> _openNewProductFromEmptyCart() async {
-    final ProductRecord? created = await Navigator.of(context)
-        .push<ProductRecord>(
-          MaterialPageRoute<ProductRecord>(
+    final StockUnitRecord? created = await Navigator.of(context)
+        .push<StockUnitRecord>(
+          MaterialPageRoute<StockUnitRecord>(
             builder: (_) => const ProductEditorPage(),
           ),
         );
@@ -646,7 +646,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       return;
     }
     await _run(
-      () => ref.read(checkoutControllerProvider.notifier).addProduct(created),
+      () => ref.read(checkoutControllerProvider.notifier).addStockUnit(created),
       successMessage: '已添加商品：${created.name}',
     );
   }
@@ -657,9 +657,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     }
     _quickAddInFlight = true;
     try {
-      final ProductRecord? created = await Navigator.of(context)
-          .push<ProductRecord>(
-            MaterialPageRoute<ProductRecord>(
+      final StockUnitRecord? created = await Navigator.of(context)
+          .push<StockUnitRecord>(
+            MaterialPageRoute<StockUnitRecord>(
               builder: (_) => ProductEditorPage(initialSku: code.trim()),
             ),
           );
@@ -671,7 +671,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         return;
       }
       await _run(
-        () => ref.read(checkoutControllerProvider.notifier).addProduct(created),
+        () =>
+            ref.read(checkoutControllerProvider.notifier).addStockUnit(created),
         successMessage: '已添加商品：${created.name}',
       );
       if (!mounted) {

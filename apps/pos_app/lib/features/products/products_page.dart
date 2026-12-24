@@ -77,7 +77,7 @@ class ProductsPage extends ConsumerWidget {
                       key: ValueKey<String>(
                         'product-tile-${product.stockUnitId}',
                       ),
-                      onTap: () => _openDetail(context, product.productId),
+                      onTap: () => _openDetail(context, ref, product.productId),
                       leading: CircleAvatar(
                         child: Text(
                           product.name.isEmpty
@@ -120,17 +120,18 @@ class ProductsPage extends ConsumerWidget {
       ),
       floatingActionButton: FloatingActionButton.extended(
         key: const ValueKey<String>('product-create-fab'),
-        onPressed: () => _openCreate(context),
+        onPressed: () => _openCreate(context, ref),
         icon: const Icon(Icons.add),
         label: const Text('新建商品'),
       ),
     );
   }
 
-  Future<void> _openCreate(BuildContext context) async {
+  Future<void> _openCreate(BuildContext context, WidgetRef ref) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(builder: (_) => const ProductEditorPage()),
     );
+    ref.invalidate(productCatalogProvider);
   }
 
   Future<void> _onPackageAction(
@@ -168,12 +169,17 @@ class ProductsPage extends ConsumerWidget {
     }
   }
 
-  Future<void> _openDetail(BuildContext context, String productId) async {
+  Future<void> _openDetail(
+    BuildContext context,
+    WidgetRef ref,
+    String productId,
+  ) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => ProductDetailPage(productId: productId),
       ),
     );
+    ref.invalidate(productCatalogProvider);
   }
 }
 

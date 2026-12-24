@@ -53,6 +53,9 @@ class _ProductDetailBody extends ConsumerWidget {
     final List<StockUnitRecord> stockUnits =
         ref.watch(stockUnitsProvider(product.productId)).value ??
         const <StockUnitRecord>[];
+    final StockUnitRecord? primaryUnit = stockUnits.isEmpty
+        ? null
+        : stockUnits.first;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
@@ -83,6 +86,11 @@ class _ProductDetailBody extends ConsumerWidget {
                   label: '分类',
                   value: product.category.isEmpty ? '未分类' : product.category,
                 ),
+                if (primaryUnit != null)
+                  _InfoRow(
+                    label: '当前售价',
+                    value: formatMoney(primaryUnit.price),
+                  ),
               ],
             ),
           ),
@@ -229,8 +237,7 @@ class _ProductDetailBody extends ConsumerWidget {
   ) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            ProductEditorPage(product: detail.product, stockUnit: stockUnit),
+        builder: (_) => ProductEditorPage(stockUnit: stockUnit),
       ),
     );
     ref.invalidate(productCatalogProvider);
