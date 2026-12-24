@@ -549,7 +549,7 @@ void main() {
         productId: first.productId,
         name: '商品 A 改名',
       );
-      expect(unchanged.name, '商品 A 改名');
+      expect(unchanged.single.name, '商品 A 改名');
       expect(store.count(), 3);
     });
   });

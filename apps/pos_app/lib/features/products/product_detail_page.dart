@@ -53,9 +53,6 @@ class _ProductDetailBody extends ConsumerWidget {
     final List<StockUnitRecord> stockUnits =
         ref.watch(stockUnitsProvider(product.productId)).value ??
         const <StockUnitRecord>[];
-    final StockUnitRecord? primaryUnit = stockUnits.isEmpty
-        ? null
-        : stockUnits.first;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[

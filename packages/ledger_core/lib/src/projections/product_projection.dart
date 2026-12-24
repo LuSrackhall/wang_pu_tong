@@ -1,6 +1,5 @@
 import '../event.dart';
 import '../hlc.dart';
-import 'projection_support.dart';
 import 'stock_unit_projection.dart';
 
 /// 按 productId 聚合的可售商品视图，字段全部来自 [StockUnitRecord]。

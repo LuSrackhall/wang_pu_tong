@@ -534,14 +534,6 @@ class ProductRepository {
     return latest.compareTo(persisted) > 0 ? latest : persisted;
   }
 
-  ProductRecord _requireProduct(String productId) {
-    final record = _ledger().products.product(productId);
-    if (record == null) {
-      throw ArgumentError('商品不存在: $productId');
-    }
-    return record;
-  }
-
   List<StockUnitPriceChangeRecord> _sortedPriceHistory(
     List<StockUnitPriceChangeRecord> history,
   ) {
