@@ -34,7 +34,7 @@ final class ShiftReport {
 final class LedgerProjection {
   LedgerProjection({Map<String, num> initialStock = const <String, num>{}})
     : stockUnits = StockUnitProjection(),
-      products = ProductProjection(stockUnits),
+      products = ProductProjection(this.stockUnits),
       inventory = InventoryProjection(initialStock: initialStock),
       sales = SalesProjection(),
       shifts = ShiftProjection(),

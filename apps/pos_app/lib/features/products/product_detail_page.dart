@@ -105,6 +105,7 @@ class _ProductDetailBody extends ConsumerWidget {
               key: const ValueKey<String>('product-edit'),
               onPressed: () => _editProduct(
                 context,
+                ref,
                 stockUnits.isEmpty ? null : stockUnits.first,
               ),
               icon: const Icon(Icons.edit_outlined),
@@ -226,6 +227,7 @@ class _ProductDetailBody extends ConsumerWidget {
 
   Future<void> _editProduct(
     BuildContext context,
+    WidgetRef ref,
     StockUnitRecord? stockUnit,
   ) async {
     await Navigator.of(context).push<void>(
@@ -236,7 +238,7 @@ class _ProductDetailBody extends ConsumerWidget {
     );
     ref.invalidate(productCatalogProvider);
     ref.invalidate(stockProvider);
-    ref.invalidate(productDetailProvider(productId));
+    ref.invalidate(productDetailProvider(detail.product.productId));
   }
 
   Future<void> _toggleActive(BuildContext context, WidgetRef ref) async {

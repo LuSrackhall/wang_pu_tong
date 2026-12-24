@@ -243,6 +243,7 @@ class ProductRepository {
       throw ArgumentError('商品不存在: $productId');
     }
     final StockUnitRecord primary = units.first;
+    final String? effectiveOperator = operatorId?.trim();
     final Map<String, Object?> changes = <String, Object?>{};
     if (name != null) {
       final String value = _requiredText(name, '商品名称');
@@ -303,7 +304,8 @@ class ProductRepository {
             for (final String field in unitChanges.keys)
               field: unitOldValues[field],
           },
-          if (effectiveOperator != null) 'operator_id': effectiveOperator,
+          if (effectiveOperator != null && effectiveOperator.isNotEmpty)
+            'operator_id': effectiveOperator,
         },
         now: _clock(),
       );
