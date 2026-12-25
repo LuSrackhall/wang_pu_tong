@@ -57,7 +57,7 @@ class _ProductDetailBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ProductRecord product = detail.product;
     final List<StockUnitRecord> stockUnits =
-        ref.watch(stockUnitsProvider(product.productId)).value ??
+        ref.read(stockUnitsProvider(product.productId)).value ??
         const <StockUnitRecord>[];
     StockUnitRecord? currentUnit;
     for (final StockUnitRecord unit in stockUnits) {
