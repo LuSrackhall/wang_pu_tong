@@ -292,12 +292,24 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                   ),
                   TextButton(
                     key: const ValueKey<String>('product-stock-units-manage'),
-                    onPressed: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            StockUnitPage(productId: _productIdForEdit),
-                      ),
-                    ),
+                    onPressed: () async {
+                      final Object? result = await Navigator.of(context)
+                          .push<Object?>(
+                            MaterialPageRoute<Object?>(
+                              builder: (_) =>
+                                  StockUnitPage(productId: _productIdForEdit),
+                            ),
+                          );
+                      if (!context.mounted) {
+                        return;
+                      }
+                      if (result == stockUnitProductDeletedRouteResult &&
+                          Navigator.of(context).canPop()) {
+                        Navigator.of(
+                          context,
+                        ).pop(stockUnitProductDeletedRouteResult);
+                      }
+                    },
                     child: const Text('管理规格'),
                   ),
                   TextButton(

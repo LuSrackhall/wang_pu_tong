@@ -135,6 +135,23 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     return record;
   }
 
+  Future<void> deleteStockUnit(
+    String stockUnitId, {
+    String reason = '误建/录入错误',
+    String? operatorId,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    repository.deleteStockUnit(
+      stockUnitId,
+      reason: reason,
+      operatorId: operatorId,
+    );
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
+    ref.invalidate(stockUnitsProvider);
+    ref.invalidate(allStockUnitsProvider);
+    ref.invalidate(stockUnitPairsProvider);
+  }
+
   Future<List<StockUnitRecord>> createStockUnitGroup(
     List<String> stockUnitIds, {
     String? operatorId,
@@ -299,7 +316,6 @@ final stockUnitPairsProvider =
       Ref ref,
       String productId,
     ) async {
-      ref.watch(stockProvider);
       final repository = await ref.watch(stockRepositoryProvider.future);
       return repository.listStockUnitPairs(productId: productId);
     });

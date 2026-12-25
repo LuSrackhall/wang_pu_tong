@@ -201,4 +201,54 @@ void main() {
     expect(rows.single['authorized_by'], 'mgr-1');
     expect(projectionStore.stockUnpacksFor('su-2'), hasLength(1));
   });
+
+  test('projection_stock_unit_deleted 墓碑行物化、查询与 rebuild/restore 一致', () {
+    eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unit.created',
+      payload: _created(),
+      now: DateTime.utc(2026, 4, 1, 9),
+    );
+    final deleted = eventStore.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unit.deleted',
+      payload: <String, Object?>{
+        'stock_unit_id': 'su-1',
+        'reason': '误建/录入错误',
+        'operator_id': 'op-1',
+      },
+      now: DateTime.utc(2026, 4, 1, 9, 1),
+    );
+
+    final projectionStore = SqliteProjectionStore(eventStore);
+    projectionStore.rebuild();
+
+    final rows = projectionStore.stockUnitDeletedRows();
+    expect(rows, hasLength(1));
+    expect(rows.single['stock_unit_id'], 'su-1');
+    expect(rows.single['reason'], '误建/录入错误');
+    expect(rows.single['deleted_event_id'], deleted.eventId);
+    expect(rows.single['hlc_physical'], deleted.hlc.physical);
+    expect(rows.single['barcode'], '6901234567890');
+    expect(rows.single['unit'], '瓶');
+
+    expect(projectionStore.stockUnitRow('su-1'), isNull);
+    expect(projectionStore.stockUnitRows(), isEmpty);
+
+    final tables = eventStore.database
+        .select("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .map((row) => row['name'] as String)
+        .toSet();
+    expect(tables, contains('projection_stock_unit_deleted'));
+    expect(tables, isNot(contains('projection_product_deleted')));
+
+    projectionStore.rebuild();
+    expect(projectionStore.stockUnitDeletedRows(), rows);
+    final restoredStore = SqliteProjectionStore(eventStore);
+    restoredStore.restore();
+    expect(restoredStore.stockUnitDeletedRows(), rows);
+    expect(restoredStore.stockUnitRow('su-1'), isNull);
+  });
 }

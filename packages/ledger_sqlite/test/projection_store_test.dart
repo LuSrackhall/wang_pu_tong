@@ -539,34 +539,80 @@ void main() {
     expect(projectionStore.stockMovements('p1'), hasLength(200));
   });
 
-  test('v6 新基线：user_version=6、可售商品列齐备且无旧 product 列/表', () {
-    final db = eventStore.database;
-    expect(db.userVersion, ledgerSchemaVersion);
-    expect(ledgerSchemaVersion, 6);
+  test(
+    '当前基线：user_version == ledgerSchemaVersion(7)、可售商品列齐备且无旧 product 列/表',
+    () {
+      final db = eventStore.database;
+      expect(db.userVersion, ledgerSchemaVersion);
+      expect(ledgerSchemaVersion, 7);
 
-    final unitColumns = db
-        .select('PRAGMA table_info(projection_stock_units)')
-        .map((row) => row['name'] as String)
-        .toSet();
+      final unitColumns = db
+          .select('PRAGMA table_info(projection_stock_units)')
+          .map((row) => row['name'] as String)
+          .toSet();
+      expect(
+        unitColumns,
+        containsAll(<String>[
+          'name',
+          'category',
+          'group_id',
+          'barcode',
+          'unit',
+          'price_cents',
+        ]),
+      );
+
+      final tables = db
+          .select("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .map((row) => row['name'] as String)
+          .toSet();
+      expect(tables, isNot(contains('projection_price_history')));
+      expect(tables, isNot(contains('projection_products')));
+      expect(tables, isNot(contains('projection_product_updates')));
+      expect(tables, contains('projection_stock_unit_price_history'));
+      expect(tables, contains('projection_stock_unit_deleted'));
+    },
+  );
+
+  test('schema_version 9 的旧快照触发 restore 回退 rebuild 并恢复墓碑投影', () {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.close);
+    _append(store, 'stock.unit.created', _stockUnitPayload('p1'), 1);
+    _append(store, 'stock.unit.deleted', <String, Object?>{
+      'stock_unit_id': 'p1',
+      'reason': '误建/录入错误',
+      'operator_id': 'op-1',
+    }, 2);
+
+    final projectionStore = SqliteProjectionStore(store);
+    projectionStore.rebuild();
     expect(
-      unitColumns,
-      containsAll(<String>[
-        'name',
-        'category',
-        'group_id',
-        'barcode',
-        'unit',
-        'price_cents',
-      ]),
+      store.latestSnapshot(SqliteProjectionStore.projectionName)!.schemaVersion,
+      10,
     );
 
-    final tables = db
-        .select("SELECT name FROM sqlite_master WHERE type = 'table'")
-        .map((row) => row['name'] as String)
-        .toSet();
-    expect(tables, isNot(contains('projection_price_history')));
-    expect(tables, isNot(contains('projection_products')));
-    expect(tables, isNot(contains('projection_product_updates')));
-    expect(tables, contains('projection_stock_unit_price_history'));
+    store.database.execute(
+      "UPDATE snapshots SET schema_version = 9 WHERE projection = 'ledger'",
+    );
+    expect(
+      store.latestSnapshot(SqliteProjectionStore.projectionName)!.schemaVersion,
+      9,
+    );
+
+    final restoredStore = SqliteProjectionStore(store);
+    final restored = restoredStore.restore();
+    expect(restored.stockUnits.isDeleted('p1'), isTrue);
+    expect(restored.stockUnits.stockUnit('p1'), isNull);
+    final rebuilt = LedgerProjection.rebuild(store.eventsByHlc());
+    expect(
+      restored.stockUnits.deletedStockUnits.keys,
+      rebuilt.stockUnits.deletedStockUnits.keys,
+    );
+    expect(
+      restored.stockUnits.stockUnits.keys,
+      rebuilt.stockUnits.stockUnits.keys,
+    );
+    expect(restored.stockUnits.toJson(), rebuilt.stockUnits.toJson());
+    expect(store.database.userVersion, 7);
   });
 }

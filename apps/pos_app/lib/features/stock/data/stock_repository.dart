@@ -31,6 +31,16 @@ final class StockPermissionException implements Exception {
   String toString() => message;
 }
 
+/// 规格删除前置校验失败错误。
+final class StockUnitDeletionException implements Exception {
+  StockUnitDeletionException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// 库存操作方向。
 enum StockDirection {
   inbound('in', '入库'),
@@ -385,6 +395,93 @@ class StockRepository {
       now: _clock(),
     );
     return _requireStockUnit(stockUnitId);
+  }
+
+  /// 删除规格：先校验全部阻塞引用，再原子追加配对关闭与墓碑事件。
+  ///
+  /// 不检查 active：已停用规格只要零库存且无引用即可删除。存在任一阻塞
+  /// 引用时一次性列出全部命中类型并抛 [StockUnitDeletionException]。
+  void deleteStockUnit(
+    String stockUnitId, {
+    String reason = '误建/录入错误',
+    String? operatorId,
+  }) {
+    final LedgerProjection ledger = _ledger();
+    if (ledger.stockUnits.stockUnit(stockUnitId) == null) {
+      throw StockUnitDeletionException('规格不存在或已删除');
+    }
+    final List<String> blockers = <String>[];
+    if (ledger.inventory.stockFor(stockUnitId) != 0) {
+      blockers.add('当前库存余额不为 0');
+    }
+    if (ledger.inventory.movementsFor(stockUnitId).isNotEmpty) {
+      blockers.add('存在库存流水（含期初库存）');
+    }
+    if (ledger.sales.sales.values.any(
+      (sale) => sale.lines.any((line) => line.stockUnitId == stockUnitId),
+    )) {
+      blockers.add('已被销售单引用');
+    }
+    if (ledger.purchases.purchasesForStockUnit(stockUnitId).isNotEmpty) {
+      blockers.add('已被进货单引用');
+    }
+    if (ledger.stockUnits.unpacksFor(stockUnitId).isNotEmpty) {
+      blockers.add('已被拆箱单引用');
+    }
+    if (blockers.isNotEmpty) {
+      throw StockUnitDeletionException(
+        '该规格暂不能删除：${blockers.join('、')}。请先改用「停用」。',
+      );
+    }
+    final String trimmedOperator = (operatorId ?? '').trim();
+    final String normalizedOperatorId = trimmedOperator.isEmpty
+        ? '店员'
+        : trimmedOperator;
+    final String trimmedReason = reason.trim();
+    final String normalizedReason = trimmedReason.isEmpty
+        ? '误建/录入错误'
+        : trimmedReason;
+    final database = _eventStore.database;
+    _withSqliteBusyRetry(() {
+      database.execute('BEGIN IMMEDIATE');
+      try {
+        final List<String> pairIds =
+            _ledger().stockUnits.pairs.values
+                .where(
+                  (pair) =>
+                      pair.active &&
+                      (pair.sourceStockUnitId == stockUnitId ||
+                          pair.targetStockUnitId == stockUnitId),
+                )
+                .map((pair) => pair.pairId)
+                .toList()
+              ..sort();
+        for (final String pairId in pairIds) {
+          _eventStore.appendNew(
+            storeId: _storeId,
+            deviceId: _deviceId,
+            type: LedgerEventType.stockUnitPairRemoved.wireName,
+            payload: <String, Object?>{'pair_id': pairId, 'reason': '关联规格删除'},
+            now: _clock(),
+          );
+        }
+        _eventStore.appendNew(
+          storeId: _storeId,
+          deviceId: _deviceId,
+          type: LedgerEventType.stockUnitDeleted.wireName,
+          payload: <String, Object?>{
+            'stock_unit_id': stockUnitId,
+            'reason': normalizedReason,
+            'operator_id': normalizedOperatorId,
+          },
+          now: _clock(),
+        );
+        database.execute('COMMIT');
+      } catch (_) {
+        database.execute('ROLLBACK');
+        rethrow;
+      }
+    });
   }
 
   /// 把多条已存在可售商品一次绑定为同一个同款组：单事务写一个 group_id。

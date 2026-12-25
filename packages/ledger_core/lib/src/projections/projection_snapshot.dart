@@ -31,7 +31,8 @@ final class LedgerProjectionSnapshot {
   /// v7：库存模型重构进货单与店铺设置投影（purchases / settings 快照节）。
   /// v8：店铺设置投影按 HLC 决胜（value_versions 快照节）。
   /// v9：同款组 groupId 与 stock.unit.group.joined/left 事件（stock_units 快照节）。
-  static const int currentSchemaVersion = 9;
+  /// v10：StockUnitProjection 新增 stock_unit_deleted 墓碑节。
+  static const int currentSchemaVersion = 10;
 
   final int schemaVersion;
   final Hlc? watermark;

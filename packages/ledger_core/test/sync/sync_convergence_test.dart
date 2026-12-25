@@ -44,6 +44,98 @@ void main() {
       }
     }
   });
+
+  test('跨设备 stock.unit.deleted 乱序收敛且重放不复活', () async {
+    for (final reverse in <bool>[false, true]) {
+      final deviceA = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+      );
+      final deviceB = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'device-b',
+      );
+      final createdA = buildStockUnitCreatedEvent(
+        deviceId: 'device-a',
+        seq: 1,
+        order: 1,
+        stockUnitId: 'su-a',
+        barcode: '6900000000001',
+      );
+      final deletedA = buildStockUnitDeletedEvent(
+        deviceId: 'device-a',
+        seq: 2,
+        order: 2,
+        stockUnitId: 'su-a',
+      );
+      final createdB = buildStockUnitCreatedEvent(
+        deviceId: 'device-b',
+        seq: 1,
+        order: 3,
+        stockUnitId: 'su-b',
+        barcode: '6900000000001',
+      );
+
+      deviceA.appendBatch(
+        reverse
+            ? <LedgerEvent>[deletedA, createdA]
+            : <LedgerEvent>[createdA, deletedA],
+      );
+      deviceB.appendBatch(<LedgerEvent>[createdB]);
+
+      await _syncPair(deviceA, deviceB, batchSize: 1);
+      await _syncPair(deviceB, deviceA, batchSize: 1);
+      await _syncPair(deviceA, deviceB, batchSize: 1);
+
+      for (final device in <MemorySyncLedger>[deviceA, deviceB]) {
+        expect(device.projection.stockUnits.isDeleted('su-a'), isTrue);
+        expect(device.projection.stockUnits.stockUnit('su-a'), isNull);
+        expect(device.projection.stockUnits.stockUnit('su-b'), isNotNull);
+      }
+      expect(projectionFingerprint(deviceA), projectionFingerprint(deviceB));
+    }
+  });
+
+  test('重复删除幂等且迟到 created 不复活', () {
+    final created = buildStockUnitCreatedEvent(
+      deviceId: 'device-a',
+      seq: 1,
+      order: 1,
+      stockUnitId: 'su-a',
+    );
+    final deleted = buildStockUnitDeletedEvent(
+      deviceId: 'device-a',
+      seq: 2,
+      order: 2,
+      stockUnitId: 'su-a',
+    );
+    final duplicateDeleted = buildStockUnitDeletedEvent(
+      deviceId: 'device-a',
+      seq: 3,
+      order: 3,
+      stockUnitId: 'su-a',
+    );
+    final lateCreated = buildStockUnitCreatedEvent(
+      deviceId: 'device-a',
+      seq: 4,
+      order: 4,
+      stockUnitId: 'su-a',
+    );
+
+    final projection = LedgerProjection.rebuild(<LedgerEvent>[
+      created,
+      deleted,
+      duplicateDeleted,
+      lateCreated,
+    ]);
+
+    expect(projection.stockUnits.isDeleted('su-a'), isTrue);
+    expect(projection.stockUnits.stockUnit('su-a'), isNull);
+    expect(
+      projection.stockUnits.deletedTombstone('su-a')!.deletedEventId,
+      deleted.eventId,
+    );
+  });
 }
 
 Future<void> _syncPair(

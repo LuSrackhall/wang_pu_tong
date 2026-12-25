@@ -44,6 +44,7 @@ cd apps/pos_app && flutter test integration_test/j23_backup_export_share_test.da
 cd apps/pos_app && flutter test integration_test/j24_backup_export_import_restore_test.dart -d emulator-5554
 cd apps/pos_app && flutter test integration_test/j25_backup_empty_state_entry_test.dart -d emulator-5554
 cd apps/pos_app && flutter test integration_test/j26_backup_range_export_audit_test.dart -d emulator-5554
+cd apps/pos_app && flutter test integration_test/j27_stock_unit_delete_test.dart -d emulator-5554
 ```
 
 Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文件（flutter/flutter#135673：第一个文件后 `Unable to start the app on the device`）——`tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`。macOS 桌面端（`E2E / Apple`）同理，走 `tools/ci/e2e-apple-run.sh` 逐文件 `flutter test <file> -d macos --reporter expanded`；iOS 也走该脚本，由 `E2E_SHARD_INDEX`/`E2E_SHARD_COUNT` 按文件轮转分片（CI 分 2 片）。
@@ -87,6 +88,7 @@ Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文
 - `j24_backup_export_import_restore_test.dart` — J24：设置 → 备份与恢复 → 备份本机数据（设置密码并确认）→「设置备份密码」输入密码并确认 → 确定 → 断言 `backup-export-result` 与成功提示 →「从备份恢复」→ FileSelectorPlatform 边界记录型替身返回刚导出的 `.wptbak` → 输入同一密码 → 断言 `backup-import-report` →「最近导入批次」的 `backup-batch-<batchId>` 卡片出现导入记录。
 - `j25_backup_empty_state_entry_test.dart` — J25：设置 → 备份与恢复 → 首次进入空态入口巡检：备份本机数据（标题 + 说明 + `backup-export-all`「备份本机数据」/`backup-export-range`「审计导出（不可恢复）」可点）→ 从备份恢复（标题 + 说明 + `backup-import`「从备份恢复」可点）→ `backup-host-recovery-entry`「换机到新设备」可点 →「最近导入批次」下显示「还没有导入过备份」与下一步提示。
 - `j26_backup_range_export_audit_test.dart` — J26：设置 → 备份与恢复 → 审计导出（不可恢复）（仅审计，不可导入恢复）：点 `backup-export-range` → 日期范围选择器选区间 → 断言 `backup-export-result` 与「审计导出（不可恢复）仅用于审计与人工核对，不得作为恢复包导入。」→ 点 `backup-import` 尝试导入该文件 → 断言 `backup-error` 显示拒绝文案且账本不变。
+- `j27_stock_unit_delete_test.dart` — J27：规格删除：误建条码商品 → 规格卡「删除」→ 二次确认 → 目录与商品目录不再出现、原条码可重新建档；有流水商品点删除 → 明确拒绝且仍可停用；删除后历史销售单/报表仍可查看、已删目标退货被拒绝。
 - `helpers/barcode_samples.dart` — 模拟条码样本与 `injectBarcodeSample(tester, barcode)` 扫描结果入口注入入口。
 
 ## 约定

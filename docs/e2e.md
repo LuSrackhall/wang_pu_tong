@@ -19,7 +19,7 @@
 | `.github/workflows/e2e-apple.yml` | Apple（macOS/iOS）异步 E2E workflow（名称 `E2E / Apple`，workflow_run，非 required） |
 | `.github/workflows/e2e-llm.yml` | LLM 用户视角 E2E workflow（名称 `E2E / LLM 用户视角`） |
 | `.github/actions/e2e-android-env/action.yml` | Android 模拟器公共环境 composite action（Android 两条 workflow 共用） |
-| `apps/pos_app/integration_test/` | 固定 E2E 套件：J1~J26 旅程 + helpers + README |
+| `apps/pos_app/integration_test/` | 固定 E2E 套件：J1~J27 旅程 + helpers + README |
 | `tools/e2e_llm/` | LLM 用户视角 E2E 的 CLI 编排与底层工具（run_e2e.dart 编排 CLI、e2e_tool.dart 供 CLI 调用的 observe/act、vm_service_client.dart、semantics.dart、prompt.dart、report_writer.dart、followup.dart、goals/）；含 Windows 适配（Widget Inspector 截图、平台化 prompt、`--device windows`） |
 | `tools/ci/e2e-watchdog.sh` | 固定 E2E `flutter test` 的输出看门狗：总时限/静默/失败标记即 kill 并非零退出 |
 | `tools/ci/e2e-android-run.sh` | `E2E / Android` 的 emulator-runner script 入口（单脚本执行，规避 action 逐行 `sh -c` 不保留 `cd`） |
@@ -42,7 +42,7 @@
 - 文件：`.github/workflows/e2e-android.yml`；工作流名称与 job 名称：`E2E / Android`。
 - 触发：`pull_request`（branches: [main]）、`push`（branches: [main]）、`workflow_dispatch`。
 - 权限：`permissions: contents: read`（顶层）。
-- 超时：job `timeout-minutes: 60`；`Run E2E tests on Android emulator` step `timeout-minutes: 45`（`tools/ci/e2e-watchdog.sh`：总 2400s / 静默 300s / 失败标记即杀 → 退出 124；第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调；补 J24/J25/J26 后 1500s 不够，2026-12-23 上调）。
+- 超时：job `timeout-minutes: 65`；`Run E2E tests on Android emulator` step `timeout-minutes: 55`（`tools/ci/e2e-watchdog.sh`：总 2700s / 静默 300s / 失败标记即杀 → 退出 124；第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调；补 J24/J25/J26 后 1500s 不够，2026-12-23 上调；补 J27 后 2400s 不够，2026-12-25 上调）。
 - 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
 - 运行环境：`ubuntu-latest` + 开启 KVM + `reactivecircus/android-emulator-runner@v2`（api-level 34、arch x86_64、target google_apis、profile pixel_6）。
 - 步骤：`actions/checkout@v4` → `./.github/actions/e2e-android-env` → `reactivecircus/android-emulator-runner@v2` → `actions/upload-artifact@v4`（`if: always()`）。
@@ -56,7 +56,7 @@
 - 文件：`.github/workflows/e2e-windows.yml`；工作流名称与 job 名称：`E2E / Windows`。
 - 触发：`pull_request`（branches: [main]）、`push`（branches: [main]）、`workflow_dispatch`。
 - 权限：`permissions: contents: read`（顶层）。
-- 超时：job `timeout-minutes: 45`；`Run E2E tests on Windows` step `timeout-minutes: 30`（`tools/ci/e2e-watchdog.sh`：总 1500s / 静默 300s / 失败标记即杀 → 退出 124；新增 J19 后原 15 分钟不够，2026-12-20 上调）。
+- 超时：job `timeout-minutes: 50`；`Run E2E tests on Windows` step `timeout-minutes: 38`（`tools/ci/e2e-watchdog.sh`：总 1800s / 静默 300s / 失败标记即杀 → 退出 124；新增 J19 后原 15 分钟不够，2026-12-20 上调；补 J27 后 1500s 不够，2026-12-25 上调）。
 - 并发：concurrency group 按 PR number 或 ref 隔离，`cancel-in-progress: true`。
 - 运行环境：`windows-latest` + Flutter 桌面工具链（`flutter config --enable-windows-desktop`）→ `tools/ci/e2e-windows-run.sh` 逐文件 `flutter test <file> -d windows --reporter expanded`（flutter/flutter#135673：desktop 一次跑多个 integration_test 文件从第二个起 `Unable to start the app on the device`，必须逐文件单独调用）。
 - 与 `E2E / Android` 同为主门禁：全量 PR 触发（不设 path filter）、required check、失败阻止合并；不得 `continue-on-error`。
@@ -78,7 +78,7 @@
 - 2026-12-17 复跑 49958197609 暴露的 macOS J7：`MdnsPeerDiscoveryService._announceNow` 的 `RawDatagramSocket.send` SocketException 由 dart:io 经 microtask 从 socket 流异步上报（try/catch 捕不到）→ `socket.listen` 增 onError 静默降级为仅 mDNS。
 - 2026-12-17 复跑 49963576342：macOS 全绿；iOS 又在 Xcode build done 后 300s 无输出（flutter/flutter#181771 的 flutter_tools iOS 模拟器 log stream 竞态）→ e2e-apple 的 Flutter 固定版本从 3.41.9 升到含 #193142 修复的 3.51.0-0.3.pre。
 - 3.51.0-0.3.pre 默认启用 Swift Package Manager，与现有 CocoaPods Podfile 冲突（`The sandbox is not in sync with the Podfile.lock`）→ e2e-apple 在 Install dependencies 后 `flutter config --no-enable-swift-package-manager` 关闭 SPM 继续走 CocoaPods。
-- 超时：job `timeout-minutes: 90`；`Run Apple E2E` step `timeout-minutes: 75`（`tools/ci/e2e-watchdog.sh`：总 4500s / 静默 300s / 失败标记即杀 → 退出 124）；逐文件重跑 9 个文件累计超原 15 分钟（run 49960844875 到 j08 耗尽 900s），且 iOS 30 分钟只跑到 j09 build（run 49971083652），2026-12-17 两次上调；2026-12-23 补 J22–J26 后 iOS 26 个文件累计超 45 分钟（run 51411462594 j01–j18 全过、j19 build 后被杀）→ iOS 拆 2 个分片 + 预算上调。
+- 超时：job `timeout-minutes: 105`；`Run Apple E2E` step `timeout-minutes: 88`（`tools/ci/e2e-watchdog.sh`：总 4800s / 静默 300s / 失败标记即杀 → 退出 124）；逐文件重跑 9 个文件累计超原 15 分钟（run 49960844875 到 j08 耗尽 900s），且 iOS 30 分钟只跑到 j09 build（run 49971083652），2026-12-17 两次上调；2026-12-23 补 J22–J26 后 iOS 26 个文件累计超 45 分钟（run 51411462594 j01–j18 全过、j19 build 后被杀）→ iOS 拆 2 个分片 + 预算上调；补 J27 后 2026-12-25 按内外层预算对齐上调（4800 300 / step 88 / job 105）。
 - 产物：`e2e-apple-<run_id>-<run_attempt>-<shard>`（`<shard>` 为 `macos`/`ios-1`/`ios-2`），`e2e-artifacts/**`，14 天。
 
 ## HarmonyOS（真机验收，不做 GitHub-hosted E2E）
@@ -119,6 +119,7 @@
 | J24 | `j24_backup_export_import_restore_test.dart` | 设置 → 备份与恢复 → 备份本机数据（设置密码并确认）→「设置备份密码」输入密码并确认 → 确定 → 断言 backup-export-result 与成功提示 →「从备份恢复」→ FileSelectorPlatform 边界记录型替身返回刚导出的 `.wptbak` → 输入同一密码 → 断言 backup-import-report →「最近导入批次」的 backup-batch-<batchId> 卡片出现导入记录 |
 | J25 | `j25_backup_empty_state_entry_test.dart` | 设置 → 备份与恢复 → 首次进入空态入口巡检：备份本机数据（标题 + 说明 + 备份本机数据/审计导出（不可恢复）可点）→ 从备份恢复（标题 + 说明 + 从备份恢复可点）→ 换机到新设备可点 → 最近导入批次「还没有导入过备份」与下一步提示 |
 | J26 | `j26_backup_range_export_audit_test.dart` | 设置 → 备份与恢复 → 审计导出（不可恢复）（仅审计，不可导入恢复）：点 backup-export-range → 日期范围选择器选区间 → 断言 backup-export-result 与审计提示 → 点 backup-import 尝试导入该文件 → 断言 backup-error 显示拒绝文案且账本不变 |
+| J27 | `j27_stock_unit_delete_test.dart` | 规格删除：误建条码商品 → 规格卡「删除」→ 二次确认 → 目录与商品目录不再出现、原条码可重新建档；有流水商品点删除 → 明确拒绝且仍可停用；删除后历史销售单/报表仍可查看、已删目标退货被拒绝 |
 
 ## E2E / LLM 用户视角（探索式）
 
@@ -275,7 +276,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 
 ## Fail-fast 与 CI 等待纪律
 
-- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android step 自身 `timeout-minutes: 45`、watchdog 总时 2400 秒（第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调；补 J24/J25/J26 后 1500s 不够，2026-12-23 上调）；Windows step 自身 `timeout-minutes: 30`、watchdog 总时 1500 秒（新增 J19 后原 15 分钟不够，2026-12-20 上调）；Apple step `timeout-minutes: 75`、watchdog 总时 4500 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调；补 J22–J26 后 iOS 26 个文件累计超 45 分钟，2026-12-23 上调预算并拆 2 个 iOS 分片）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
+- 固定 E2E 三个 workflow 的 `flutter test` 步骤都包 `tools/ci/e2e-watchdog.sh`：Android step 自身 `timeout-minutes: 55`、watchdog 总时 2700 秒（第二批新增 J13/J14 后原 15 分钟不够，2026-12-19 上调；补 J24/J25/J26 后 1500s 不够，2026-12-23 上调；补 J27 后 2026-12-25 上调）；Windows step 自身 `timeout-minutes: 38`、watchdog 总时 1800 秒（新增 J19 后原 15 分钟不够，2026-12-20 上调；补 J27 后 2026-12-25 上调）；Apple step `timeout-minutes: 88`、watchdog 总时 4800 秒（逐文件重跑 9 个文件超原 15 分钟，iOS 30 分钟只到 j09，2026-12-17 上调；补 J22–J26 后 iOS 26 个文件累计超 45 分钟，2026-12-23 上调预算并拆 2 个 iOS 分片；补 J27 后 2026-12-25 上调）；watchdog 在日志静默 300 秒或日志出现失败标记（`[E]`、`Some tests failed`、`Flutter 框架错误`、`未捕获错误`）时立即 kill 测试进程并退出 124（非零），不再用 job timeout 兜底。
 - CI 等待纪律：等待 E2E 结果必须主动轮询（`gh run view <run-id> --json status,conclusion` / `gh run view <run-id> --log`）；一看到失败或 watchdog 终止，立即读取日志（或下载 artifact）并派人处理，不能等 job timeout 自动取消才知道。
 
 ## 失败复现步骤
@@ -289,7 +290,7 @@ J1–J9 覆盖矩阵是基线，本表是全生命周期扩展。
 
 ## 新增固定用例步骤
 
-1. 在 `apps/pos_app/integration_test/` 新增 `jNN_<journey>_test.dart`（按 J1~J26 之后顺延编号）。
+1. 在 `apps/pos_app/integration_test/` 新增 `jNN_<journey>_test.dart`（按 J1~J27 之后顺延编号）。
 2. 用 `helpers/e2e_harness.dart` 的 `initE2EBinding()`、`resetLedger()`、`launchApp(tester)`、`pumpUntilVisible(finder, timeout: 30s)`、`tapByText`、`enterText`；跨旅程步骤用 `helpers/journey_driver.dart`。不 override 任何 provider，走真实 App 依赖图、真实 SQLite 账本。
 3. `setUp` 调 `resetLedger()`：每例独立、可单独跑；无网络、无真实时钟依赖、无随机；固定测试数据。
 4. 每步用 `JourneyDriver.step` 的内置截图（或 `JourneyDriver.screenshot()`）：Android 走 `IntegrationTestWidgetsFlutterBinding.instance.takeScreenshot('<journey>-<NN>')`（先 `convertFlutterSurfaceToImage()`）；Windows 等桌面端走 `captureImage()`（RepaintBoundary）。截图存 `E2E_ARTIFACT_DIR/screenshots/<journey>/<NN>.png`（失败也留）。

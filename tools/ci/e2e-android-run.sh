@@ -12,7 +12,7 @@ artifact_dir="$workspace/${E2E_ARTIFACT_DIR:-e2e-artifacts}"
 mkdir -p "$artifact_dir"
 
 cd "$repo_root/apps/pos_app" || exit 1
-bash "$repo_root/tools/ci/e2e-watchdog.sh" "$artifact_dir/android-e2e.log" 2400 300 -- flutter test integration_test --reporter expanded
+bash "$repo_root/tools/ci/e2e-watchdog.sh" "$artifact_dir/android-e2e.log" 2700 300 -- flutter test integration_test --reporter expanded
 test_exit=$?
 cat "$artifact_dir/android-e2e.log" || true
 

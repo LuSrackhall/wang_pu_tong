@@ -167,6 +167,14 @@ class ReturnsRepository {
     database.execute('BEGIN IMMEDIATE');
     late final LedgerEvent event;
     try {
+      final LedgerProjection ledger = _ledger();
+      for (final line in lines) {
+        final String stockUnitId = (line['stock_unit_id'] as String?) ?? '';
+        if (stockUnitId.isNotEmpty &&
+            ledger.stockUnits.isDeleted(stockUnitId)) {
+          throw ReturnsException('该商品规格已删除，历史单据仅可查看，不能退货：${line['name']}');
+        }
+      }
       event = _eventStore.appendNew(
         storeId: _storeId,
         deviceId: _deviceId,

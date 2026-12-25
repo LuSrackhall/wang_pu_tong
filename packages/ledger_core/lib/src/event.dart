@@ -26,6 +26,7 @@ enum LedgerEventType {
   stockUnitUpdated('stock.unit.updated', 1),
   stockUnitDeactivated('stock.unit.deactivated', 1),
   stockUnitReactivated('stock.unit.reactivated', 1),
+  stockUnitDeleted('stock.unit.deleted', 1),
   stockUnitPairCreated('stock.unit.pair.created', 1),
   stockUnitPairRemoved('stock.unit.pair.removed', 1),
   stockUnitGroupJoined('stock.unit.group.joined', 1),
@@ -399,6 +400,14 @@ abstract final class EventSchemaRegistry {
       fields: <String, PayloadField>{
         'stock_unit_id': PayloadField(PayloadFieldKind.string),
         'reason': PayloadField(PayloadFieldKind.string),
+      },
+    ),
+    LedgerEventType.stockUnitDeleted: EventPayloadSchema(
+      eventType: LedgerEventType.stockUnitDeleted,
+      fields: <String, PayloadField>{
+        'stock_unit_id': PayloadField(PayloadFieldKind.string),
+        'reason': PayloadField(PayloadFieldKind.string),
+        'operator_id': PayloadField(PayloadFieldKind.string),
       },
     ),
     LedgerEventType.stockUnitPairCreated: EventPayloadSchema(

@@ -7,7 +7,8 @@ import 'projection_store.dart';
 /// v6：可售商品 = 库存单位新基线——`projection_stock_units` 承载
 /// name / category / group_id，删除 product 级重复列与旧价格历史表。
 /// 旧 v1–v5 库与 v6 不兼容、无数据迁移：迁移时整库重置为新库（旧数据清空）。
-const int ledgerSchemaVersion = 6;
+/// v7：新增 projection_stock_unit_deleted 墓碑投影表（纯新增派生表，v6 库原地建表保留全部事件，不清库）。
+const int ledgerSchemaVersion = 7;
 
 const List<String> _migrationV1 = <String>[
   '''

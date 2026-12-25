@@ -658,6 +658,30 @@ void main() {
     store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
+      type: 'stock.unit.created',
+      payload: _stockUnitCreatedPayload(
+        stockUnitId: 'su-1',
+        productId: 'product-1',
+        barcode: '6901234567890',
+        unit: '瓶',
+      ),
+      now: DateTime.utc(2026, 1, 1),
+    );
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unit.created',
+      payload: _stockUnitCreatedPayload(
+        stockUnitId: 'su-2',
+        productId: 'product-2',
+        barcode: '6901234567891',
+        unit: '箱',
+      ),
+      now: DateTime.utc(2026, 1, 1),
+    );
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
       type: 'stock.unit.pair.created',
       payload: _stockUnitPairCreatedPayload(
         pairId: 'pair-1',

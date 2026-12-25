@@ -120,11 +120,23 @@ class _ProductDetailBody extends ConsumerWidget {
             ),
             TextButton(
               key: const ValueKey<String>('product-stock-units-manage'),
-              onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute<void>(
-                  builder: (_) => StockUnitPage(productId: product.productId),
-                ),
-              ),
+              onPressed: () async {
+                final Object? result = await Navigator.of(context)
+                    .push<Object?>(
+                      MaterialPageRoute<Object?>(
+                        builder: (_) =>
+                            StockUnitPage(productId: product.productId),
+                      ),
+                    );
+                if (!context.mounted) {
+                  return;
+                }
+                ref.invalidate(productCatalogProvider);
+                if (result == stockUnitProductDeletedRouteResult &&
+                    Navigator.of(context).canPop()) {
+                  Navigator.of(context).pop(stockUnitProductDeletedRouteResult);
+                }
+              },
               child: const Text('管理规格'),
             ),
           ],
@@ -217,8 +229,8 @@ class _ProductDetailBody extends ConsumerWidget {
     WidgetRef ref,
     StockUnitRecord? stockUnit,
   ) async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
+    final Object? result = await Navigator.of(context).push<Object?>(
+      MaterialPageRoute<Object?>(
         builder: (_) => ProductEditorPage(stockUnit: stockUnit),
       ),
     );
@@ -226,6 +238,11 @@ class _ProductDetailBody extends ConsumerWidget {
     ref.invalidate(stockProvider);
     ref.invalidate(stockUnitsProvider(detail.product.productId));
     ref.invalidate(productDetailProvider(detail.product.productId));
+    if (result == stockUnitProductDeletedRouteResult &&
+        context.mounted &&
+        Navigator.of(context).canPop()) {
+      Navigator.of(context).pop(stockUnitProductDeletedRouteResult);
+    }
   }
 }
 

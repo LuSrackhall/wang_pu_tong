@@ -1006,4 +1006,405 @@ void main() {
       expect(stock.stockItem(unit.stockUnitId)!.quantity, 30);
     });
   });
+
+  group('StockRepository 删除规格', () {
+    int eventCount() => store.eventsForDevice('device-test').length;
+
+    StockUnitDeletionException deletionErrorOf(void Function() action) {
+      try {
+        action();
+      } on StockUnitDeletionException catch (error) {
+        return error;
+      }
+      fail('应抛出 StockUnitDeletionException');
+    }
+
+    void expectBlocked(String stockUnitId, List<String> fragments) {
+      final int before = eventCount();
+      final StockUnitDeletionException error = deletionErrorOf(
+        () => stock.deleteStockUnit(stockUnitId),
+      );
+      for (final String fragment in fragments) {
+        expect(error.message, contains(fragment));
+      }
+      expect(error.message, contains('请先改用「停用」'));
+      expect(eventCount(), before);
+      expect(
+        store
+            .eventsForDevice('device-test')
+            .where(
+              (event) =>
+                  event.type == 'stock.unit.pair.removed' ||
+                  event.type == 'stock.unit.deleted',
+            ),
+        isEmpty,
+      );
+    }
+
+    void appendSaleForStockUnit(StockUnitRecord unit) {
+      store.appendNew(
+        storeId: 'store-test',
+        deviceId: 'device-test',
+        type: 'sale.committed',
+        payload: <String, Object?>{
+          'sale_id': 'sale-${unit.stockUnitId}',
+          'lines': <Object?>[
+            <String, Object?>{
+              'line_id': 'line-${unit.stockUnitId}',
+              'product_id': unit.productId,
+              'stock_unit_id': unit.stockUnitId,
+              'sku': unit.barcode,
+              'name': unit.name,
+              'qty': 1,
+              'unit_price': 3.5,
+              'unit_price_cents': 350,
+              'discount': 0,
+              'discount_cents': 0,
+            },
+          ],
+          'payments': <Object?>[
+            <String, Object?>{
+              'method': 'cash',
+              'amount': 3.5,
+              'amount_cents': 350,
+            },
+          ],
+          'total': 3.5,
+          'operator_id': '店员',
+          'shift_id': 'shift-test',
+        },
+      );
+    }
+
+    ({StockUnitRecord source, StockUnitRecord target}) createUnpackedPair() {
+      final product = createProduct(sku: 'SKU-UNPACK', name: '可口可乐');
+      final source = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-UNPACK-BOX',
+        unit: '箱',
+        priceCents: 3500,
+      );
+      final target = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-UNPACK-BOTTLE',
+        unit: '瓶',
+        priceCents: 350,
+      );
+      stock.createStockUnitPair(
+        sourceStockUnitId: source.stockUnitId,
+        targetStockUnitId: target.stockUnitId,
+        operatorId: '店员',
+      );
+      stock.recordMovement(
+        stockUnitId: source.stockUnitId,
+        direction: StockDirection.inbound,
+        qty: 2,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+      stock.recordStockUnpack(
+        sourceStockUnitId: source.stockUnitId,
+        targetStockUnitId: target.stockUnitId,
+        actualQty: 1,
+        operatorId: '店员',
+      );
+      return (source: source, target: target);
+    }
+
+    test(
+      'deleteStockUnit 成功：先 pair.removed 后 stock.unit.deleted，无 product.deleted，墓碑物化',
+      () {
+        final product = createProduct();
+        final box = stock.createStockUnit(
+          productId: product.productId,
+          barcode: 'BC-BOX',
+          unit: '箱',
+          priceCents: 3500,
+        );
+        final pair = stock.createStockUnitPair(
+          sourceStockUnitId: box.stockUnitId,
+          targetStockUnitId: product.stockUnitId,
+          operatorId: '店员',
+        );
+
+        final int before = eventCount();
+        stock.deleteStockUnit(box.stockUnitId);
+        final List<LedgerEvent> added = store
+            .eventsForDevice('device-test')
+            .sublist(before);
+
+        expect(added.map((LedgerEvent event) => event.type).toList(), <String>[
+          'stock.unit.pair.removed',
+          'stock.unit.deleted',
+        ]);
+        expect(added.first.payload['pair_id'], pair.pairId);
+        expect(added.first.payload['reason'], '关联规格删除');
+        expect(added.last.payload['stock_unit_id'], box.stockUnitId);
+        expect(added.last.payload['reason'], '误建/录入错误');
+        expect(added.last.payload['operator_id'], '店员');
+        expect(
+          added.any((LedgerEvent event) => event.type == 'product.deleted'),
+          isFalse,
+        );
+        expect(
+          stock.hasActiveStockUnitPair(box.stockUnitId, product.stockUnitId),
+          isFalse,
+        );
+        expect(stock.listStockUnitPairs(), isEmpty);
+        expect(
+          stock
+              .listStockUnits(productId: product.productId)
+              .map((StockUnitRecord unit) => unit.stockUnitId),
+          <String>[product.stockUnitId],
+        );
+
+        final List<Map<String, Object?>> rows = SqliteProjectionStore(
+          store,
+        ).stockUnitDeletedRows();
+        expect(rows, hasLength(1));
+        expect(rows.single['stock_unit_id'], box.stockUnitId);
+        expect(rows.single['deleted_event_id'], added.last.eventId);
+        expect(rows.single['reason'], '误建/录入错误');
+        expect(rows.single['barcode'], 'BC-BOX');
+        expect(rows.single['unit'], '箱');
+      },
+    );
+
+    test('删除最后一条规格后 ProductProjection.products 空商品壳消除', () {
+      final product = createProduct();
+      expect(products.listProducts(), hasLength(1));
+
+      stock.deleteStockUnit(product.stockUnitId);
+
+      expect(products.listProducts(), isEmpty);
+      expect(products.productDetail(product.productId), isNull);
+      expect(stock.listStockUnits(productId: product.productId), isEmpty);
+    });
+
+    test('前置拒绝：库存余额不为 0', () {
+      final product = createProduct();
+      stock.recordMovement(
+        stockUnitId: product.stockUnitId,
+        direction: StockDirection.inbound,
+        qty: 5,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+
+      expectBlocked(product.stockUnitId, <String>['当前库存余额不为 0']);
+    });
+
+    test('前置拒绝：存在库存流水（含期初库存）', () {
+      final product = createProduct();
+      stock.recordMovement(
+        stockUnitId: product.stockUnitId,
+        direction: StockDirection.inbound,
+        qty: 5,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+      stock.recordMovement(
+        stockUnitId: product.stockUnitId,
+        direction: StockDirection.outbound,
+        qty: 5,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+
+      expectBlocked(product.stockUnitId, <String>['存在库存流水（含期初库存）']);
+    });
+
+    test('前置拒绝：已被销售单引用', () {
+      final product = createProduct();
+      appendSaleForStockUnit(product);
+
+      expectBlocked(product.stockUnitId, <String>['已被销售单引用']);
+    });
+
+    test('前置拒绝：已被进货单引用', () {
+      final product = createProduct();
+      stock.recordPurchase(
+        lines: <PurchaseLine>[
+          PurchaseLine(stockUnitId: product.stockUnitId, qty: 1),
+        ],
+        operatorId: '店员',
+        authorizedBy: '店长',
+      );
+
+      expectBlocked(product.stockUnitId, <String>['已被进货单引用']);
+    });
+
+    test('前置拒绝：已被拆箱单引用（源）', () {
+      final pair = createUnpackedPair();
+
+      expectBlocked(pair.source.stockUnitId, <String>['已被拆箱单引用']);
+    });
+
+    test('前置拒绝：已被拆箱单引用（目标）', () {
+      final pair = createUnpackedPair();
+
+      expectBlocked(pair.target.stockUnitId, <String>['已被拆箱单引用']);
+    });
+
+    test('删除 target 侧规格同批关闭启用的拆箱配对', () {
+      final product = createProduct();
+      final box = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-PAIR-BOX',
+        unit: '箱',
+        priceCents: 3500,
+      );
+      final pair = stock.createStockUnitPair(
+        sourceStockUnitId: box.stockUnitId,
+        targetStockUnitId: product.stockUnitId,
+        operatorId: '店员',
+      );
+
+      final int before = eventCount();
+      stock.deleteStockUnit(product.stockUnitId);
+      final List<LedgerEvent> added = store
+          .eventsForDevice('device-test')
+          .sublist(before);
+
+      expect(added.map((LedgerEvent event) => event.type).toList(), <String>[
+        'stock.unit.pair.removed',
+        'stock.unit.deleted',
+      ]);
+      expect(added.first.payload['pair_id'], pair.pairId);
+      expect(added.last.payload['stock_unit_id'], product.stockUnitId);
+      expect(stock.listStockUnitPairs(), isEmpty);
+      expect(
+        stock
+            .listStockUnits(productId: product.productId)
+            .map((StockUnitRecord unit) => unit.stockUnitId),
+        <String>[box.stockUnitId],
+      );
+    });
+
+    test('已移除的配对不阻塞删除', () {
+      final product = createProduct();
+      final box = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-PAIR-REMOVED',
+        unit: '箱',
+        priceCents: 3500,
+      );
+      final pair = stock.createStockUnitPair(
+        sourceStockUnitId: box.stockUnitId,
+        targetStockUnitId: product.stockUnitId,
+        operatorId: '店员',
+      );
+      stock.removeStockUnitPair(pairId: pair.pairId, reason: '取消配对');
+
+      stock.deleteStockUnit(box.stockUnitId);
+
+      expect(
+        SqliteProjectionStore(
+          store,
+        ).restore().stockUnits.isDeleted(box.stockUnitId),
+        isTrue,
+      );
+    });
+
+    test('多类阻塞引用同时命中时一次列出全部类型', () {
+      final product = products.createProduct(
+        sku: 'SKU-MULTI',
+        name: '可口可乐',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: Money.fromYuan(3.5),
+        initialStock: 5,
+      );
+      appendSaleForStockUnit(product);
+
+      expectBlocked(product.stockUnitId, <String>[
+        '当前库存余额不为 0',
+        '存在库存流水（含期初库存）',
+        '已被销售单引用',
+      ]);
+    });
+
+    test('已停用且零库存零引用的规格仍可删除', () {
+      final product = createProduct();
+      stock.deactivateStockUnit(product.stockUnitId, reason: '手动停用');
+      expect(
+        stock.listStockUnits(productId: product.productId).single.active,
+        isFalse,
+      );
+
+      stock.deleteStockUnit(product.stockUnitId);
+
+      expect(
+        SqliteProjectionStore(
+          store,
+        ).restore().stockUnits.isDeleted(product.stockUnitId),
+        isTrue,
+      );
+    });
+
+    test('删除后同 (barcode, unit) 可重新 createProduct 建档', () {
+      final product = createProduct(sku: 'SKU-REUSE', unit: '瓶');
+      final String oldId = product.stockUnitId;
+      stock.deleteStockUnit(oldId);
+
+      final StockUnitRecord rebuilt = createProduct(
+        sku: 'SKU-REUSE',
+        unit: '瓶',
+      );
+
+      expect(rebuilt.stockUnitId, isNot(oldId));
+      expect(rebuilt.productId, isNot(product.productId));
+      expect(
+        stock.findStockUnitsByBarcode('SKU-REUSE').single.stockUnitId,
+        rebuilt.stockUnitId,
+      );
+      expect(
+        stock.listStockUnits(productId: rebuilt.productId).single.stockUnitId,
+        rebuilt.stockUnitId,
+      );
+      final ledger = SqliteProjectionStore(store).restore();
+      expect(ledger.stockUnits.isDeleted(oldId), isTrue);
+      expect(ledger.stockUnits.isDeleted(rebuilt.stockUnitId), isFalse);
+    });
+
+    test('operatorId 归一化：null/空串/空白为店员，张三原样', () {
+      final List<String?> operatorIds = <String?>[null, '', '  '];
+      for (int i = 0; i < operatorIds.length; i++) {
+        final product = createProduct(sku: 'SKU-OP-$i');
+        stock.deleteStockUnit(product.stockUnitId, operatorId: operatorIds[i]);
+        expect(
+          store.eventsForDevice('device-test').last.payload['operator_id'],
+          '店员',
+        );
+      }
+      final product = createProduct(sku: 'SKU-OP-NAME');
+      stock.deleteStockUnit(product.stockUnitId, operatorId: '张三');
+      expect(
+        store.eventsForDevice('device-test').last.payload['operator_id'],
+        '张三',
+      );
+    });
+
+    test('不存在或已删除的 stockUnitId 抛 StockUnitDeletionException 且事件数不变', () {
+      final int before = eventCount();
+      final StockUnitDeletionException missing = deletionErrorOf(
+        () => stock.deleteStockUnit('missing-stock-unit'),
+      );
+      expect(missing.message, '规格不存在或已删除');
+      expect(eventCount(), before);
+
+      final product = createProduct();
+      stock.deleteStockUnit(product.stockUnitId);
+      final int afterDelete = eventCount();
+      final StockUnitDeletionException again = deletionErrorOf(
+        () => stock.deleteStockUnit(product.stockUnitId),
+      );
+      expect(again.message, '规格不存在或已删除');
+      expect(eventCount(), afterDelete);
+    });
+  });
 }

@@ -422,6 +422,7 @@ final class ValidatedSyncEvents {
 ValidatedSyncEvents validateIncomingEvents(
   Iterable<Map<String, Object?>> rawEvents, {
   required String storeId,
+  LedgerEvent Function(Map<String, Object?>) decodeEvent = LedgerEvent.fromJson,
 }) {
   final accepted = <LedgerEvent>[];
   final rejected = <SyncRejectedEvent>[];
@@ -454,7 +455,7 @@ ValidatedSyncEvents validateIncomingEvents(
       continue;
     }
     try {
-      accepted.add(LedgerEvent.fromJson(raw));
+      accepted.add(decodeEvent(raw));
     } on UnknownEventTypeException catch (error) {
       rejected.add(
         SyncRejectedEvent(
@@ -758,7 +759,10 @@ VersionVector _parseVector(Object? raw, String field) {
 ///
 /// 未知事件类型、超出支持范围的 schema 版本会映射为带明确错误码的
 /// [SyncException]，便于调用方定位不兼容的对端。
-List<LedgerEvent> decodeSyncEvents(Object? raw) {
+List<LedgerEvent> decodeSyncEvents(
+  Object? raw, {
+  LedgerEvent Function(Map<String, Object?>) decodeEvent = LedgerEvent.fromJson,
+}) {
   if (raw is! List) {
     throw const SyncException(
       SyncErrorCode.malformedMessage,
@@ -774,7 +778,7 @@ List<LedgerEvent> decodeSyncEvents(Object? raw) {
       );
     }
     try {
-      events.add(LedgerEvent.fromJson(Map<String, Object?>.from(entry)));
+      events.add(decodeEvent(Map<String, Object?>.from(entry)));
     } on UnsupportedEventSchemaVersionException catch (error) {
       throw SyncException(
         SyncErrorCode.unsupportedSchemaVersion,

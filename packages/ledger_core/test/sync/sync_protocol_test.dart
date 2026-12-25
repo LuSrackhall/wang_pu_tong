@@ -183,6 +183,44 @@ void main() {
         ),
       );
     });
+
+    test('schema_version 9 的快照同样被拒绝', () {
+      final ledger = MemorySyncLedger(storeId: 'store-1', deviceId: 'device-a');
+      appendSettingsEvents(ledger, 1);
+      final json = SyncSnapshotMessage(
+        sessionId: 'session-1',
+        snapshot: ledger.projection.snapshot(),
+      ).toJson();
+      final snapshotJson = Map<String, Object?>.from(json['snapshot']! as Map);
+      snapshotJson['schema_version'] = 9;
+      json['snapshot'] = snapshotJson;
+
+      expect(
+        () => SyncSnapshotMessage.fromJson(json),
+        throwsA(
+          isA<SyncException>().having(
+            (error) => error.code,
+            'code',
+            SyncErrorCode.snapshotSchemaUnsupported,
+          ),
+        ),
+      );
+    });
+
+    test('schema_version 10（当前版本）的快照可正常解析', () {
+      final ledger = MemorySyncLedger(storeId: 'store-1', deviceId: 'device-a');
+      appendSettingsEvents(ledger, 1);
+      final json = SyncSnapshotMessage(
+        sessionId: 'session-1',
+        snapshot: ledger.projection.snapshot(),
+      ).toJson();
+      final snapshotJson = json['snapshot']! as Map;
+      expect(
+        snapshotJson['schema_version'],
+        LedgerProjectionSnapshot.currentSchemaVersion,
+      );
+      expect(() => SyncSnapshotMessage.fromJson(json), returnsNormally);
+    });
   });
 
   group('SyncSnapshotPolicy', () {
@@ -231,4 +269,107 @@ void main() {
       );
     });
   });
+
+  group('旧端解码器注入 seam', () {
+    test(
+      'validateIncomingEvents 以 decodeEvent 拒绝 stock.unit.deleted 为 unsupportedEventType',
+      () {
+        final created = buildStockUnitCreatedEvent(
+          deviceId: 'device-a',
+          seq: 1,
+          order: 1,
+          stockUnitId: 'su-1',
+        );
+        final deleted = buildStockUnitDeletedEvent(
+          deviceId: 'device-a',
+          seq: 2,
+          order: 2,
+          stockUnitId: 'su-1',
+        );
+
+        final result = validateIncomingEvents(
+          <Map<String, Object?>>[created.toJson(), deleted.toJson()],
+          storeId: 'store-1',
+          decodeEvent: decodeAsLegacyPeer,
+        );
+
+        expect(result.accepted.map((event) => event.eventId), <String>[
+          created.eventId,
+        ]);
+        expect(result.rejected, hasLength(1));
+        expect(result.rejected.single.eventId, deleted.eventId);
+        expect(
+          result.rejected.single.code,
+          SyncErrorCode.unsupportedEventType.wireName,
+        );
+
+        final projection = LedgerProjection.rebuild(result.accepted);
+        expect(projection.stockUnits.stockUnit('su-1'), isNotNull);
+        expect(projection.stockUnits.isDeleted('su-1'), isFalse);
+        expect(projection.stockUnits.deletedStockUnits, isEmpty);
+      },
+    );
+
+    test(
+      'decodeSyncEvents 以 decodeEvent 抛 SyncException unsupportedEventType',
+      () {
+        final created = buildStockUnitCreatedEvent(
+          deviceId: 'device-a',
+          seq: 1,
+          order: 1,
+          stockUnitId: 'su-1',
+        );
+        final deleted = buildStockUnitDeletedEvent(
+          deviceId: 'device-a',
+          seq: 2,
+          order: 2,
+          stockUnitId: 'su-1',
+        );
+
+        expect(
+          () => decodeSyncEvents(<Map<String, Object?>>[
+            created.toJson(),
+            deleted.toJson(),
+          ], decodeEvent: decodeAsLegacyPeer),
+          throwsA(
+            isA<SyncException>().having(
+              (error) => error.code,
+              'code',
+              SyncErrorCode.unsupportedEventType,
+            ),
+          ),
+        );
+      },
+    );
+
+    test('默认 decodeEvent 行为不变：stock.unit.deleted 正常解码', () {
+      final created = buildStockUnitCreatedEvent(
+        deviceId: 'device-a',
+        seq: 1,
+        order: 1,
+        stockUnitId: 'su-1',
+      );
+      final deleted = buildStockUnitDeletedEvent(
+        deviceId: 'device-a',
+        seq: 2,
+        order: 2,
+        stockUnitId: 'su-1',
+      );
+
+      final result = validateIncomingEvents(<Map<String, Object?>>[
+        created.toJson(),
+        deleted.toJson(),
+      ], storeId: 'store-1');
+
+      expect(result.accepted, hasLength(2));
+      expect(result.rejected, isEmpty);
+    });
+  });
+}
+
+LedgerEvent decodeAsLegacyPeer(Map<String, Object?> raw) {
+  if (raw['type'] == 'stock.unit.deleted') {
+    throw UnknownEventTypeException('stock.unit.deleted');
+  }
+  return LedgerEvent.fromJson(raw);
 }

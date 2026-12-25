@@ -80,6 +80,41 @@ List<LedgerEvent> _unpackEvents() => <LedgerEvent>[
   _event('stock.moved', _moved('m1', 'su-2', 'in', 2)),
 ];
 
+String _tombstoneEventId(int suffix) =>
+    '01930000-0000-7000-8000-${suffix.toString().padLeft(12, '0')}';
+
+LedgerEvent _tombstoneEvent(
+  String type,
+  Map<String, Object?> payload, {
+  required int physical,
+  int logical = 0,
+  String deviceId = 'device-a',
+  String? eventId,
+  int? seq,
+}) {
+  _seq++;
+  return LedgerEvent.create(
+    eventId: eventId ?? _tombstoneEventId(900000 + _seq),
+    storeId: 'store-1',
+    deviceId: deviceId,
+    seq: seq ?? _seq,
+    type: type,
+    payload: payload,
+    hlc: Hlc(physical: physical, logical: logical, deviceId: deviceId),
+    occurredAt: DateTime.utc(2026, 3, 1).add(Duration(milliseconds: physical)),
+  );
+}
+
+Map<String, Object?> _deleted({
+  String stockUnitId = 'su-1',
+  String reason = '误建/录入错误',
+  String operatorId = 'op-1',
+}) => <String, Object?>{
+  'stock_unit_id': stockUnitId,
+  'reason': reason,
+  'operator_id': operatorId,
+};
+
 void main() {
   group('StockUnitProjection 库存单位核心模型', () {
     test('stock.unit.created 建立 StockUnitRecord（条码 + 单位 + 独立售价）', () {
@@ -602,6 +637,303 @@ void main() {
         ]),
         throwsFormatException,
       );
+    });
+  });
+
+  group('StockUnitProjection stock.unit.deleted 墓碑', () {
+    test('墓碑写入、访问器与 toJson/fromJson 往返', () {
+      final created = _event('stock.unit.created', _created());
+      final deleted = _event('stock.unit.deleted', _deleted());
+      final projection = LedgerProjection.rebuild(<LedgerEvent>[
+        created,
+        deleted,
+      ]);
+
+      expect(projection.stockUnits.isDeleted('su-1'), isTrue);
+      final tombstone = projection.stockUnits.deletedTombstone('su-1');
+      expect(tombstone, isNotNull);
+      expect(tombstone!.stockUnitId, 'su-1');
+      expect(tombstone.deletedEventId, deleted.eventId);
+      expect(tombstone.hlc, deleted.hlc);
+      expect(tombstone.deletedAt, deleted.occurredAt);
+      expect(tombstone.reason, '误建/录入错误');
+      expect(tombstone.barcode, '6901234567890');
+      expect(tombstone.unit, '瓶');
+      expect(projection.stockUnits.deletedStockUnits.keys, contains('su-1'));
+
+      final json = projection.stockUnits.toJson();
+      expect(json['stock_unit_deleted'], isA<List<Object?>>());
+      final restored = StockUnitProjection.fromJson(json);
+      expect(restored.isDeleted('su-1'), isTrue);
+      expect(restored.deletedTombstone('su-1')!.toJson(), tombstone.toJson());
+      expect(restored.stockUnit('su-1'), isNull);
+    });
+
+    test('删除后 stockUnit 为 null 且 isDeleted 为 true', () {
+      final projection = LedgerProjection.rebuild(<LedgerEvent>[
+        _event('stock.unit.created', _created()),
+        _event('stock.unit.deleted', _deleted()),
+      ]);
+      expect(projection.stockUnits.stockUnit('su-1'), isNull);
+      expect(projection.stockUnits.isDeleted('su-1'), isTrue);
+      expect(projection.stockUnits.stockUnits.containsKey('su-1'), isFalse);
+      expect(projection.stockUnits.unitsForProduct('p-1'), isEmpty);
+    });
+
+    test('created/deleted 正反序 applyAll 与 rebuild 收敛到已删除', () {
+      final created = _tombstoneEvent(
+        'stock.unit.created',
+        _created(),
+        physical: 100,
+      );
+      final deleted = _tombstoneEvent(
+        'stock.unit.deleted',
+        _deleted(),
+        physical: 200,
+      );
+      for (final order in <List<LedgerEvent>>[
+        <LedgerEvent>[created, deleted],
+        <LedgerEvent>[deleted, created],
+      ]) {
+        final rebuilt = LedgerProjection.rebuild(order);
+        expect(rebuilt.stockUnits.isDeleted('su-1'), isTrue);
+        expect(rebuilt.stockUnits.stockUnit('su-1'), isNull);
+
+        final applied = LedgerProjection()..applyAll(order);
+        expect(applied.stockUnits.isDeleted('su-1'), isTrue);
+        expect(applied.stockUnits.stockUnit('su-1'), isNull);
+      }
+
+      final unsorted = LedgerProjection()
+        ..applyAll(<LedgerEvent>[deleted, created], sortByHlc: false);
+      expect(unsorted.stockUnits.isDeleted('su-1'), isTrue);
+    });
+
+    test('同 ID 重复 deleted 最早墓碑胜出（含同 HLC eventId 字典序）', () {
+      final created = _tombstoneEvent(
+        'stock.unit.created',
+        _created(),
+        physical: 10,
+      );
+      final d1 = _tombstoneEvent(
+        'stock.unit.deleted',
+        _deleted(reason: '先删'),
+        physical: 100,
+        eventId: _tombstoneEventId(1),
+      );
+      final d2 = _tombstoneEvent(
+        'stock.unit.deleted',
+        _deleted(reason: '后删'),
+        physical: 200,
+        eventId: _tombstoneEventId(2),
+      );
+      for (final order in <List<LedgerEvent>>[
+        <LedgerEvent>[d1, d2],
+        <LedgerEvent>[d2, d1],
+      ]) {
+        final rebuilt = LedgerProjection.rebuild(<LedgerEvent>[
+          created,
+          ...order,
+        ]);
+        final tombstone = rebuilt.stockUnits.deletedTombstone('su-1')!;
+        expect(tombstone.deletedEventId, d1.eventId);
+        expect(tombstone.reason, '先删');
+        final applied = LedgerProjection()
+          ..applyAll(<LedgerEvent>[created, ...order]);
+        expect(
+          applied.stockUnits.deletedTombstone('su-1')!.deletedEventId,
+          d1.eventId,
+        );
+      }
+
+      final e1 = _tombstoneEvent(
+        'stock.unit.deleted',
+        _deleted(reason: '小'),
+        physical: 300,
+        eventId: _tombstoneEventId(11),
+      );
+      final e2 = _tombstoneEvent(
+        'stock.unit.deleted',
+        _deleted(reason: '大'),
+        physical: 300,
+        eventId: _tombstoneEventId(12),
+      );
+      for (final order in <List<LedgerEvent>>[
+        <LedgerEvent>[e1, e2],
+        <LedgerEvent>[e2, e1],
+      ]) {
+        final rebuilt = LedgerProjection.rebuild(<LedgerEvent>[
+          created,
+          ...order,
+        ]);
+        expect(
+          rebuilt.stockUnits.deletedTombstone('su-1')!.deletedEventId,
+          e1.eventId,
+        );
+      }
+    });
+
+    test(
+      'deleted 早于 pair.created / group.joined / stock.unpacked 不抛异常且无残留',
+      () {
+        final createdA = _tombstoneEvent(
+          'stock.unit.created',
+          _created(stockUnitId: 'su-1'),
+          physical: 10,
+        );
+        final createdB = _tombstoneEvent(
+          'stock.unit.created',
+          _created(stockUnitId: 'su-2', barcode: '6901234567891', unit: '箱'),
+          physical: 11,
+        );
+        final deletedA = _tombstoneEvent(
+          'stock.unit.deleted',
+          _deleted(stockUnitId: 'su-1'),
+          physical: 20,
+        );
+        final pairCreated =
+            _tombstoneEvent('stock.unit.pair.created', <String, Object?>{
+              'pair_id': 'pair-1',
+              'source_stock_unit_id': 'su-1',
+              'target_stock_unit_id': 'su-2',
+              'operator_id': 'op-1',
+            }, physical: 30);
+        final groupJoined = _tombstoneEvent(
+          'stock.unit.group.joined',
+          <String, Object?>{
+            'stock_unit_id': 'su-1',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          },
+          physical: 31,
+        );
+        final moved = _tombstoneEvent(
+          'stock.moved',
+          _moved('m1', 'su-2', 'in', 5),
+          physical: 12,
+        );
+        final unpacked = _tombstoneEvent(
+          'stock.unpacked',
+          _unpacked(
+            unpackId: 'unpack-1',
+            sourceStockUnitId: 'su-1',
+            targetStockUnitId: 'su-2',
+          ),
+          physical: 40,
+        );
+
+        for (final order in <List<LedgerEvent>>[
+          <LedgerEvent>[
+            createdA,
+            createdB,
+            moved,
+            deletedA,
+            pairCreated,
+            groupJoined,
+            unpacked,
+          ],
+          <LedgerEvent>[
+            unpacked,
+            groupJoined,
+            pairCreated,
+            deletedA,
+            moved,
+            createdB,
+            createdA,
+          ],
+        ]) {
+          final projection = LedgerProjection.rebuild(order);
+          expect(projection.stockUnits.isDeleted('su-1'), isTrue);
+          expect(projection.stockUnits.pairs, isEmpty);
+          expect(projection.stockUnits.groupMembersFor('su-1'), isEmpty);
+          expect(projection.stockUnits.stockUnitsForGroup('group-1'), isEmpty);
+          expect(projection.stockUnits.allUnpacks, isEmpty);
+          expect(projection.inventory.conflictCount, 0);
+        }
+      },
+    );
+
+    test('条码复用与迟到同 ID created 不复活', () {
+      final createdA = _tombstoneEvent(
+        'stock.unit.created',
+        _created(stockUnitId: 'su-1'),
+        physical: 10,
+      );
+      final deletedA = _tombstoneEvent(
+        'stock.unit.deleted',
+        _deleted(stockUnitId: 'su-1'),
+        physical: 20,
+      );
+      final createdB = _tombstoneEvent(
+        'stock.unit.created',
+        _created(stockUnitId: 'su-2'),
+        physical: 30,
+      );
+
+      for (final order in <List<LedgerEvent>>[
+        <LedgerEvent>[createdA, deletedA, createdB],
+        <LedgerEvent>[createdA, createdB, deletedA],
+        <LedgerEvent>[deletedA, createdA, createdB],
+        <LedgerEvent>[deletedA, createdB, createdA],
+        <LedgerEvent>[createdB, createdA, deletedA],
+        <LedgerEvent>[createdB, deletedA, createdA],
+      ]) {
+        final projection = LedgerProjection.rebuild(order);
+        expect(projection.stockUnits.isDeleted('su-1'), isTrue);
+        expect(projection.stockUnits.stockUnit('su-1'), isNull);
+        expect(projection.stockUnits.stockUnit('su-2'), isNotNull);
+        expect(
+          projection.stockUnits
+              .unitsForBarcode('6901234567890')
+              .single
+              .stockUnitId,
+          'su-2',
+        );
+
+        final applied = LedgerProjection()..applyAll(order);
+        expect(applied.stockUnits.stockUnit('su-2'), isNotNull);
+        expect(applied.stockUnits.isDeleted('su-1'), isTrue);
+      }
+    });
+
+    test('删除后 _priceHistory 历史改价记录保留', () {
+      final projection = LedgerProjection.rebuild(<LedgerEvent>[
+        _event('stock.unit.created', _created()),
+        _event('stock.unit.updated', <String, Object?>{
+          'stock_unit_id': 'su-1',
+          'changed_fields': <Object?>[
+            <String, Object?>{'price_cents': 400},
+          ],
+          'old_values': <String, Object?>{'price_cents': 350},
+          'effective_at': '2026-03-01T00:00:00.000Z',
+          'operator_id': 'op-2',
+        }),
+        _event('stock.unit.deleted', _deleted()),
+      ]);
+      expect(projection.stockUnits.isDeleted('su-1'), isTrue);
+      expect(projection.stockUnits.priceHistory('su-1'), hasLength(1));
+      expect(projection.stockUnits.allPriceChanges, hasLength(1));
+      expect(projection.stockUnits.allPriceChanges.single.newPrice.cents, 400);
+    });
+
+    test('删除最后一条存活规格后 ProductProjection 无空壳残留', () {
+      final projection = LedgerProjection.rebuild(<LedgerEvent>[
+        _event('stock.unit.created', _created()),
+        _event('stock.unit.deleted', _deleted()),
+      ]);
+      expect(projection.products.products, isEmpty);
+      expect(projection.products.product('p-1'), isNull);
+
+      final partially = LedgerProjection.rebuild(<LedgerEvent>[
+        _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+        _event(
+          'stock.unit.created',
+          _created(stockUnitId: 'su-2', barcode: '690999', unit: '箱'),
+        ),
+        _event('stock.unit.deleted', _deleted(stockUnitId: 'su-1')),
+      ]);
+      expect(partially.products.product('p-1'), isNotNull);
+      expect(partially.stockUnits.stockUnit('su-2'), isNotNull);
     });
   });
 }

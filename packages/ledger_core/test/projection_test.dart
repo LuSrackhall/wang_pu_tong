@@ -683,4 +683,168 @@ void main() {
       expect(stopwatch.elapsedMilliseconds, lessThan(2000));
     });
   });
+
+  group('stock.unit.deleted 跨子投影 HLC 全序一致', () {
+    Map<String, Object?> deletedPayload(String stockUnitId) =>
+        <String, Object?>{
+          'stock_unit_id': stockUnitId,
+          'reason': '误建/录入错误',
+          'operator_id': 'op-1',
+        };
+
+    Map<String, Object?> unpackedPayload(
+      String unpackId,
+      String source,
+      String target,
+    ) => <String, Object?>{
+      'unpack_id': unpackId,
+      'source_stock_unit_id': source,
+      'target_stock_unit_id': target,
+      'actual_qty': 3,
+      'operator_id': 'op-1',
+      'authorized_by': 'mgr-1',
+      'note': '',
+    };
+
+    List<LedgerEvent> lateUnpackEvents({required bool deleteSource}) =>
+        <LedgerEvent>[
+          _event(
+            type: 'stock.unit.created',
+            payload: <String, Object?>{
+              ..._stockUnitCreated('A', barcode: 'SKU-A'),
+              'product_id': 'p-1',
+            },
+            seq: 1,
+            at: _base,
+          ),
+          _event(
+            type: 'stock.unit.created',
+            payload: <String, Object?>{
+              ..._stockUnitCreated('B', barcode: 'SKU-B'),
+              'product_id': 'p-1',
+            },
+            seq: 2,
+            at: _base.add(const Duration(seconds: 1)),
+          ),
+          _event(
+            type: 'stock.unit.pair.created',
+            payload: <String, Object?>{
+              'pair_id': 'pair-1',
+              'source_stock_unit_id': 'A',
+              'target_stock_unit_id': 'B',
+              'operator_id': 'op-1',
+            },
+            seq: 3,
+            at: _base.add(const Duration(seconds: 2)),
+          ),
+          _event(
+            type: 'stock.moved',
+            payload: _stockPayload('m1', 'A', 'in', 10),
+            seq: 4,
+            at: _base.add(const Duration(seconds: 3)),
+          ),
+          _event(
+            type: 'stock.unit.deleted',
+            payload: deletedPayload(deleteSource ? 'A' : 'B'),
+            seq: 5,
+            at: _base.add(const Duration(seconds: 100)),
+          ),
+          _event(
+            type: 'stock.unpacked',
+            payload: unpackedPayload('unpack-late', 'A', 'B'),
+            seq: 6,
+            at: _base.add(const Duration(seconds: 200)),
+          ),
+        ];
+
+    test('晚于墓碑的 stock.unpacked 跨两投影一致忽略（源/目标变体）', () {
+      for (final deleteSource in <bool>[true, false]) {
+        final events = lateUnpackEvents(deleteSource: deleteSource);
+        for (final order in <List<LedgerEvent>>[
+          events,
+          events.reversed.toList(),
+        ]) {
+          final projection = LedgerProjection.rebuild(order);
+          expect(projection.stockUnits.unpack('unpack-late'), isNull);
+          expect(projection.stockUnits.allUnpacks, isEmpty);
+          expect(projection.inventory.stockFor('A'), 10);
+          expect(projection.inventory.stockFor('B'), 0);
+          expect(projection.inventory.toJson()['stock_unpacks'], isEmpty);
+          expect(projection.inventory.conflictCount, 0);
+
+          final applied = LedgerProjection()..applyAll(order);
+          expect(applied.stockUnits.unpack('unpack-late'), isNull);
+          expect(applied.stockUnits.allUnpacks, isEmpty);
+          expect(applied.inventory.stockFor('A'), 10);
+          expect(applied.inventory.stockFor('B'), 0);
+        }
+      }
+    });
+
+    test('早于删除的正常拆箱生效且墓碑只移除库存单位并保留历史拆箱记录', () {
+      final events = <LedgerEvent>[
+        _event(
+          type: 'stock.unit.created',
+          payload: <String, Object?>{
+            ..._stockUnitCreated('A', barcode: 'SKU-A'),
+            'product_id': 'p-1',
+          },
+          seq: 1,
+          at: _base,
+        ),
+        _event(
+          type: 'stock.unit.created',
+          payload: <String, Object?>{
+            ..._stockUnitCreated('B', barcode: 'SKU-B'),
+            'product_id': 'p-1',
+          },
+          seq: 2,
+          at: _base.add(const Duration(seconds: 1)),
+        ),
+        _event(
+          type: 'stock.unit.pair.created',
+          payload: <String, Object?>{
+            'pair_id': 'pair-1',
+            'source_stock_unit_id': 'A',
+            'target_stock_unit_id': 'B',
+            'operator_id': 'op-1',
+          },
+          seq: 3,
+          at: _base.add(const Duration(seconds: 2)),
+        ),
+        _event(
+          type: 'stock.moved',
+          payload: _stockPayload('m1', 'A', 'in', 10),
+          seq: 4,
+          at: _base.add(const Duration(seconds: 3)),
+        ),
+        _event(
+          type: 'stock.unpacked',
+          payload: unpackedPayload('unpack-early', 'A', 'B'),
+          seq: 5,
+          at: _base.add(const Duration(seconds: 4)),
+        ),
+        _event(
+          type: 'stock.unit.deleted',
+          payload: deletedPayload('A'),
+          seq: 6,
+          at: _base.add(const Duration(seconds: 100)),
+        ),
+      ];
+
+      final projection = LedgerProjection.rebuild(events);
+      expect(projection.stockUnits.unpack('unpack-early'), isNotNull);
+      expect(projection.stockUnits.allUnpacks, hasLength(1));
+      expect(projection.inventory.stockFor('A'), 9);
+      expect(projection.inventory.stockFor('B'), 3);
+      expect(projection.inventory.conflictCount, 0);
+      expect(projection.stockUnits.isDeleted('A'), isTrue);
+      expect(projection.stockUnits.stockUnit('A'), isNull);
+
+      final applied = LedgerProjection()..applyAll(events);
+      expect(applied.stockUnits.unpack('unpack-early'), isNotNull);
+      expect(applied.inventory.stockFor('A'), 9);
+      expect(applied.inventory.stockFor('B'), 3);
+    });
+  });
 }

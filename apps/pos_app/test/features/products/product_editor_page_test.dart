@@ -9,6 +9,8 @@ import 'package:pos_app/features/products/data/product_repository_provider.dart'
 import 'package:pos_app/features/products/product_editor_page.dart';
 import 'package:pos_app/features/scanner/barcode_scan_capability.dart';
 import 'package:pos_app/features/stock/data/stock_repository.dart';
+import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
+import 'package:pos_app/features/stock/stock_unit_page.dart';
 
 DateTime _fixedClock() => DateTime.utc(2026, 1, 2, 3, 4);
 
@@ -482,5 +484,75 @@ void main() {
       find.byKey(const ValueKey<String>('product-category-field')),
       findsOneWidget,
     );
+  });
+
+  testWidgets('编辑态无「删除规格」残留入口，管理规格进入 StockUnitPage', (
+    WidgetTester tester,
+  ) async {
+    final existing = repository.createProduct(
+      sku: '6900000000012',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final stockRepository = StockRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+      clock: _fixedClock,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          productRepositoryProvider.overrideWith((Ref ref) async => repository),
+          stockRepositoryProvider.overrideWith(
+            (Ref ref) async => stockRepository,
+          ),
+          barcodeScanPlatformProvider.overrideWithValue(
+            const BarcodeScanPlatform(),
+          ),
+        ],
+        child: MaterialApp(home: ProductEditorPage(stockUnit: existing)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('product-add-spec-barcode-0')),
+      findsNothing,
+    );
+    expect(find.text('添加一行规格'), findsNothing);
+    expect(find.byTooltip('删除规格'), findsNothing);
+    expect(
+      find.byWidgetPredicate((Widget widget) {
+        final Key? key = widget.key;
+        return key is ValueKey<String> &&
+            key.value.startsWith('product-add-spec-remove');
+      }),
+      findsNothing,
+    );
+    expect(
+      find.byWidgetPredicate((Widget widget) {
+        final Key? key = widget.key;
+        return key is ValueKey<String> &&
+            key.value.startsWith('stock-unit-delete-');
+      }),
+      findsNothing,
+    );
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('product-stock-units-manage')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-stock-units-manage')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(StockUnitPage), findsOneWidget);
   });
 }

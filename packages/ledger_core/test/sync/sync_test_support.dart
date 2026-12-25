@@ -224,3 +224,63 @@ void appendSettingsEvents(
 String projectionFingerprint(MemorySyncLedger ledger) {
   return ledger.projection.snapshot().contentHash;
 }
+
+/// 构造一条确定性的 `stock.unit.created` 事件。
+LedgerEvent buildStockUnitCreatedEvent({
+  required String deviceId,
+  required int seq,
+  required int order,
+  required String stockUnitId,
+  String productId = 'product-1',
+  String name = '测试商品',
+  String category = '测试分类',
+  String barcode = '6901234567890',
+  String unit = '件',
+  int priceCents = 350,
+  String operatorId = 'op-1',
+  String storeId = 'store-1',
+}) {
+  final now = DateTime.utc(2026, 1, 1).add(Duration(milliseconds: order));
+  return LedgerEvent.create(
+    storeId: storeId,
+    deviceId: deviceId,
+    seq: seq,
+    type: 'stock.unit.created',
+    payload: <String, Object?>{
+      'stock_unit_id': stockUnitId,
+      'product_id': productId,
+      'name': name,
+      'category': category,
+      'barcode': barcode,
+      'unit': unit,
+      'price_cents': priceCents,
+      'operator_id': operatorId,
+    },
+    now: now,
+  );
+}
+
+/// 构造一条确定性的 `stock.unit.deleted` 事件。
+LedgerEvent buildStockUnitDeletedEvent({
+  required String deviceId,
+  required int seq,
+  required int order,
+  required String stockUnitId,
+  String reason = '误建',
+  String operatorId = 'op-1',
+  String storeId = 'store-1',
+}) {
+  final now = DateTime.utc(2026, 1, 1).add(Duration(milliseconds: order));
+  return LedgerEvent.create(
+    storeId: storeId,
+    deviceId: deviceId,
+    seq: seq,
+    type: 'stock.unit.deleted',
+    payload: <String, Object?>{
+      'stock_unit_id': stockUnitId,
+      'reason': reason,
+      'operator_id': operatorId,
+    },
+    now: now,
+  );
+}
