@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
-import '../../products/product_formatters.dart';
+import '../products/product_formatters.dart';
 import 'application/stock_controller.dart';
 
 /// 从全店已有规格中多选未入组规格，一次绑定为同一个同款组（BR-014）。
