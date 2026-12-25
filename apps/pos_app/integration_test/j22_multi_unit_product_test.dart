@@ -162,10 +162,16 @@ void main() {
       final String otherAId = stockUnitIdByBarcode(before, _skuOtherA);
       final String otherBId = stockUnitIdByBarcode(before, _skuOtherB);
 
-      for (final String id in <String>[bottleId, boxId, otherAId, otherBId]) {
+      for (final String id in <String>[bottleId, boxId]) {
         expect(
           find.byKey(ValueKey<String>('stock-unit-group-candidate-$id')),
           findsNothing,
+        );
+      }
+      for (final String id in <String>[otherAId, otherBId]) {
+        expect(
+          find.byKey(ValueKey<String>('stock-unit-group-candidate-$id')),
+          findsOneWidget,
         );
       }
       for (final String id in <String>[otherAId, otherBId]) {
