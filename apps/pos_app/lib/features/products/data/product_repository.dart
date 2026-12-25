@@ -15,14 +15,9 @@ final class ProductValidationException implements Exception {
 
 /// 商品详情：当前资料与价格历史。
 class ProductDetail {
-  const ProductDetail({
-    required this.product,
-    required this.stockUnits,
-    required this.priceHistory,
-  });
+  const ProductDetail({required this.product, required this.priceHistory});
 
   final ProductRecord product;
-  final List<StockUnitRecord> stockUnits;
   final List<StockUnitPriceChangeRecord> priceHistory;
 }
 
@@ -146,7 +141,6 @@ class ProductRepository {
     }
     return ProductDetail(
       product: record,
-      stockUnits: _ledger().stockUnits.unitsForProduct(productId),
       priceHistory: _sortedPriceHistory(_stockUnitPriceHistory(productId)),
     );
   }
