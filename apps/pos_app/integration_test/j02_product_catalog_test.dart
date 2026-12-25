@@ -113,6 +113,8 @@ void main() {
         tester,
         find.byKey(const ValueKey<String>('product-name-field')),
       );
+      await revealByKey(tester, 'product-link-existing-specs-button');
+      expect(find.text('关联已有规格'), findsOneWidget);
       await enterTextByKey(tester, 'product-name-field', '纯牛奶 250ml 新装');
       await tapByKey(tester, 'product-advanced-options');
       await enterTextByKey(tester, 'product-category-field', '饮品');

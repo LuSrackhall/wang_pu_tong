@@ -83,6 +83,7 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     );
     state = AsyncData<List<StockItem>>(repository.listStockItems());
     ref.invalidate(stockUnitsProvider(productId));
+    ref.invalidate(allStockUnitsProvider);
     return record;
   }
 
@@ -108,6 +109,8 @@ class StockController extends AsyncNotifier<List<StockItem>> {
       effectiveAt: effectiveAt,
     );
     state = AsyncData<List<StockItem>>(repository.listStockItems());
+    ref.invalidate(stockUnitsProvider(record.productId));
+    ref.invalidate(allStockUnitsProvider);
     return record;
   }
 
@@ -118,6 +121,8 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     final repository = await ref.read(stockRepositoryProvider.future);
     final record = repository.deactivateStockUnit(stockUnitId, reason: reason);
     state = AsyncData<List<StockItem>>(repository.listStockItems());
+    ref.invalidate(stockUnitsProvider(record.productId));
+    ref.invalidate(allStockUnitsProvider);
     return record;
   }
 
@@ -125,6 +130,25 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     final repository = await ref.read(stockRepositoryProvider.future);
     final record = repository.activateStockUnit(stockUnitId);
     state = AsyncData<List<StockItem>>(repository.listStockItems());
+    ref.invalidate(stockUnitsProvider(record.productId));
+    ref.invalidate(allStockUnitsProvider);
+    return record;
+  }
+
+  Future<List<StockUnitRecord>> createStockUnitGroup(
+    List<String> stockUnitIds, {
+    String? operatorId,
+  }) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.createStockUnitGroup(
+      stockUnitIds,
+      operatorId: operatorId,
+    );
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
+    for (final unit in record) {
+      ref.invalidate(stockUnitsProvider(unit.productId));
+    }
+    ref.invalidate(allStockUnitsProvider);
     return record;
   }
 
@@ -143,6 +167,7 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     for (final unit in record) {
       ref.invalidate(stockUnitsProvider(unit.productId));
     }
+    ref.invalidate(allStockUnitsProvider);
     return record;
   }
 
@@ -244,7 +269,6 @@ final stockMovementsProvider =
 /// 指定商品下的库存单位列表。
 final stockUnitsProvider = FutureProvider.family<List<StockUnitRecord>, String>(
   (Ref ref, String productId) async {
-    ref.watch(stockProvider);
     final repository = await ref.watch(stockRepositoryProvider.future);
     return repository.listStockUnits(productId: productId);
   },
@@ -265,7 +289,6 @@ final stockUnpacksProvider =
 final allStockUnitsProvider = FutureProvider<List<StockUnitRecord>>((
   Ref ref,
 ) async {
-  ref.watch(stockProvider);
   final repository = await ref.watch(productRepositoryProvider.future);
   return repository.listAllStockUnits();
 });

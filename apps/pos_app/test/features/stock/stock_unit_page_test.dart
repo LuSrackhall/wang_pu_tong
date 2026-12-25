@@ -370,6 +370,144 @@ void main() {
     expect(find.text('条码 BC-BOX · 箱'), findsOneWidget);
   });
 
+  testWidgets('关联已有规格：多选两条未入组规格一次成组，并过滤自身与已关联规格', (WidgetTester tester) async {
+    final target = products.createProduct(
+      sku: 'SKU-TARGET',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final targetBox = stock.createStockUnit(
+      productId: target.productId,
+      barcode: 'SKU-TARGET-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    final otherA = products.createProduct(
+      sku: 'SKU-A',
+      name: '可口可乐大瓶',
+      category: '饮料',
+      unit: '大瓶',
+      initialPrice: Money.fromYuan(5),
+    );
+    final otherB = products.createProduct(
+      sku: 'SKU-B',
+      name: '可口可乐礼盒',
+      category: '饮料',
+      unit: '盒',
+      initialPrice: Money.fromYuan(60),
+    );
+    final otherC = products.createProduct(
+      sku: 'SKU-C',
+      name: '可口可乐小瓶',
+      category: '饮料',
+      unit: '小瓶',
+      initialPrice: Money.fromYuan(2),
+    );
+    final grouped = products.createProduct(
+      sku: 'SKU-GROUPED',
+      name: '雪碧',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    stock.createStockUnitGroup(<String>[
+      grouped.stockUnitId,
+      otherA.stockUnitId,
+    ]);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+          productRepositoryProvider.overrideWith((Ref ref) async => products),
+        ],
+        child: MaterialApp(home: StockUnitPage(productId: target.productId)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unit-group-link-button')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('关联已有规格'), findsWidgets);
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-unit-group-candidate-${target.stockUnitId}'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-unit-group-candidate-${targetBox.stockUnitId}'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-unit-group-candidate-${grouped.stockUnitId}'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(
+          ValueKey<String>('stock-unit-group-candidate-${grouped.stockUnitId}'),
+        ),
+        matching: find.text('已关联'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-unit-group-checkbox-${grouped.stockUnitId}'),
+      ),
+      findsNothing,
+    );
+    for (final candidate in <StockUnitRecord>[otherB, otherC]) {
+      expect(
+        find.byKey(
+          ValueKey<String>(
+            'stock-unit-group-checkbox-${candidate.stockUnitId}',
+          ),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(
+          ValueKey<String>(
+            'stock-unit-group-checkbox-${candidate.stockUnitId}',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unit-group-link-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    final units = products.listAllStockUnits();
+    final List<StockUnitRecord> linked =
+        <StockUnitRecord>[target, targetBox, otherB, otherC]
+            .map(
+              (StockUnitRecord u) =>
+                  units.singleWhere((x) => x.stockUnitId == u.stockUnitId),
+            )
+            .toList();
+    expect(linked.map((StockUnitRecord u) => u.groupId).toSet(), hasLength(1));
+    expect(linked.first.groupId, isNotNull);
+    final joined = store
+        .deviceIds()
+        .expand((String deviceId) => store.eventsForDevice(deviceId))
+        .where((e) => e.type == 'stock.unit.group.joined')
+        .toList();
+    expect(joined, hasLength(6));
+    expect(stock.listStockUnitPairs(), isEmpty);
+  });
+
   testWidgets('规格卡片单条停用只停该条并可在卡片内启用', (WidgetTester tester) async {
     final product = products.createProduct(
       sku: 'SKU-TOGGLE',

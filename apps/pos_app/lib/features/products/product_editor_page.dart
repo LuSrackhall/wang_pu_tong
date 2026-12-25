@@ -14,6 +14,7 @@ import '../scanner/barcode_scan_dialog.dart';
 import '../scanner/barcode_scan_formats.dart';
 import '../scanner/barcode_scan_subscription.dart';
 import '../stock/application/stock_controller.dart';
+import '../stock/link_existing_stock_units_dialog.dart';
 import '../stock/stock_unit_page.dart';
 import 'application/product_catalog_controller.dart';
 import 'data/product_repository.dart';
@@ -299,6 +300,13 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                     ),
                     child: const Text('管理规格'),
                   ),
+                  TextButton(
+                    key: const ValueKey<String>(
+                      'product-link-existing-specs-button',
+                    ),
+                    onPressed: () => _openLinkExistingSpecs(context),
+                    child: const Text('关联已有规格'),
+                  ),
                 ],
               ),
               _EditorStockUnitList(productId: _productIdForEdit),
@@ -311,6 +319,25 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _openLinkExistingSpecs(BuildContext context) async {
+    final List<StockUnitRecord> units =
+        (await ref.read(productRepositoryProvider.future))
+            .listStockUnits()
+            .where((StockUnitRecord u) => u.productId == _productIdForEdit)
+            .toList(growable: false);
+    if (!context.mounted) {
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => LinkExistingStockUnitsDialog(
+        currentStockUnitIds: units
+            .map((StockUnitRecord unit) => unit.stockUnitId)
+            .toSet(),
       ),
     );
   }
@@ -618,7 +645,7 @@ class _JoinGroupCandidates extends ConsumerWidget {
                         onPressed: () => _createAndJoin(context, ref, unit),
                         child: const Text('添加规格'),
                       )
-                    : const Chip(label: Text('已添加')),
+                    : const Chip(label: Text('已关联')),
               ),
           ],
         );

@@ -6,6 +6,7 @@ import 'package:ledger_core/ledger_core.dart';
 import '../products/product_formatters.dart';
 import 'application/stock_controller.dart';
 import 'application/stock_unit_pair_suggestion.dart';
+import 'link_existing_stock_units_dialog.dart';
 
 /// 规格与拆箱搭配页：条码、单位、售价、启停与关联规格。
 class StockUnitPage extends ConsumerWidget {
@@ -74,13 +75,20 @@ class StockUnitPage extends ConsumerWidget {
                   )
                   .toList() ??
               const <StockUnitRecord>[];
-    if (members.isEmpty) {
-      return const SizedBox.shrink();
-    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text('关联规格', style: Theme.of(context).textTheme.titleMedium),
+        Row(
+          children: <Widget>[
+            Text('关联规格', style: Theme.of(context).textTheme.titleMedium),
+            const Spacer(),
+            TextButton(
+              key: const ValueKey<String>('stock-unit-group-link-button'),
+              onPressed: () => _openLinkDialog(context, ref, units),
+              child: const Text('关联已有规格'),
+            ),
+          ],
+        ),
         for (final StockUnitRecord member in members)
           ListTile(
             key: ValueKey<String>(
@@ -93,6 +101,21 @@ class StockUnitPage extends ConsumerWidget {
             ),
           ),
       ],
+    );
+  }
+
+  Future<void> _openLinkDialog(
+    BuildContext context,
+    WidgetRef ref,
+    List<StockUnitRecord> units,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => LinkExistingStockUnitsDialog(
+        currentStockUnitIds: units
+            .map((StockUnitRecord unit) => unit.stockUnitId)
+            .toSet(),
+      ),
     );
   }
 
