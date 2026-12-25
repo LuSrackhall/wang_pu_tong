@@ -333,7 +333,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
             .listStockUnits()
             .where((StockUnitRecord u) => u.productId == _productIdForEdit)
             .toList(growable: false);
-    if (!mounted) {
+    if (!context.mounted) {
       return;
     }
     await showDialog<void>(
