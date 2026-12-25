@@ -33,6 +33,8 @@ class ProductCatalogController extends AsyncNotifier<List<StockUnitRecord>> {
     _reload(repository);
     ref.invalidate(stockProvider);
     ref.invalidate(stockUnitsProvider(record.productId));
+    ref.invalidate(allStockUnitsProvider);
+    ref.invalidate(productDetailProvider(record.productId));
     return record;
   }
 
@@ -52,6 +54,8 @@ class ProductCatalogController extends AsyncNotifier<List<StockUnitRecord>> {
     _reload(repository);
     ref.invalidate(stockProvider);
     ref.invalidate(stockUnitsProvider(productId));
+    ref.invalidate(allStockUnitsProvider);
+    ref.invalidate(productDetailProvider(productId));
     return record;
   }
 
@@ -65,12 +69,11 @@ final productCatalogProvider =
       ProductCatalogController.new,
     );
 
-/// 单个商品详情；商品列表变化时自动重读投影。
+/// 单个商品详情。
 final productDetailProvider = FutureProvider.family<ProductDetail?, String>((
   Ref ref,
   String productId,
 ) async {
-  ref.watch(productCatalogProvider);
   final repository = await ref.watch(productRepositoryProvider.future);
   return repository.productDetail(productId);
 });

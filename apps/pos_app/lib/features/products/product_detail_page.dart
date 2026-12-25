@@ -196,6 +196,8 @@ class _ProductDetailBody extends ConsumerWidget {
       );
       ref.invalidate(stockProvider);
       ref.invalidate(productCatalogProvider);
+      ref.invalidate(stockUnitsProvider(currentUnit.productId));
+      ref.invalidate(productDetailProvider(currentUnit.productId));
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
@@ -222,6 +224,8 @@ class _ProductDetailBody extends ConsumerWidget {
     );
     ref.invalidate(productCatalogProvider);
     ref.invalidate(stockProvider);
+    ref.invalidate(stockUnitsProvider(detail.product.productId));
+    ref.invalidate(productDetailProvider(detail.product.productId));
   }
 }
 
@@ -351,6 +355,7 @@ class _StockUnitSummary extends ConsumerWidget {
         await controller.deactivateStockUnit(unit.stockUnitId, reason: '手动停用');
       }
       ref.invalidate(productCatalogProvider);
+      ref.invalidate(productDetailProvider(productId));
     } on Object catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(
