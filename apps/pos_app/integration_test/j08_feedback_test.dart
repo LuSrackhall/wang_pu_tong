@@ -348,6 +348,8 @@ void main() {
       if (!ready) {
         fail('反馈页草稿初始化未在 10 秒内完成');
       }
+      id1 = _currentFeedbackId(tester);
+      expect(id1, isNotEmpty);
     });
 
     await driver.step('填写文字、联系方式并选图 → 断言草稿 JSON 与缓存副本落盘', () async {
@@ -357,11 +359,6 @@ void main() {
       await tapByKey(tester, 'feedback-add-image');
       await pumpUntilVisible(tester, find.text('1/3'));
       expect(selectorStub.openFilesCalls, greaterThanOrEqualTo(1));
-      final SelectableText idWidget = tester.widget<SelectableText>(
-        find.byKey(const ValueKey<String>('feedback-id')),
-      );
-      expect(idWidget.data, isNotNull);
-      id1 = idWidget.data!;
 
       bool saved = false;
       bool attachmentSaved = false;
