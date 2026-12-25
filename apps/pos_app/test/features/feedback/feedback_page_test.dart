@@ -436,6 +436,7 @@ void main() {
       expect(service.sharedContent, contains('未包含诊断信息。'));
       expect(service.sharedContent, isNot(contains('| 应用版本 |')));
 
+      completer.complete(_diagnostics());
       await tester.tap(
         find.byKey(const ValueKey<String>('feedback-keep-draft-no')),
       );
@@ -1047,28 +1048,19 @@ void main() {
         '真实落盘草稿-末次',
       );
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));
-      final bool persisted = (await tester.runAsync(() async {
-        final DateTime deadline = DateTime.now().add(
-          const Duration(seconds: 5),
-        );
-        while (DateTime.now().isBefore(deadline)) {
-          final File draftsFile = File('${tempDir.path}/feedback/drafts.json');
-          if (await draftsFile.exists()) {
-            final String content = await draftsFile.readAsString();
-            final Directory attachments = Directory(
-              '${tempDir.path}/feedback/draft_attachments/$feedbackId',
-            );
-            if (content.contains('真实落盘草稿-末次') &&
-                attachments.existsSync() &&
-                attachments.listSync().isNotEmpty) {
-              return true;
-            }
-          }
-          await Future<void>.delayed(const Duration(milliseconds: 50));
+      await pumpRealUntil(tester, () {
+        final File draftsFile = File('${tempDir.path}/feedback/drafts.json');
+        if (!draftsFile.existsSync()) {
+          return false;
         }
-        return false;
-      }))!;
-      expect(persisted, isTrue);
+        final String content = draftsFile.readAsStringSync();
+        final Directory attachments = Directory(
+          '${tempDir.path}/feedback/draft_attachments/$feedbackId',
+        );
+        return content.contains('真实落盘草稿-末次') &&
+            attachments.existsSync() &&
+            attachments.listSync().isNotEmpty;
+      });
 
       await _pumpPage(tester, draftStore: store, settle: false);
       await pumpRealUntil(

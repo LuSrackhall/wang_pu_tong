@@ -43,23 +43,16 @@ Future<void> resetLedger({bool seedDeviceId = true}) async {
   // 不触碰 feedback/history.json，也不改变生产备份/同步行为。
   final Directory feedbackDir = Directory('${directory.path}/feedback');
   for (final String name in <String>['drafts.json', 'drafts.json.tmp']) {
-    final File file = File('${feedbackDir.path}/$name');
-    if (await file.exists()) {
-      await file.delete();
-    }
+    await _deleteFileWithRetry(File('${feedbackDir.path}/$name'));
   }
   final Directory attachmentsDir = Directory(
     '${feedbackDir.path}/draft_attachments',
   );
-  if (await attachmentsDir.exists()) {
-    await attachmentsDir.delete(recursive: true);
-  }
+  await _deleteDirectoryWithRetry(attachmentsDir);
   final Directory pickedSourceDir = Directory(
     '${directory.path}/e2e_feedback_picked',
   );
-  if (await pickedSourceDir.exists()) {
-    await pickedSourceDir.delete(recursive: true);
-  }
+  await _deleteDirectoryWithRetry(pickedSourceDir);
   final Database database = openLedgerDatabase(
     '${directory.path}/$ledgerDatabaseFileName',
   );
@@ -72,6 +65,38 @@ Future<void> resetLedger({bool seedDeviceId = true}) async {
     store.setMeta('checkout.manager_pin', '8888');
   } finally {
     database.dispose();
+  }
+}
+
+Future<void> _deleteFileWithRetry(File file) async {
+  for (int attempt = 0; attempt < 20; attempt++) {
+    try {
+      if (await file.exists()) {
+        await file.delete();
+      }
+      return;
+    } on FileSystemException {
+      if (attempt == 19) {
+        rethrow;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+}
+
+Future<void> _deleteDirectoryWithRetry(Directory directory) async {
+  for (int attempt = 0; attempt < 20; attempt++) {
+    try {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+      return;
+    } on FileSystemException {
+      if (attempt == 19) {
+        rethrow;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
   }
 }
 
