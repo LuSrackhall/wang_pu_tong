@@ -428,14 +428,6 @@ class StockRepository {
     if (ledger.stockUnits.unpacksFor(stockUnitId).isNotEmpty) {
       blockers.add('已被拆箱单引用');
     }
-    if (ledger.stockUnits.pairs.values.any(
-      (pair) =>
-          pair.active &&
-          (pair.sourceStockUnitId == stockUnitId ||
-              pair.targetStockUnitId == stockUnitId),
-    )) {
-      blockers.add('存在启用的拆箱配对');
-    }
     if (blockers.isNotEmpty) {
       throw StockUnitDeletionException(
         '该规格暂不能删除：${blockers.join('、')}。请先改用「停用」。',

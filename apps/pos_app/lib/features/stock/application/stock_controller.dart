@@ -147,6 +147,9 @@ class StockController extends AsyncNotifier<List<StockItem>> {
       operatorId: operatorId,
     );
     state = AsyncData<List<StockItem>>(repository.listStockItems());
+    ref.invalidate(stockUnitsProvider);
+    ref.invalidate(allStockUnitsProvider);
+    ref.invalidate(stockUnitPairsProvider);
   }
 
   Future<List<StockUnitRecord>> createStockUnitGroup(
@@ -313,7 +316,6 @@ final stockUnitPairsProvider =
       Ref ref,
       String productId,
     ) async {
-      ref.watch(stockProvider);
       final repository = await ref.watch(stockRepositoryProvider.future);
       return repository.listStockUnitPairs(productId: productId);
     });

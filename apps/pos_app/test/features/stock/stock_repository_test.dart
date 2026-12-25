@@ -1250,7 +1250,7 @@ void main() {
       expectBlocked(pair.target.stockUnitId, <String>['已被拆箱单引用']);
     });
 
-    test('前置拒绝：存在启用的拆箱配对（含作为 target）', () {
+    test('删除 target 侧规格同批关闭启用的拆箱配对', () {
       final product = createProduct();
       final box = stock.createStockUnit(
         productId: product.productId,
@@ -1258,15 +1258,31 @@ void main() {
         unit: '箱',
         priceCents: 3500,
       );
-      stock.createStockUnitPair(
+      final pair = stock.createStockUnitPair(
         sourceStockUnitId: box.stockUnitId,
         targetStockUnitId: product.stockUnitId,
         operatorId: '店员',
       );
 
-      expectBlocked(product.stockUnitId, <String>['存在启用的拆箱配对']);
-      expectBlocked(box.stockUnitId, <String>['存在启用的拆箱配对']);
-      expect(stock.listStockUnitPairs().single.active, isTrue);
+      final int before = eventCount();
+      stock.deleteStockUnit(product.stockUnitId);
+      final List<LedgerEvent> added = store
+          .eventsForDevice('device-test')
+          .sublist(before);
+
+      expect(added.map((LedgerEvent event) => event.type).toList(), <String>[
+        'stock.unit.pair.removed',
+        'stock.unit.deleted',
+      ]);
+      expect(added.first.payload['pair_id'], pair.pairId);
+      expect(added.last.payload['stock_unit_id'], product.stockUnitId);
+      expect(stock.listStockUnitPairs(), isEmpty);
+      expect(
+        stock
+            .listStockUnits(productId: product.productId)
+            .map((StockUnitRecord unit) => unit.stockUnitId),
+        <String>[box.stockUnitId],
+      );
     });
 
     test('已移除的配对不阻塞删除', () {
@@ -1330,25 +1346,24 @@ void main() {
       );
     });
 
-    test('删除后同 (barcode, unit) 可重新 createStockUnit 建档', () {
+    test('删除后同 (barcode, unit) 可重新 createProduct 建档', () {
       final product = createProduct(sku: 'SKU-REUSE', unit: '瓶');
       final String oldId = product.stockUnitId;
       stock.deleteStockUnit(oldId);
 
-      final StockUnitRecord rebuilt = stock.createStockUnit(
-        productId: product.productId,
-        barcode: 'SKU-REUSE',
+      final StockUnitRecord rebuilt = createProduct(
+        sku: 'SKU-REUSE',
         unit: '瓶',
-        priceCents: 350,
       );
 
       expect(rebuilt.stockUnitId, isNot(oldId));
+      expect(rebuilt.productId, isNot(product.productId));
       expect(
         stock.findStockUnitsByBarcode('SKU-REUSE').single.stockUnitId,
         rebuilt.stockUnitId,
       );
       expect(
-        stock.listStockUnits(productId: product.productId).single.stockUnitId,
+        stock.listStockUnits(productId: rebuilt.productId).single.stockUnitId,
         rebuilt.stockUnitId,
       );
       final ledger = SqliteProjectionStore(store).restore();
