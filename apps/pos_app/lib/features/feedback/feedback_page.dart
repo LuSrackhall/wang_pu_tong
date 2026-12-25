@@ -47,12 +47,14 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
   bool _disposed = false;
   Directory? _draftDir;
   bool _pendingMissingAttachmentHint = false;
+  late final FeedbackDraftStore _draftStore;
 
   List<FeedbackAttachment> get _attachments => _runtimeAttachments();
 
   @override
   void initState() {
     super.initState();
+    _draftStore = ref.read(feedbackDraftStoreProvider);
     _feedbackId = generateFeedbackId();
     _createdAt = DateTime.now().toUtc();
     unawaited(_restoreOrCreateDraft());
@@ -62,14 +64,13 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
   void dispose() {
     _disposed = true;
     _autoSaveTimer?.cancel();
-    final FeedbackDraftStore store = ref.read(feedbackDraftStoreProvider);
     final FeedbackDraftRecord? finalRecord = _loadingDraft
         ? null
         : _buildDraftRecord();
     _descriptionController.dispose();
     _contactController.dispose();
     if (finalRecord != null) {
-      unawaited(store.upsert(finalRecord));
+      unawaited(_draftStore.upsert(finalRecord));
     }
     super.dispose();
   }
@@ -133,7 +134,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
   }
 
   Future<void> _restoreOrCreateDraft() async {
-    final FeedbackDraftStore store = ref.read(feedbackDraftStoreProvider);
+    final FeedbackDraftStore store = _draftStore;
     try {
       final FeedbackDraftRecord? active = await store.active();
       if (!mounted) {
@@ -218,7 +219,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
       return;
     }
     final FeedbackDraftRecord record = _buildDraftRecord();
-    final FeedbackDraftStore store = ref.read(feedbackDraftStoreProvider);
+    final FeedbackDraftStore store = _draftStore;
     await store.upsert(record);
   }
 
@@ -227,7 +228,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     if (_loadingDraft || _disposed) {
       return;
     }
-    final FeedbackDraftStore store = ref.read(feedbackDraftStoreProvider);
+    final FeedbackDraftStore store = _draftStore;
     final FeedbackDraftRecord record = _buildDraftRecord();
     await store.upsert(record);
   }
@@ -244,7 +245,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
       _loadingDraft = true;
     });
     _autoSaveTimer?.cancel();
-    await applyNew(ref.read(feedbackDraftStoreProvider));
+    await applyNew(_draftStore);
     if (mounted) {
       setState(() => _loadingDraft = false);
     }
@@ -255,7 +256,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     if (!mounted) {
       return;
     }
-    final FeedbackDraftStore store = ref.read(feedbackDraftStoreProvider);
+    final FeedbackDraftStore store = _draftStore;
     final List<FeedbackDraftRecord> initialDrafts = await store.list();
     final String? initialActiveId = await store.activeId();
     if (!mounted) {
@@ -315,9 +316,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
               if (confirmed != true) {
                 return;
               }
-              final FeedbackDraftStore store = ref.read(
-                feedbackDraftStoreProvider,
-              );
+              final FeedbackDraftStore store = _draftStore;
               await store.delete(item.feedbackId);
               if (!mounted) {
                 return;
@@ -454,7 +453,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
       _showMessage('最多添加 ${FeedbackDraft.maxAttachments} 张图片');
       return;
     }
-    final FeedbackDraftStore store = ref.read(feedbackDraftStoreProvider);
+    final FeedbackDraftStore store = _draftStore;
     final String targetFeedbackId = _feedbackId;
     try {
       final List<FeedbackAttachment> picked = await ref
@@ -509,9 +508,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
       _draftAttachments = <FeedbackDraftAttachment>[..._draftAttachments]
         ..removeAt(index);
     });
-    await ref
-        .read(feedbackDraftStoreProvider)
-        .removeAttachment(_feedbackId, removed.cachedFileName);
+    await _draftStore.removeAttachment(_feedbackId, removed.cachedFileName);
     if (mounted) {
       await _saveCurrentDraftNow();
     }
@@ -678,7 +675,7 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     if (!mounted) {
       return;
     }
-    final FeedbackDraftStore store = ref.read(feedbackDraftStoreProvider);
+    final FeedbackDraftStore store = _draftStore;
     if (keep == true) {
       final FeedbackDraftRecord? existing = await store.load(
         package.feedbackId,
