@@ -718,6 +718,27 @@ void main() {
       expect(snapshot.appliedEventCount, 2);
     });
 
+    test(
+      '投影快照 currentSchemaVersion 为 10 且 schema_version 9 快照抛 FormatException',
+      () {
+        expect(LedgerProjectionSnapshot.currentSchemaVersion, 10);
+        expect(
+          () => LedgerProjectionSnapshot.fromJson(<String, Object?>{
+            'schema_version': 9,
+            'watermark': Hlc(
+              physical: 1000,
+              logical: 0,
+              deviceId: 'device-a',
+            ).toJson(),
+            'vector': <String, Object?>{'device-a': 2},
+            'applied_event_count': 2,
+            'state': <String, Object?>{},
+          }),
+          throwsFormatException,
+        );
+      },
+    );
+
     test('LedgerProjection 版本向量跳过、重复 ID 与未知班次', () {
       final projection = LedgerProjection();
       expect(projection.watermark, isNull);

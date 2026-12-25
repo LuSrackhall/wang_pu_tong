@@ -579,4 +579,102 @@ void main() {
       expect(views.first.status, SaleReturnStatus.returnable);
     });
   });
+
+  group('ReturnsRepository 已删除规格退货', () {
+    test('已删目标 commitReturn 抛 ReturnsException 并全部回滚（不手工 rebuild）', () {
+      final harness = _Harness();
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct(initialStock: 5);
+      final sale = harness.sell(product, qty: 1);
+      final ReturnableLine line = harness.returns
+          .saleView(sale.saleId)!
+          .lines
+          .single;
+      expect(line.line.stockUnitId, product.stockUnitId);
+
+      harness.store.appendNew(
+        storeId: 'store-test',
+        deviceId: 'device-test',
+        type: LedgerEventType.stockUnitDeleted.wireName,
+        payload: <String, Object?>{
+          'stock_unit_id': product.stockUnitId,
+          'reason': '误建/录入错误',
+          'operator_id': '店员',
+        },
+        now: DateTime.utc(2026, 3, 4, 12),
+      );
+      final int beforeTotal = harness.store
+          .eventsForDevice('device-test')
+          .length;
+      final int beforeReturn = harness.store
+          .eventsForDevice('device-test')
+          .where((event) => event.type == 'return.committed')
+          .length;
+      final int beforeMoved = harness.store
+          .eventsForDevice('device-test')
+          .where((event) => event.type == 'stock.moved')
+          .length;
+
+      Object? caught;
+      try {
+        harness.returns.commitReturn(
+          saleId: sale.saleId,
+          quantities: <String, num>{line.lineId: 1},
+          refundMethod: PaymentMethods.cash,
+          reason: '客户退货',
+          operatorId: '店员小王',
+          authorizedBy: '店长',
+          authorizationCode: '8888',
+        );
+      } on Object catch (error) {
+        caught = error;
+      }
+
+      expect(caught, isA<ReturnsException>());
+      final String message = (caught! as ReturnsException).message;
+      expect(message, contains('该商品规格已删除'));
+      expect(message, contains(product.name));
+
+      final events = harness.store.eventsForDevice('device-test');
+      expect(events.length, beforeTotal);
+      expect(
+        events.where((event) => event.type == 'return.committed').length,
+        beforeReturn,
+      );
+      expect(
+        events.where((event) => event.type == 'stock.moved').length,
+        beforeMoved,
+      );
+      expect(
+        SqliteProjectionStore(
+          harness.store,
+        ).restore().stockUnits.isDeleted(product.stockUnitId),
+        isTrue,
+      );
+
+      final SaleReturnView view = harness.returns.saleView(sale.saleId)!;
+      expect(view.lines.single.remainingQty, 1);
+      expect(view.lines.single.line.name, product.name);
+    });
+
+    test('未删除目标正常退货成功，历史销售行按 SaleLine 快照展示', () {
+      final harness = _Harness();
+      addTearDown(harness.store.database.dispose);
+      final product = harness.createProduct();
+      final sale = harness.sell(product, qty: 2);
+
+      final SaleReturnView before = harness.returns.saleView(sale.saleId)!;
+      expect(before.lines.single.line.stockUnitId, product.stockUnitId);
+      expect(before.lines.single.line.name, product.name);
+      expect(before.lines.single.remainingQty, 2);
+
+      final audit = _commit(harness, sale.saleId, product.productId, qty: 1);
+
+      expect(audit.total, Money.fromYuan(10));
+      final SaleReturnView after = harness.returns.saleView(sale.saleId)!;
+      expect(after.lines.single.line.name, product.name);
+      expect(after.lines.single.remainingQty, 1);
+      expect(after.returns, hasLength(1));
+    });
+  });
 }

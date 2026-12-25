@@ -140,6 +140,10 @@ final class InventoryProjection {
   final List<Map<String, Object?>> _purchaseEffects = <Map<String, Object?>>[];
   final List<InventoryConflictRecord> _conflicts = <InventoryConflictRecord>[];
 
+  bool Function(String stockUnitId)? isStockUnitDeleted;
+  bool Function(String sourceStockUnitId, String targetStockUnitId)?
+  hasActiveStockUnitPair;
+
   Map<String, num> get initialStock =>
       Map<String, num>.unmodifiable(_initialStock);
 
@@ -233,6 +237,17 @@ final class InventoryProjection {
       throw const FormatException(
         'stock.unpacked source and target stock unit must differ',
       );
+    }
+    final deletedChecker = isStockUnitDeleted;
+    if (deletedChecker != null &&
+        (deletedChecker(sourceStockUnitId) ||
+            deletedChecker(targetStockUnitId))) {
+      return;
+    }
+    final pairChecker = hasActiveStockUnitPair;
+    if (pairChecker != null &&
+        !pairChecker(sourceStockUnitId, targetStockUnitId)) {
+      return;
     }
     final num sourceAvailable = stockFor(sourceStockUnitId);
     if (sourceAvailable < 1) {

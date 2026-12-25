@@ -305,6 +305,9 @@ class SqliteProjectionStore {
       for (final record in projection.stockUnits.stockUnits.values) {
         _insertStockUnit(record);
       }
+      for (final record in projection.stockUnits.deletedStockUnits.values) {
+        _insertStockUnitDeleted(record);
+      }
       for (final record in projection.stockUnits.allPriceChanges) {
         _insertStockUnitPriceChange(record);
       }
@@ -373,6 +376,28 @@ INSERT INTO projection_stock_units (
         record.lastHlc?.physical,
         record.lastHlc?.logical,
         record.lastHlc?.deviceId,
+      ],
+    );
+  }
+
+  void _insertStockUnitDeleted(StockUnitDeletedRecord record) {
+    _db.execute(
+      '''
+INSERT INTO projection_stock_unit_deleted (
+  stock_unit_id, deleted_event_id, deleted_at_ms, reason, barcode, unit,
+  hlc_physical, hlc_logical, hlc_device_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+''',
+      <Object?>[
+        record.stockUnitId,
+        record.deletedEventId,
+        record.deletedAt.millisecondsSinceEpoch,
+        record.reason,
+        record.barcode,
+        record.unit,
+        record.hlc.physical,
+        record.hlc.logical,
+        record.hlc.deviceId,
       ],
     );
   }
@@ -686,6 +711,16 @@ FROM projection_stock_unpacks
         .toList(growable: false);
   }
 
+  /// 全部库存单位墓碑投影行，按 stock_unit_id 升序。
+  List<Map<String, Object?>> stockUnitDeletedRows() {
+    final rows = _db.select(
+      'SELECT * FROM projection_stock_unit_deleted ORDER BY stock_unit_id ASC',
+    );
+    return rows
+        .map((row) => Map<String, Object?>.from(row))
+        .toList(growable: false);
+  }
+
   /// 指定商品下的全部库存单位投影行。
   List<Map<String, Object?>> stockUnitsForProduct(String productId) {
     final rows = _db.select(
@@ -880,6 +915,7 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value
 
   static const List<String> _projectionTables = <String>[
     'projection_stock_units',
+    'projection_stock_unit_deleted',
     'projection_stock_unit_price_history',
     'projection_stock_unit_pairs',
     'projection_stock_unpacks',
@@ -920,6 +956,20 @@ CREATE TABLE IF NOT EXISTS projection_stock_units (
     'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_product ON projection_stock_units (product_id)',
     'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_barcode ON projection_stock_units (barcode)',
     'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_group ON projection_stock_units (group_id)',
+    '''
+CREATE TABLE IF NOT EXISTS projection_stock_unit_deleted (
+  stock_unit_id TEXT NOT NULL PRIMARY KEY,
+  deleted_event_id TEXT NOT NULL,
+  deleted_at_ms INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  barcode TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  hlc_physical INTEGER NOT NULL,
+  hlc_logical INTEGER NOT NULL,
+  hlc_device_id TEXT NOT NULL
+) WITHOUT ROWID
+''',
+    'CREATE INDEX IF NOT EXISTS idx_projection_stock_unit_deleted_barcode ON projection_stock_unit_deleted (barcode)',
     '''
 CREATE TABLE IF NOT EXISTS projection_stock_unit_price_history (
   event_id TEXT NOT NULL PRIMARY KEY,

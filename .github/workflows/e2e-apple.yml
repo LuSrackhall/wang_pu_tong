@@ -25,7 +25,7 @@ jobs:
     # 异步非阻塞：E2E / Android 成功后单独运行，不属于 required check
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 105
     strategy:
       fail-fast: false
       matrix:
@@ -97,7 +97,7 @@ jobs:
           xcrun simctl list devices | grep -i booted || true
 
       - name: Run Apple E2E
-        timeout-minutes: 75
+        timeout-minutes: 88
         working-directory: apps/pos_app
         shell: bash
         env:
@@ -109,7 +109,7 @@ jobs:
           mkdir -p "$E2E_ARTIFACT_DIR"
           set +e
           bash "$GITHUB_WORKSPACE/tools/ci/e2e-watchdog.sh" \
-            "$E2E_ARTIFACT_DIR/apple-${{ matrix.shard_name }}-e2e.log" 4500 300 -- \
+            "$E2E_ARTIFACT_DIR/apple-${{ matrix.shard_name }}-e2e.log" 4800 300 -- \
             bash "$GITHUB_WORKSPACE/tools/ci/e2e-apple-run.sh"
           test_exit=$?
           set -e

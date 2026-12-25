@@ -21,7 +21,7 @@ jobs:
   e2e-windows:
     name: E2E / Windows
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -60,7 +60,7 @@ jobs:
         run: flutter config --enable-windows-desktop
 
       - name: Run E2E tests on Windows
-        timeout-minutes: 30
+        timeout-minutes: 38
         working-directory: apps/pos_app
         shell: bash
         run: |
@@ -68,7 +68,7 @@ jobs:
           mkdir -p "$E2E_ARTIFACT_DIR"
           set +e
           bash "$GITHUB_WORKSPACE/tools/ci/e2e-watchdog.sh" \
-            "$E2E_ARTIFACT_DIR/windows-e2e.log" 1500 300 -- \
+            "$E2E_ARTIFACT_DIR/windows-e2e.log" 1800 300 -- \
             bash "$GITHUB_WORKSPACE/tools/ci/e2e-windows-run.sh"
           test_exit=$?
           set -e

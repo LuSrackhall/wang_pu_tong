@@ -91,6 +91,7 @@ final class LedgerImporter {
     required this.target,
     this.batchRecorder,
     this.expectedStoreId,
+    this.decodeEvent = LedgerEvent.fromJson,
   });
 
   final ImportTarget target;
@@ -100,6 +101,9 @@ final class LedgerImporter {
 
   /// 本地店铺 ID；非空时与导出 manifest 的店铺不一致会直接拒绝整包。
   final String? expectedStoreId;
+
+  /// 事件解码器；默认 [LedgerEvent.fromJson]，测试可注入旧端解码器。
+  final LedgerEvent Function(Map<String, Object?>) decodeEvent;
 
   /// 导入 [bundle] 并返回批次报告。
   ///
@@ -178,7 +182,7 @@ final class LedgerImporter {
 
       final LedgerEvent event;
       try {
-        event = LedgerEvent.fromJson(raw);
+        event = decodeEvent(raw);
       } on FormatException catch (error) {
         rejections.add(
           ImportRejection(

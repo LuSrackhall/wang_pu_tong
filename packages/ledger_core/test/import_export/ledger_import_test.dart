@@ -215,7 +215,132 @@ void main() {
       expect(first.batchId, startsWith('import-'));
       expect(second.batchId, first.batchId);
     });
+
+    test('旧端解码器注入：deleted 记为 malformedEvent 且只导入 created', () {
+      final created = _stockUnitCreatedEvent(ordinal: 601, seq: 1);
+      final deleted = _stockUnitDeletedEvent(ordinal: 602, seq: 2);
+      final bundle = LedgerExportBundle.create(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        events: <DomainEvent>[created, deleted],
+        exportedAt: DateTime.utc(2026, 2, 2),
+      );
+      final roundTrip = LedgerExportBundle.fromJson(bundle.toJson());
+
+      final target = SimulatedLedger();
+      final report = LedgerImporter(
+        target: target,
+        decodeEvent: decodeAsLegacyPeer,
+      ).import(roundTrip);
+
+      expect(report.totalEvents, 2);
+      expect(report.importedEvents, 1);
+      expect(report.rejectedEvents, 1);
+      expect(report.rejections, hasLength(1));
+      expect(report.rejections.single.eventId, deleted.eventId);
+      expect(
+        report.rejections.single.reason,
+        ImportRejectionReason.malformedEvent,
+      );
+      expect(target.existingEventIds(<String>[deleted.eventId]), isEmpty);
+      expect(target.existingEventIds(<String>[created.eventId]), <String>{
+        created.eventId,
+      });
+      final projection = LedgerProjection.rebuild(target.allEvents());
+      expect(projection.stockUnits.isDeleted('stock-unit-9'), isFalse);
+      expect(projection.stockUnits.stockUnit('stock-unit-9'), isNotNull);
+    });
+
+    test('双新端导出/导入后墓碑生效且原条码可重新建档', () {
+      final created = _stockUnitCreatedEvent(ordinal: 611, seq: 1);
+      final deleted = _stockUnitDeletedEvent(ordinal: 612, seq: 2);
+      final bundle = LedgerExporter(storeId: 'store-1', deviceId: 'device-a')
+          .export(<DomainEvent>[
+            created,
+            deleted,
+          ], exportedAt: DateTime.utc(2026, 2, 2));
+
+      final target = SimulatedLedger();
+      final report = LedgerImporter(target: target).import(bundle);
+
+      expect(report.complete, isTrue);
+      expect(report.importedEvents, 2);
+      var projection = LedgerProjection.rebuild(target.allEvents());
+      expect(projection.stockUnits.isDeleted('stock-unit-9'), isTrue);
+      expect(projection.stockUnits.stockUnit('stock-unit-9'), isNull);
+      expect(
+        projection.stockUnits.deletedTombstone('stock-unit-9')!.barcode,
+        '6900000000009',
+      );
+
+      final restored = LedgerProjection.fromSnapshot(
+        LedgerProjectionSnapshot.fromJson(projection.snapshot().toJson()),
+      );
+      expect(restored.stockUnits.isDeleted('stock-unit-9'), isTrue);
+      expect(restored.stockUnits.stockUnit('stock-unit-9'), isNull);
+
+      final recreated = _stockUnitCreatedEvent(
+        ordinal: 613,
+        seq: 3,
+        stockUnitId: 'stock-unit-10',
+      );
+      projection = LedgerProjection.rebuild(<LedgerEvent>[
+        ...target.allEvents(),
+        recreated,
+      ]);
+      expect(projection.stockUnits.stockUnit('stock-unit-10'), isNotNull);
+      expect(projection.stockUnits.isDeleted('stock-unit-9'), isTrue);
+    });
   });
+}
+
+LedgerEvent _stockUnitCreatedEvent({
+  required int ordinal,
+  required int seq,
+  String stockUnitId = 'stock-unit-9',
+  String barcode = '6900000000009',
+}) {
+  return buildEvent(
+    ordinal: ordinal,
+    seq: seq,
+    type: 'stock.unit.created',
+    payload: <String, Object?>{
+      'stock_unit_id': stockUnitId,
+      'product_id': 'product-9',
+      'name': '测试商品',
+      'category': '测试分类',
+      'barcode': barcode,
+      'unit': '件',
+      'price_cents': 500,
+      'operator_id': 'op-1',
+    },
+    occurredAt: DateTime.utc(2026, 2, 1, 8).add(Duration(seconds: ordinal)),
+  );
+}
+
+LedgerEvent _stockUnitDeletedEvent({
+  required int ordinal,
+  required int seq,
+  String stockUnitId = 'stock-unit-9',
+}) {
+  return buildEvent(
+    ordinal: ordinal,
+    seq: seq,
+    type: 'stock.unit.deleted',
+    payload: <String, Object?>{
+      'stock_unit_id': stockUnitId,
+      'reason': '误建',
+      'operator_id': 'op-1',
+    },
+    occurredAt: DateTime.utc(2026, 2, 1, 8).add(Duration(seconds: ordinal)),
+  );
+}
+
+LedgerEvent decodeAsLegacyPeer(Map<String, Object?> raw) {
+  if (raw['type'] == 'stock.unit.deleted') {
+    throw UnknownEventTypeException('stock.unit.deleted');
+  }
+  return LedgerEvent.fromJson(raw);
 }
 
 final class _RecordedBatch {

@@ -3,9 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
+import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/products/data/product_repository_provider.dart';
+import 'package:pos_app/features/products/product_detail_page.dart';
+import 'package:pos_app/features/products/product_editor_page.dart';
+import 'package:pos_app/features/products/products_page.dart';
+import 'package:pos_app/features/scanner/barcode_scan_capability.dart';
 import 'package:pos_app/features/stock/data/stock_repository.dart';
 import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
 import 'package:pos_app/features/stock/stock_unit_page.dart';
@@ -37,6 +42,37 @@ void main() {
   tearDown(() {
     store.database.dispose();
   });
+
+  Future<void> pumpStockUnitPage(WidgetTester tester, String productId) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          productRepositoryProvider.overrideWith((Ref ref) async => products),
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+        ],
+        child: MaterialApp(home: StockUnitPage(productId: productId)),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> pumpProductsPage(WidgetTester tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          productRepositoryProvider.overrideWith((Ref ref) async => products),
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+          barcodeScanPlatformProvider.overrideWithValue(
+            const BarcodeScanPlatform(),
+          ),
+        ],
+        child: const MaterialApp(home: ProductsPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
 
   testWidgets('规格页展示一货多码规格与这箱可拆成什么', (WidgetTester tester) async {
     final product = products.createProduct(
@@ -566,5 +602,304 @@ void main() {
           .active,
       isTrue,
     );
+  });
+
+  testWidgets('规格卡「删除」按钮位于「停用」旁，弹窗展示条码、单位、售价与不可恢复文案', (
+    WidgetTester tester,
+  ) async {
+    final product = products.createProduct(
+      sku: 'SKU-DELETE-DIALOG',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    await pumpStockUnitPage(tester, product.productId);
+
+    final Finder deleteButton = find.byKey(
+      ValueKey<String>('stock-unit-delete-${product.stockUnitId}'),
+    );
+    expect(deleteButton, findsOneWidget);
+    expect(
+      find.byKey(ValueKey<String>('stock-unit-toggle-${product.stockUnitId}')),
+      findsOneWidget,
+    );
+
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+
+    final Finder dialog = find.byKey(
+      const ValueKey<String>('stock-unit-delete-dialog'),
+    );
+    expect(dialog, findsOneWidget);
+    expect(find.text('确认删除规格'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: dialog,
+        matching: find.text('条码 SKU-DELETE-DIALOG · 瓶'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('售价 ¥3.50')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.textContaining('彻底删除')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.textContaining('不可恢复')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.textContaining('历史流水保留')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.textContaining('原条码')),
+      findsOneWidget,
+    );
+    expect(find.text('取消'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('stock-unit-delete-confirm')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    expect(deleteButton, findsOneWidget);
+  });
+
+  testWidgets('确认删除成功后规格卡消失且仓库投影 isDeleted 为 true', (
+    WidgetTester tester,
+  ) async {
+    final product = products.createProduct(
+      sku: 'SKU-DELETE-OK',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    await pumpStockUnitPage(tester, product.productId);
+
+    await tester.tap(
+      find.byKey(ValueKey<String>('stock-unit-delete-${product.stockUnitId}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unit-delete-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(ValueKey<String>('stock-unit-card-${product.stockUnitId}')),
+      findsNothing,
+    );
+    expect(
+      SqliteProjectionStore(
+        store,
+      ).restore().stockUnits.isDeleted(product.stockUnitId),
+      isTrue,
+    );
+    expect(find.text('该商品规格已删除或暂无规格'), findsOneWidget);
+  });
+
+  testWidgets('有库存规格删除被拒：显示 stock-unit-delete-error SnackBar 且规格卡仍在', (
+    WidgetTester tester,
+  ) async {
+    final product = products.createProduct(
+      sku: 'SKU-DELETE-BLOCKED',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+      initialStock: 5,
+    );
+    await pumpStockUnitPage(tester, product.productId);
+    final int before = store.eventsForDevice('device-test').length;
+
+    await tester.tap(
+      find.byKey(ValueKey<String>('stock-unit-delete-${product.stockUnitId}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unit-delete-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('stock-unit-delete-error')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('该规格暂不能删除'), findsOneWidget);
+    expect(find.textContaining('当前库存余额不为 0'), findsOneWidget);
+    expect(find.textContaining('请先改用「停用」'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey<String>('stock-unit-card-${product.stockUnitId}')),
+      findsOneWidget,
+    );
+    expect(store.eventsForDevice('device-test').length, before);
+    expect(
+      store
+          .eventsForDevice('device-test')
+          .where((event) => event.type == 'stock.unit.deleted'),
+      isEmpty,
+    );
+  });
+
+  testWidgets(
+    '真实 push 链路：ProductsPage→ProductDetailPage→StockUnitPage 删除唯一规格回商品列表',
+    (WidgetTester tester) async {
+      final product = products.createProduct(
+        sku: 'SKU-DELETE-NAV-1',
+        name: '可口可乐',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: Money.fromYuan(3.5),
+      );
+      await pumpProductsPage(tester);
+
+      await tester.tap(
+        find.byKey(ValueKey<String>('product-tile-${product.stockUnitId}')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ProductDetailPage), findsOneWidget);
+      expect(
+        find.byWidgetPredicate((Widget widget) {
+          final Key? key = widget.key;
+          return key is ValueKey<String> &&
+              key.value.startsWith('stock-unit-delete-');
+        }),
+        findsNothing,
+      );
+      expect(
+        find.byKey(
+          ValueKey<String>('product-stock-unit-toggle-${product.stockUnitId}'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('product-stock-units-manage')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(StockUnitPage), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(
+          ValueKey<String>('stock-unit-delete-${product.stockUnitId}'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('stock-unit-delete-confirm')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StockUnitPage), findsNothing);
+      expect(find.byType(ProductDetailPage), findsNothing);
+      expect(find.text('商品不存在或已被移除'), findsNothing);
+      expect(find.byType(ProductsPage), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('product-refresh')),
+        findsOneWidget,
+      );
+      expect(find.text('暂无商品'), findsOneWidget);
+      expect(
+        find.byKey(ValueKey<String>('product-tile-${product.stockUnitId}')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    '真实 push 链路：ProductDetailPage→ProductEditorPage→StockUnitPage 删除唯一规格回商品列表',
+    (WidgetTester tester) async {
+      final product = products.createProduct(
+        sku: 'SKU-DELETE-NAV-2',
+        name: '可口可乐',
+        category: '饮料',
+        unit: '瓶',
+        initialPrice: Money.fromYuan(3.5),
+      );
+      await pumpProductsPage(tester);
+
+      await tester.tap(
+        find.byKey(ValueKey<String>('product-tile-${product.stockUnitId}')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('product-edit')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProductEditorPage), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('product-stock-units-manage')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('product-stock-units-manage')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(StockUnitPage), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(
+          ValueKey<String>('stock-unit-delete-${product.stockUnitId}'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('stock-unit-delete-confirm')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(StockUnitPage), findsNothing);
+      expect(find.byType(ProductEditorPage), findsNothing);
+      expect(find.byType(ProductDetailPage), findsNothing);
+      expect(find.text('商品不存在或已被移除'), findsNothing);
+      expect(find.byType(ProductsPage), findsOneWidget);
+      expect(find.text('暂无商品'), findsOneWidget);
+    },
+  );
+
+  testWidgets('多规格商品删一条后仍留在 StockUnitPage，剩余规格卡可见', (
+    WidgetTester tester,
+  ) async {
+    final product = products.createProduct(
+      sku: 'SKU-DELETE-MULTI',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final box = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'SKU-DELETE-MULTI-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    await pumpStockUnitPage(tester, product.productId);
+
+    await tester.tap(
+      find.byKey(ValueKey<String>('stock-unit-delete-${box.stockUnitId}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unit-delete-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(StockUnitPage), findsOneWidget);
+    expect(
+      find.byKey(ValueKey<String>('stock-unit-card-${box.stockUnitId}')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(ValueKey<String>('stock-unit-card-${product.stockUnitId}')),
+      findsOneWidget,
+    );
+    expect(find.text('已删除规格，可用原条码重新建档'), findsOneWidget);
   });
 }

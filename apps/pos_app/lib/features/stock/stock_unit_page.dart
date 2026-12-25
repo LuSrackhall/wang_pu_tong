@@ -3,10 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
+import '../products/application/product_catalog_controller.dart';
 import '../products/product_formatters.dart';
 import 'application/stock_controller.dart';
 import 'application/stock_unit_pair_suggestion.dart';
+import 'data/stock_repository.dart';
 import 'link_existing_stock_units_dialog.dart';
+
+const String stockUnitProductDeletedRouteResult = 'stock-unit-product-deleted';
 
 /// 规格与拆箱搭配页：条码、单位、售价、启停与关联规格。
 class StockUnitPage extends ConsumerWidget {
@@ -33,16 +37,41 @@ class StockUnitPage extends ConsumerWidget {
             child: Text('规格加载失败：$error', textAlign: TextAlign.center),
           ),
         ),
-        data: (List<StockUnitRecord> list) => ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-          children: <Widget>[
-            for (final StockUnitRecord unit in list) _StockUnitCard(unit: unit),
-            const Divider(height: 32),
-            _buildGroupSection(context, ref, list),
-            const Divider(height: 32),
-            _buildPairSection(context, ref, list, pairs),
-          ],
-        ),
+        data: (List<StockUnitRecord> list) {
+          if (list.isEmpty) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Text('该商品规格已删除或暂无规格'),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    key: const ValueKey<String>('stock-unit-empty-back-button'),
+                    onPressed: () {
+                      if (Navigator.of(context).canPop()) {
+                        Navigator.of(
+                          context,
+                        ).pop(stockUnitProductDeletedRouteResult);
+                      }
+                    },
+                    child: const Text('返回'),
+                  ),
+                ],
+              ),
+            );
+          }
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            children: <Widget>[
+              for (final StockUnitRecord unit in list)
+                _StockUnitCard(unit: unit),
+              const Divider(height: 32),
+              _buildGroupSection(context, ref, list),
+              const Divider(height: 32),
+              _buildPairSection(context, ref, list, pairs),
+            ],
+          );
+        },
       ),
       floatingActionButton: FloatingActionButton.extended(
         key: const ValueKey<String>('stock-unit-add-button'),
@@ -344,6 +373,11 @@ class _StockUnitCard extends ConsumerWidget {
               onPressed: () => _toggleActive(context, ref),
               child: Text(unit.active ? '停用' : '启用'),
             ),
+            TextButton(
+              key: ValueKey<String>('stock-unit-delete-${unit.stockUnitId}'),
+              onPressed: () => _confirmDelete(context, ref),
+              child: const Text('删除'),
+            ),
           ],
         ),
       ),
@@ -390,6 +424,74 @@ class _StockUnitCard extends ConsumerWidget {
           context,
         ).showSnackBar(SnackBar(content: Text('操作失败：$error')));
       }
+    }
+  }
+
+  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        key: const ValueKey<String>('stock-unit-delete-dialog'),
+        title: const Text('确认删除规格'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text('条码 ${unit.barcode} · ${unit.unit}'),
+            const SizedBox(height: 4),
+            Text('售价 ${formatMoney(unit.price)}'),
+            const SizedBox(height: 12),
+            const Text('彻底删除后不可恢复，历史流水保留；删除后可用原条码重新建档。'),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const ValueKey<String>('stock-unit-delete-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('确认删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    try {
+      await ref.read(stockProvider.notifier).deleteStockUnit(unit.stockUnitId);
+    } on StockUnitDeletionException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error.message,
+              key: const ValueKey<String>('stock-unit-delete-error'),
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    ref.invalidate(stockProvider);
+    ref.invalidate(productCatalogProvider);
+    ref.invalidate(stockUnitsProvider(unit.productId));
+    final List<StockUnitRecord> remaining = await ref.read(
+      stockUnitsProvider(unit.productId).future,
+    );
+    if (!context.mounted) {
+      return;
+    }
+    if (remaining.isEmpty) {
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(stockUnitProductDeletedRouteResult);
+      }
+    } else {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已删除规格，可用原条码重新建档')));
     }
   }
 }

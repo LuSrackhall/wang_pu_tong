@@ -193,6 +193,49 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('stock.unit.deleted 的 wireName 与 schema v1 三必填字段校验', () {
+      expect(LedgerEventType.stockUnitDeleted.wireName, 'stock.unit.deleted');
+      expect(LedgerEventType.stockUnitDeleted.schemaVersion, 1);
+      expect(
+        EventSchemaRegistry.schemaFor(
+          LedgerEventType.stockUnitDeleted,
+        ).fields.keys,
+        containsAll(<String>['stock_unit_id', 'reason', 'operator_id']),
+      );
+
+      final valid = <String, Object?>{
+        'stock_unit_id': 'su-1',
+        'reason': '误建/录入错误',
+        'operator_id': 'op-1',
+      };
+      expect(
+        () => EventSchemaRegistry.validatePayload(
+          LedgerEventType.stockUnitDeleted,
+          valid,
+        ),
+        returnsNormally,
+      );
+      for (final field in <String>['stock_unit_id', 'reason', 'operator_id']) {
+        final missing = Map<String, Object?>.from(valid)..remove(field);
+        expect(
+          () => EventSchemaRegistry.validatePayload(
+            LedgerEventType.stockUnitDeleted,
+            missing,
+          ),
+          throwsFormatException,
+          reason: '缺少 $field',
+        );
+      }
+    });
+
+    test('product.deleted 不是已知事件类型', () {
+      expect(LedgerEventType.tryParse('product.deleted'), isNull);
+      expect(
+        () => LedgerEventType.parse('product.deleted'),
+        throwsA(isA<UnknownEventTypeException>()),
+      );
+    });
   });
 
   group('LedgerEvent 序列化', () {
@@ -464,6 +507,11 @@ const Map<String, Map<String, Object?>> _validPayloads =
       'stock.unit.deactivated': <String, Object?>{
         'stock_unit_id': 'stock-unit-1',
         'reason': '不再销售',
+      },
+      'stock.unit.deleted': <String, Object?>{
+        'stock_unit_id': 'stock-unit-1',
+        'reason': '误建/录入错误',
+        'operator_id': 'operator-1',
       },
       'stock.unit.pair.created': <String, Object?>{
         'pair_id': 'pair-1',

@@ -217,6 +217,53 @@ final class StockUnitRecord {
   }
 }
 
+/// 库存单位删除墓碑：记录被删除库存单位的删除事件、时间与原因。
+final class StockUnitDeletedRecord {
+  const StockUnitDeletedRecord({
+    required this.stockUnitId,
+    required this.deletedEventId,
+    required this.hlc,
+    required this.deletedAt,
+    required this.reason,
+    required this.barcode,
+    required this.unit,
+  });
+
+  final String stockUnitId;
+  final String deletedEventId;
+  final Hlc hlc;
+  final DateTime deletedAt;
+  final String reason;
+  final String barcode;
+  final String unit;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'stock_unit_id': stockUnitId,
+    'deleted_event_id': deletedEventId,
+    'hlc': hlc.toJson(),
+    'deleted_at': deletedAt.toUtc().toIso8601String(),
+    'reason': reason,
+    'barcode': barcode,
+    'unit': unit,
+  };
+
+  factory StockUnitDeletedRecord.fromJson(Map<String, Object?> json) {
+    final hlcJson = json['hlc'];
+    if (hlcJson is! Map) {
+      throw const FormatException('stock unit deleted hlc must be a map');
+    }
+    return StockUnitDeletedRecord(
+      stockUnitId: projectionString(json, 'stock_unit_id'),
+      deletedEventId: projectionString(json, 'deleted_event_id'),
+      hlc: Hlc.fromJson(Map<String, Object?>.from(hlcJson)),
+      deletedAt: DateTime.parse(projectionString(json, 'deleted_at')).toUtc(),
+      reason: projectionString(json, 'reason'),
+      barcode: projectionString(json, 'barcode'),
+      unit: projectionString(json, 'unit'),
+    );
+  }
+}
+
 /// 可拆配对投影记录：源库存单位 → 目标库存单位。
 final class StockUnitPairRecord {
   StockUnitPairRecord._({
@@ -383,9 +430,20 @@ final class StockUnitProjection {
   final Map<String, StockUnpackRecord> _unpacks = <String, StockUnpackRecord>{};
   final Map<String, List<StockUnitPriceChangeRecord>> _priceHistory =
       <String, List<StockUnitPriceChangeRecord>>{};
+  final Map<String, StockUnitDeletedRecord> _deletedStockUnits =
+      <String, StockUnitDeletedRecord>{};
 
   Map<String, StockUnitRecord> get stockUnits =>
       Map<String, StockUnitRecord>.unmodifiable(_stockUnits);
+
+  Map<String, StockUnitDeletedRecord> get deletedStockUnits =>
+      Map<String, StockUnitDeletedRecord>.unmodifiable(_deletedStockUnits);
+
+  bool isDeleted(String stockUnitId) =>
+      _deletedStockUnits.containsKey(stockUnitId);
+
+  StockUnitDeletedRecord? deletedTombstone(String stockUnitId) =>
+      _deletedStockUnits[stockUnitId];
 
   Map<String, StockUnitPairRecord> get pairs =>
       Map<String, StockUnitPairRecord>.unmodifiable(_pairs);
@@ -532,6 +590,8 @@ final class StockUnitProjection {
         _applyDeactivated(event);
       case 'stock.unit.reactivated':
         _applyReactivated(event);
+      case 'stock.unit.deleted':
+        _applyDeleted(event);
       case 'stock.unit.pair.created':
         _applyPairCreated(event);
       case 'stock.unit.pair.removed':
@@ -548,6 +608,9 @@ final class StockUnitProjection {
   void _applyCreated(DomainEvent event) {
     final payload = event.payload;
     final stockUnitId = projectionString(payload, 'stock_unit_id');
+    if (_deletedStockUnits.containsKey(stockUnitId)) {
+      return;
+    }
     final productId = projectionString(payload, 'product_id');
     final name = projectionString(payload, 'name').trim();
     final category = projectionString(payload, 'category').trim();
@@ -695,6 +758,36 @@ final class StockUnitProjection {
     record._observe(event.hlc);
   }
 
+  void _applyDeleted(DomainEvent event) {
+    final payload = event.payload;
+    final id = projectionString(payload, 'stock_unit_id');
+    final reason = projectionString(payload, 'reason');
+    final existing = _deletedStockUnits[id];
+    if (existing != null &&
+        _compareHlcThenEventId(
+              existing.hlc,
+              existing.deletedEventId,
+              event.hlc,
+              event.eventId,
+            ) <=
+            0) {
+      return;
+    }
+    final removed = _stockUnits.remove(id);
+    _deletedStockUnits[id] = StockUnitDeletedRecord(
+      stockUnitId: id,
+      deletedEventId: event.eventId,
+      hlc: event.hlc,
+      deletedAt: event.occurredAt,
+      reason: reason,
+      barcode: removed?.barcode ?? '',
+      unit: removed?.unit ?? '',
+    );
+    _pairs.removeWhere(
+      (_, pair) => pair.sourceStockUnitId == id || pair.targetStockUnitId == id,
+    );
+  }
+
   void _applyPairCreated(DomainEvent event) {
     final payload = event.payload;
     final pairId = projectionString(payload, 'pair_id');
@@ -706,10 +799,14 @@ final class StockUnitProjection {
     if (sourceStockUnitId == targetStockUnitId) {
       throw const StockUnitPairException('可拆配对的源库存单位与目标库存单位不能相同');
     }
+    if (_deletedStockUnits.containsKey(sourceStockUnitId) ||
+        _deletedStockUnits.containsKey(targetStockUnitId)) {
+      return;
+    }
     final source = _stockUnits[sourceStockUnitId];
     final target = _stockUnits[targetStockUnitId];
     if (source == null || target == null) {
-      throw const StockUnitPairException('可拆配对的库存单位不存在');
+      return;
     }
     if (source.productId != target.productId) {
       throw const StockUnitPairException('可拆配对仅限同一商品，跨商品不允许');
@@ -749,10 +846,11 @@ final class StockUnitProjection {
         'stock.unit.group.joined group_id must not be empty',
       );
     }
-    final record = _stockUnits[stockUnitId];
-    if (record == null) {
-      throw const StockUnitGroupException('同款组加入的库存单位不存在');
+    if (_deletedStockUnits.containsKey(stockUnitId) ||
+        !_stockUnits.containsKey(stockUnitId)) {
+      return;
     }
+    final record = _stockUnits[stockUnitId]!;
     final existingVersion = record.fieldVersions['group_id'];
     if (existingVersion != null && event.hlc.compareTo(existingVersion) <= 0) {
       return;
@@ -807,6 +905,13 @@ final class StockUnitProjection {
         'stock.unpacked source and target stock unit must differ',
       );
     }
+    if (isDeleted(sourceStockUnitId) || isDeleted(targetStockUnitId)) {
+      return;
+    }
+    if (!_stockUnits.containsKey(sourceStockUnitId) ||
+        !_stockUnits.containsKey(targetStockUnitId)) {
+      return;
+    }
     if (!hasActivePair(sourceStockUnitId, targetStockUnitId)) {
       throw const StockUnitPairException('只有 active 的可拆配对存在才允许 stock.unpacked');
     }
@@ -832,6 +937,9 @@ final class StockUnitProjection {
     'stock_units': <Object?>[
       for (final record in _stockUnits.values) record.toJson(),
     ],
+    'stock_unit_deleted': <Object?>[
+      for (final record in _deletedStockUnits.values) record.toJson(),
+    ],
     'stock_unit_pairs': <Object?>[
       for (final record in _pairs.values) record.toJson(),
     ],
@@ -854,6 +962,19 @@ final class StockUnitProjection {
         }
         final record = StockUnitRecord.fromJson(Map<String, Object?>.from(raw));
         projection._stockUnits[record.stockUnitId] = record;
+      }
+    }
+    final deletedJson = json['stock_unit_deleted'];
+    if (deletedJson is List) {
+      for (final raw in deletedJson) {
+        if (raw is! Map) {
+          continue;
+        }
+        final record = StockUnitDeletedRecord.fromJson(
+          Map<String, Object?>.from(raw),
+        );
+        projection._deletedStockUnits[record.stockUnitId] = record;
+        projection._stockUnits.remove(record.stockUnitId);
       }
     }
     final pairsJson = json['stock_unit_pairs'];
@@ -899,4 +1020,17 @@ final class StockUnitProjection {
     }
     return projection;
   }
+}
+
+int _compareHlcThenEventId(
+  Hlc aHlc,
+  String aEventId,
+  Hlc bHlc,
+  String bEventId,
+) {
+  final hlcOrder = aHlc.compareTo(bHlc);
+  if (hlcOrder != 0) {
+    return hlcOrder;
+  }
+  return aEventId.compareTo(bEventId);
 }

@@ -55,7 +55,10 @@ final class LedgerProjection {
     required this.shifts,
     required this.purchases,
     required this.settings,
-  });
+  }) {
+    inventory.isStockUnitDeleted = stockUnits.isDeleted;
+    inventory.hasActiveStockUnitPair = stockUnits.hasActivePair;
+  }
 
   final ProductProjection products;
   final StockUnitProjection stockUnits;

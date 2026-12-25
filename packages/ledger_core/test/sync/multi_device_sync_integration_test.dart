@@ -315,7 +315,102 @@ void main() {
       expect(replay.passed, isFalse);
       expect(replay.failure!.invariant, report.failure!.invariant);
     });
+
+    test('多设备乱序同步后墓碑与目录一致', () async {
+      final first = MemorySyncLedger(storeId: 'store-1', deviceId: 'device-01');
+      final second = MemorySyncLedger(
+        storeId: 'store-1',
+        deviceId: 'device-02',
+      );
+
+      final createdA = buildStockUnitCreatedEvent(
+        deviceId: 'device-01',
+        seq: 1,
+        order: 1,
+        stockUnitId: 'su-a',
+        barcode: '6900000000002',
+      );
+      final deletedA = buildStockUnitDeletedEvent(
+        deviceId: 'device-01',
+        seq: 2,
+        order: 2,
+        stockUnitId: 'su-a',
+      );
+      final createdB = buildStockUnitCreatedEvent(
+        deviceId: 'device-02',
+        seq: 1,
+        order: 3,
+        stockUnitId: 'su-b',
+        barcode: '6900000000002',
+      );
+      first.appendBatch(<LedgerEvent>[createdA, deletedA]);
+      second.appendBatch(<LedgerEvent>[createdB]);
+
+      final pair = MemoryChannelPair();
+      final serverFuture = SyncServerSession(
+        ledger: first,
+        batchSize: 1,
+        timeout: const Duration(seconds: 10),
+        snapshotPolicy: SyncSnapshotPolicy.disabled,
+      ).serve(pair.server);
+      final result = await SyncClient(
+        ledger: second,
+        batchSize: 1,
+        timeout: const Duration(seconds: 10),
+      ).sync(ReorderingReceiveChannel(pair.client));
+      await serverFuture;
+
+      expect(result.complete, isTrue);
+      for (final ledger in <MemorySyncLedger>[first, second]) {
+        expect(ledger.projection.stockUnits.isDeleted('su-a'), isTrue);
+        expect(ledger.projection.stockUnits.stockUnit('su-a'), isNull);
+        expect(ledger.projection.stockUnits.stockUnit('su-b'), isNotNull);
+      }
+      expect(projectionFingerprint(first), projectionFingerprint(second));
+    });
+
+    test('旧端解码器注入：unsupportedEventType 拒收后目标端目录不被部分污染', () {
+      final created = buildStockUnitCreatedEvent(
+        deviceId: 'device-01',
+        seq: 1,
+        order: 1,
+        stockUnitId: 'su-1',
+      );
+      final deleted = buildStockUnitDeletedEvent(
+        deviceId: 'device-01',
+        seq: 2,
+        order: 2,
+        stockUnitId: 'su-1',
+      );
+
+      final result = validateIncomingEvents(
+        <Map<String, Object?>>[created.toJson(), deleted.toJson()],
+        storeId: 'store-1',
+        decodeEvent: decodeAsLegacyPeer,
+      );
+
+      expect(result.accepted.map((event) => event.eventId), <String>[
+        created.eventId,
+      ]);
+      expect(result.rejected, hasLength(1));
+      expect(
+        result.rejected.single.code,
+        SyncErrorCode.unsupportedEventType.wireName,
+      );
+
+      final projection = LedgerProjection.rebuild(result.accepted);
+      expect(projection.stockUnits.stockUnit('su-1'), isNotNull);
+      expect(projection.stockUnits.isDeleted('su-1'), isFalse);
+      expect(projection.stockUnits.deletedStockUnits, isEmpty);
+    });
   });
+}
+
+LedgerEvent decodeAsLegacyPeer(Map<String, Object?> raw) {
+  if (raw['type'] == 'stock.unit.deleted') {
+    throw UnknownEventTypeException('stock.unit.deleted');
+  }
+  return LedgerEvent.fromJson(raw);
 }
 
 String _failureReason(SyncSimulationReport report) {

@@ -455,7 +455,7 @@ INSERT INTO events (
     );
   });
 
-  test('v5 旧库升 v6：无数据迁移，整库重置为新基线并幂等', () {
+  test('v5 旧库升级到当前版本：无数据迁移，整库重置为新基线并幂等', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.dispose);
     migrateLedgerDatabase(db, targetVersion: 5);
@@ -489,7 +489,7 @@ CREATE TABLE IF NOT EXISTS projection_stock_units (
 
     final store = SqliteEventStore(db);
     expect(db.userVersion, ledgerSchemaVersion);
-    expect(ledgerSchemaVersion, 6);
+    expect(ledgerSchemaVersion, 7);
     expect(store.count(), 0);
     expect(() => migrateLedgerDatabase(db), returnsNormally);
     expect(db.userVersion, ledgerSchemaVersion);
@@ -501,6 +501,44 @@ CREATE TABLE IF NOT EXISTS projection_stock_units (
         .map((row) => row['name'] as String)
         .toSet();
     expect(columns, containsAll(<String>['name', 'category', 'group_id']));
+  });
+
+  test('v6 旧库升级到 v7：不清库、事件全保留、墓碑表建好且幂等', () {
+    final db = sqlite3.openInMemory();
+    addTearDown(db.dispose);
+    migrateLedgerDatabase(db);
+    final seeded = SqliteEventStore(db);
+    seeded.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(0),
+    );
+    seeded.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.moved',
+      payload: _movementPayload(1),
+    );
+    expect(seeded.count(), 2);
+
+    db.execute('DROP TABLE IF EXISTS projection_stock_unit_deleted');
+    db.execute(
+      'DROP INDEX IF EXISTS idx_projection_stock_unit_deleted_barcode',
+    );
+    db.userVersion = 6;
+
+    final store = SqliteEventStore(db);
+    expect(db.userVersion, 7);
+    expect(store.count(), 2);
+    final tables = db
+        .select("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .map((row) => row['name'] as String)
+        .toSet();
+    expect(tables, contains('projection_stock_unit_deleted'));
+    expect(() => migrateLedgerDatabase(db), returnsNormally);
+    expect(db.userVersion, 7);
+    expect(store.count(), 2);
   });
 
   test('eventsAfterJson forwards rows without schema validation', () {
