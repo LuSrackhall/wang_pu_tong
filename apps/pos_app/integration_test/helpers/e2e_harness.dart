@@ -42,8 +42,15 @@ Future<void> resetLedger({bool seedDeviceId = true}) async {
   // 防止未提交草稿或 dispose 末次保存跨旅程污染断言。
   // 不触碰 feedback/history.json，也不改变生产备份/同步行为。
   final Directory feedbackDir = Directory('${directory.path}/feedback');
-  for (final String name in <String>['drafts.json', 'drafts.json.tmp']) {
-    await _deleteFileWithRetry(File('${feedbackDir.path}/$name'));
+  if (await feedbackDir.exists()) {
+    for (final FileSystemEntity entity in await feedbackDir.list().toList()) {
+      final String name = entity.uri.pathSegments.last;
+      if (entity is File &&
+          (name == 'drafts.json' ||
+              (name.startsWith('drafts.json.') && name.endsWith('.tmp')))) {
+        await _deleteFileWithRetry(entity);
+      }
+    }
   }
   final Directory attachmentsDir = Directory(
     '${feedbackDir.path}/draft_attachments',

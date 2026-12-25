@@ -378,8 +378,10 @@ void main() {
     });
 
     await driver.step('Navigator.pop 切走再回来 → 断言文字、图片、编号完整恢复', () async {
+      // 上一步 revealByKey 已把 feedback-add-image 滚到视口顶部，feedback-description
+      // 会被懒构建 ListView 卸载，不能作为取 Navigator 的锚点。
       final BuildContext pageContext = tester.element(
-        find.byKey(const ValueKey<String>('feedback-description')),
+        find.byKey(const ValueKey<String>('feedback-add-image')),
       );
       Navigator.of(pageContext).pop();
       await tester.pumpAndSettle();

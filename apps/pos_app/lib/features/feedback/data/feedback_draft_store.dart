@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -330,9 +331,35 @@ class FileFeedbackDraftStore implements FeedbackDraftStore {
     };
     final String content = const JsonEncoder.withIndent('  ').convert(payload);
     final File file = File('${directory.path}/$relativePath');
-    final File tempFile = File('${file.path}.tmp');
-    await tempFile.writeAsString(content, flush: true);
-    await tempFile.rename(file.path);
+    // 独立临时文件名 + rename 重试：避免跨实例并发写共享 .tmp 或 Windows 文件占用冲突。
+    final File tempFile = File('${file.path}.${_tempSuffix()}.tmp');
+    try {
+      await tempFile.writeAsString(content, flush: true);
+      for (int attempt = 0; ; attempt++) {
+        try {
+          await tempFile.rename(file.path);
+          return;
+        } on FileSystemException {
+          if (attempt >= 9) {
+            rethrow;
+          }
+          await Future<void>.delayed(
+            Duration(milliseconds: 20 * (attempt + 1)),
+          );
+        }
+      }
+    } on Object {
+      await _deleteFileQuietly(tempFile);
+      rethrow;
+    }
+  }
+
+  static final math.Random _random = math.Random();
+  static int _tempSequence = 0;
+
+  String _tempSuffix() {
+    _tempSequence++;
+    return '${DateTime.now().microsecondsSinceEpoch}_${_tempSequence}_${_random.nextInt(1 << 32)}';
   }
 
   String? _latestRecordId(Map<String, FeedbackDraftRecord> records) {

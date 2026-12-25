@@ -662,6 +662,49 @@ void main() {
       expect(loaded, isNotNull);
       expect(loaded!.description, '版本 9');
     });
+
+    test('跨实例并发 upsert 不互抢 .tmp 文件且 drafts.json 始终可解析', () async {
+      final List<FileFeedbackDraftStore> instances =
+          List<FileFeedbackDraftStore>.generate(
+            2,
+            (_) => FileFeedbackDraftStore(
+              directoryProvider: () async => tempDir,
+              clock: () => fakeNow,
+            ),
+          );
+      final List<Future<void>> writes = <Future<void>>[];
+      for (int i = 0; i < instances.length; i++) {
+        for (int j = 0; j < 5; j++) {
+          writes.add(
+            instances[i].upsert(
+              _record(
+                'cross-$i-$j',
+                description: '跨实例 $i-$j',
+                updatedAt: fakeNow.add(Duration(minutes: i * 10 + j)),
+              ),
+            ),
+          );
+        }
+      }
+      await Future.wait(writes);
+
+      final File file = File('${tempDir.path}/feedback/drafts.json');
+      final Map<String, Object?> json =
+          jsonDecode(await file.readAsString()) as Map<String, Object?>;
+      final List<Object?> drafts = json['drafts']! as List<Object?>;
+      expect(
+        drafts.length,
+        lessThanOrEqualTo(FileFeedbackDraftStore.maxDrafts),
+      );
+      expect(drafts, isNotEmpty);
+      expect(
+        Directory('${tempDir.path}/feedback')
+            .listSync()
+            .whereType<File>()
+            .where((File f) => f.path.endsWith('.tmp')),
+        isEmpty,
+      );
+    });
   });
 
   group('13. 隔离：history.json 与数据库文件字节不变', () {

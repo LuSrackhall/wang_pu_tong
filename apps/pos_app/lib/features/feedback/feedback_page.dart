@@ -70,9 +70,21 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     _descriptionController.dispose();
     _contactController.dispose();
     if (finalRecord != null) {
-      unawaited(_draftStore.upsert(finalRecord));
+      unawaited(_upsertQuietly(_draftStore, finalRecord));
     }
     super.dispose();
+  }
+
+  // fire-and-forget 落盘失败不能向 zone 抛未捕获异步错误（否则会打挂测试/触发全局上报）。
+  static Future<void> _upsertQuietly(
+    FeedbackDraftStore store,
+    FeedbackDraftRecord record,
+  ) async {
+    try {
+      await store.upsert(record);
+    } on Object {
+      // 忽略末次自动落盘失败：草稿主路径（手动保存/切换/选图）仍显式处理错误。
+    }
   }
 
   bool get _canSubmit =>
@@ -203,7 +215,15 @@ class _FeedbackPageState extends ConsumerState<FeedbackPage> {
     }
     _autoSaveTimer?.cancel();
     _autoSaveTimer = Timer(const Duration(milliseconds: 500), () {
-      unawaited(_saveDraftForGeneration(_generation, _feedbackId));
+      final int generation = _generation;
+      final String feedbackId = _feedbackId;
+      unawaited(() async {
+        try {
+          await _saveDraftForGeneration(generation, feedbackId);
+        } on Object {
+          // 定时自动保存失败不向外抛未捕获异步错误，后续编辑会重试。
+        }
+      }());
     });
   }
 
