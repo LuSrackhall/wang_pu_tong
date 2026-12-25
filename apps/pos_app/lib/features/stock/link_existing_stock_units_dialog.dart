@@ -119,15 +119,6 @@ class _LinkExistingStockUnitsDialogState
                 }
               }),
             ),
-      onTap: alreadyGrouped
-          ? null
-          : () => setState(() {
-              if (selected) {
-                _selectedIds.remove(unit.stockUnitId);
-              } else {
-                _selectedIds.add(unit.stockUnitId);
-              }
-            }),
     );
   }
 
