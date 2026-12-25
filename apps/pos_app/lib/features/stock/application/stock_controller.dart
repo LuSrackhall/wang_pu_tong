@@ -121,6 +121,13 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     return record;
   }
 
+  Future<StockUnitRecord> activateStockUnit(String stockUnitId) async {
+    final repository = await ref.read(stockRepositoryProvider.future);
+    final record = repository.activateStockUnit(stockUnitId);
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
+    return record;
+  }
+
   Future<List<StockUnitRecord>> joinStockUnitGroup({
     required String stockUnitId,
     required String otherStockUnitId,

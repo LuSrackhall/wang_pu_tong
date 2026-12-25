@@ -220,7 +220,7 @@ class ProductRepository {
     return _ledger().stockUnits.stockUnit(stockUnitId)!;
   }
 
-  /// 编辑商品资料或启停状态，按 productId 下全部可售商品写 `stock.unit.*` 事件。
+  /// 编辑商品资料，按 productId 下全部可售商品写 `stock.unit.updated` 事件。
   ///
   /// 只有实际发生变化的字段会写入 `changed_fields`，并在 `old_values`
   /// 中保留变更前的值，供审计与字段级 LWW 合并使用。
@@ -228,7 +228,6 @@ class ProductRepository {
     required String productId,
     String? name,
     String? category,
-    bool? active,
     String? operatorId,
   }) {
     final List<StockUnitRecord> units = _ledger().stockUnits.unitsForProduct(
@@ -249,9 +248,6 @@ class ProductRepository {
     if (category != null && category.trim() != primary.category) {
       changes['category'] = category.trim();
     }
-    if (active != null && active != primary.active) {
-      changes['active'] = active;
-    }
     if (changes.isEmpty) {
       return units;
     }
@@ -268,21 +264,6 @@ class ProductRepository {
         for (final String field in unitChanges.keys)
           field: _unitField(unit, field),
       };
-      if (unitChanges.containsKey('active')) {
-        _eventStore.appendNew(
-          storeId: _storeId,
-          deviceId: _deviceId,
-          type: unitChanges['active'] == true
-              ? LedgerEventType.stockUnitReactivated.wireName
-              : LedgerEventType.stockUnitDeactivated.wireName,
-          payload: <String, Object?>{
-            'stock_unit_id': unit.stockUnitId,
-            if (unitChanges['active'] != true) 'reason': '',
-          },
-          now: _clock(),
-        );
-        unitChanges.remove('active');
-      }
       if (unitChanges.isEmpty) {
         continue;
       }
@@ -307,19 +288,6 @@ class ProductRepository {
       );
     }
     return _ledger().stockUnits.unitsForProduct(productId);
-  }
-
-  /// 停用或启用商品下全部可售商品。
-  List<StockUnitRecord> setActive(
-    String productId,
-    bool active, {
-    String? operatorId,
-  }) {
-    return updateProduct(
-      productId: productId,
-      active: active,
-      operatorId: operatorId,
-    );
   }
 
   /// 指定商品的库存单位价格历史，按发生顺序（HLC）升序。
@@ -547,7 +515,6 @@ class ProductRepository {
     return switch (field) {
       'name' => unit.name,
       'category' => unit.category,
-      'active' => unit.active,
       _ => null,
     };
   }

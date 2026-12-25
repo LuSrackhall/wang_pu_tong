@@ -369,4 +369,64 @@ void main() {
     );
     expect(find.text('条码 BC-BOX · 箱'), findsOneWidget);
   });
+
+  testWidgets('规格卡片单条停用只停该条并可在卡片内启用', (WidgetTester tester) async {
+    final product = products.createProduct(
+      sku: 'SKU-TOGGLE',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final box = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+        ],
+        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('在售'), findsNWidgets(2));
+    await tester.tap(
+      find.byKey(ValueKey<String>('stock-unit-toggle-${box.stockUnitId}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      stock
+          .listStockUnits(productId: product.productId)
+          .firstWhere((unit) => unit.stockUnitId == box.stockUnitId)
+          .active,
+      isFalse,
+    );
+    expect(
+      stock
+          .listStockUnits(productId: product.productId)
+          .firstWhere((unit) => unit.stockUnitId == product.stockUnitId)
+          .active,
+      isTrue,
+    );
+    expect(find.text('已停用'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(ValueKey<String>('stock-unit-toggle-${box.stockUnitId}')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      stock
+          .listStockUnits(productId: product.productId)
+          .firstWhere((unit) => unit.stockUnitId == box.stockUnitId)
+          .active,
+      isTrue,
+    );
+  });
 }

@@ -116,6 +116,8 @@ void main() {
     expect(find.textContaining('同款组'), findsNothing);
     expect(find.text('价格历史'), findsOneWidget);
     expect(find.text('暂无改价记录'), findsOneWidget);
+    expect(find.text('当前'), findsOneWidget);
+    expect(find.text('在售'), findsOneWidget);
 
     await tester.tap(
       find.byKey(const ValueKey<String>('product-change-price')),
@@ -156,8 +158,9 @@ void main() {
 
     expect(find.text('可口可乐 500ml'), findsWidgets);
 
+    final String stockUnitId = repository.listStockUnits().single.stockUnitId;
     await tester.tap(
-      find.byKey(const ValueKey<String>('product-toggle-active')),
+      find.byKey(ValueKey<String>('product-stock-unit-toggle-$stockUnitId')),
     );
     await tester.pumpAndSettle();
     await tester.tap(
@@ -166,11 +169,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('已停用'), findsOneWidget);
+    expect(find.text('在售'), findsNothing);
+    expect(find.text('启用'), findsOneWidget);
     expect(
-      find.byKey(const ValueKey<String>('product-status-chip')),
-      findsOneWidget,
+      find.byKey(const ValueKey<String>('product-toggle-active')),
+      findsNothing,
     );
-    expect(find.text('启用商品'), findsOneWidget);
 
     await tester.tap(
       find.byKey(const ValueKey<String>('product-change-price')),
@@ -281,7 +285,7 @@ void main() {
     );
   });
 
-  testWidgets('商品详情状态只保留一处且以库存单位启用态为准', (WidgetTester tester) async {
+  testWidgets('商品详情「当前」按被点 stockUnitId 判定，不落到第一条', (WidgetTester tester) async {
     final primary = repository.createProduct(
       sku: 'SKU-001',
       name: '可口可乐',
@@ -295,8 +299,6 @@ void main() {
       unit: '箱',
       priceCents: 3500,
     );
-    stockRepository.deactivateStockUnit(primary.stockUnitId, reason: '手动停用');
-    stockRepository.deactivateStockUnit(box.stockUnitId, reason: '手动停用');
 
     await tester.pumpWidget(
       ProviderScope(
@@ -308,28 +310,26 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          home: ProductDetailPage(productId: primary.productId),
+          home: ProductDetailPage(
+            productId: primary.productId,
+            stockUnitId: box.stockUnitId,
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
     expect(
-      find.byKey(const ValueKey<String>('product-status-chip')),
+      find.byKey(const ValueKey<String>('product-stock-unit-current')),
       findsOneWidget,
     );
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey<String>('product-status-chip')),
-        matching: find.text('已停用'),
+        of: find.byKey(
+          ValueKey<String>('product-stock-unit-${box.stockUnitId}'),
+        ),
+        matching: find.text('当前'),
       ),
-      findsOneWidget,
-    );
-    expect(find.text('启用'), findsNothing);
-    expect(find.text('在售'), findsNothing);
-    expect(find.text('启用商品'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey<String>('product-stock-unit-current')),
       findsOneWidget,
     );
     expect(
@@ -339,7 +339,125 @@ void main() {
         ),
         matching: find.text('当前'),
       ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('从商品列表点第二条规格进入详情时「当前」标在被点规格上', (WidgetTester tester) async {
+    final primary = repository.createProduct(
+      sku: 'SKU-001',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final box = stockRepository.createStockUnit(
+      productId: primary.productId,
+      barcode: 'SKU-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+
+    await pumpProductsPage(tester);
+    await tester.tap(
+      find.byKey(ValueKey<String>('product-tile-${box.stockUnitId}')),
+    );
+    await tester.pumpAndSettle();
+
+    final ProductDetailPage page = tester.widget<ProductDetailPage>(
+      find.byType(ProductDetailPage),
+    );
+    expect(page.stockUnitId, box.stockUnitId);
+    expect(
+      find.descendant(
+        of: find.byKey(
+          ValueKey<String>('product-stock-unit-${box.stockUnitId}'),
+        ),
+        matching: find.text('当前'),
+      ),
       findsOneWidget,
     );
+    expect(
+      find.descendant(
+        of: find.byKey(
+          ValueKey<String>('product-stock-unit-${primary.stockUnitId}'),
+        ),
+        matching: find.text('当前'),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('商品详情启停只作用于单条 stockUnitId，不整组联动', (WidgetTester tester) async {
+    final primary = repository.createProduct(
+      sku: 'SKU-001',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final box = stockRepository.createStockUnit(
+      productId: primary.productId,
+      barcode: 'SKU-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          productRepositoryProvider.overrideWith((Ref ref) async => repository),
+          stockRepositoryProvider.overrideWith(
+            (Ref ref) async => stockRepository,
+          ),
+        ],
+        child: MaterialApp(
+          home: ProductDetailPage(
+            productId: primary.productId,
+            stockUnitId: box.stockUnitId,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final Finder boxToggle = find.byKey(
+      ValueKey<String>('product-stock-unit-toggle-${box.stockUnitId}'),
+    );
+    await tester.tap(boxToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-toggle-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(repository.stockUnit(box.stockUnitId)!.active, isFalse);
+    expect(repository.stockUnit(primary.stockUnitId)!.active, isTrue);
+    final List<String> deactivated = store
+        .eventsForDevice('device-test')
+        .where((event) => event.type == 'stock.unit.deactivated')
+        .map((event) => event.payload['stock_unit_id']! as String)
+        .toList();
+    expect(deactivated, <String>[box.stockUnitId]);
+    expect(
+      find.descendant(
+        of: find.byKey(
+          ValueKey<String>('product-stock-unit-${box.stockUnitId}'),
+        ),
+        matching: find.text('已停用'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(boxToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-toggle-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(repository.stockUnit(box.stockUnitId)!.active, isTrue);
+    expect(repository.stockUnit(primary.stockUnitId)!.active, isTrue);
   });
 }

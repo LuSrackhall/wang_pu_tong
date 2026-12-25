@@ -14,9 +14,14 @@ import 'widgets/price_change_dialog.dart';
 
 /// 商品详情页：资料、启停、改价与价格历史。
 class ProductDetailPage extends ConsumerWidget {
-  const ProductDetailPage({super.key, required this.productId});
+  const ProductDetailPage({
+    super.key,
+    required this.productId,
+    required this.stockUnitId,
+  });
 
   final String productId;
+  final String stockUnitId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -36,16 +41,17 @@ class ProductDetailPage extends ConsumerWidget {
         ),
         data: (ProductDetail? value) => value == null
             ? const Center(child: Text('商品不存在或已被移除'))
-            : _ProductDetailBody(detail: value),
+            : _ProductDetailBody(detail: value, stockUnitId: stockUnitId),
       ),
     );
   }
 }
 
 class _ProductDetailBody extends ConsumerWidget {
-  const _ProductDetailBody({required this.detail});
+  const _ProductDetailBody({required this.detail, required this.stockUnitId});
 
   final ProductDetail detail;
+  final String stockUnitId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -53,12 +59,13 @@ class _ProductDetailBody extends ConsumerWidget {
     final List<StockUnitRecord> stockUnits =
         ref.watch(stockUnitsProvider(product.productId)).value ??
         const <StockUnitRecord>[];
-    final StockUnitRecord? primaryUnit = stockUnits.isEmpty
-        ? null
-        : stockUnits.first;
-    final bool hasActiveUnit = stockUnits.any(
-      (StockUnitRecord unit) => unit.active,
-    );
+    StockUnitRecord? currentUnit;
+    for (final StockUnitRecord unit in stockUnits) {
+      if (unit.stockUnitId == stockUnitId) {
+        currentUnit = unit;
+        break;
+      }
+    }
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
@@ -68,32 +75,19 @@ class _ProductDetailBody extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        product.name.isEmpty ? '未命名商品' : product.name,
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                    ),
-                    Chip(
-                      key: const ValueKey<String>('product-status-chip'),
-                      label: Text(hasActiveUnit ? '在售' : '已停用'),
-                      backgroundColor: hasActiveUnit
-                          ? Theme.of(context).colorScheme.secondaryContainer
-                          : Theme.of(context).colorScheme.errorContainer,
-                    ),
-                  ],
+                Text(
+                  product.name.isEmpty ? '未命名商品' : product.name,
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 12),
                 _InfoRow(
                   label: '分类',
                   value: product.category.isEmpty ? '未分类' : product.category,
                 ),
-                if (primaryUnit != null)
+                if (currentUnit != null)
                   _InfoRow(
                     label: '当前售价',
-                    value: formatMoney(primaryUnit.price),
+                    value: formatMoney(currentUnit.price),
                   ),
               ],
             ),
@@ -106,29 +100,15 @@ class _ProductDetailBody extends ConsumerWidget {
           children: <Widget>[
             FilledButton.icon(
               key: const ValueKey<String>('product-change-price'),
-              onPressed: () => _changePrice(context, ref),
+              onPressed: () => _changePrice(context, ref, currentUnit),
               icon: const Icon(Icons.price_change_outlined),
               label: const Text('改价'),
             ),
             OutlinedButton.icon(
               key: const ValueKey<String>('product-edit'),
-              onPressed: () => _editProduct(
-                context,
-                ref,
-                stockUnits.isEmpty ? null : stockUnits.first,
-              ),
+              onPressed: () => _editProduct(context, ref, currentUnit),
               icon: const Icon(Icons.edit_outlined),
               label: const Text('编辑资料'),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey<String>('product-toggle-active'),
-              onPressed: () => _toggleActive(context, ref),
-              icon: Icon(
-                hasActiveUnit
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-              ),
-              label: Text(hasActiveUnit ? '停用商品' : '启用商品'),
             ),
           ],
         ),
@@ -151,7 +131,7 @@ class _ProductDetailBody extends ConsumerWidget {
         ),
         _StockUnitSummary(
           productId: product.productId,
-          currentStockUnitId: primaryUnit?.stockUnitId,
+          currentStockUnitId: stockUnitId,
         ),
         const SizedBox(height: 24),
         Text('价格历史', style: Theme.of(context).textTheme.titleLarge),
@@ -187,21 +167,12 @@ class _ProductDetailBody extends ConsumerWidget {
     );
   }
 
-  Future<void> _changePrice(BuildContext context, WidgetRef ref) async {
-    final List<StockUnitRecord> units = await ref.read(
-      stockUnitsProvider(detail.product.productId).future,
-    );
-    if (!context.mounted) {
-      return;
-    }
-    StockUnitRecord? target;
-    for (final StockUnitRecord unit in units) {
-      if (unit.active) {
-        target = unit;
-        break;
-      }
-    }
-    if (target == null) {
+  Future<void> _changePrice(
+    BuildContext context,
+    WidgetRef ref,
+    StockUnitRecord? currentUnit,
+  ) async {
+    if (currentUnit == null || !currentUnit.active) {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
@@ -209,14 +180,17 @@ class _ProductDetailBody extends ConsumerWidget {
       }
       return;
     }
-    final request = await showPriceChangeDialog(context, stockUnit: target);
+    final request = await showPriceChangeDialog(
+      context,
+      stockUnit: currentUnit,
+    );
     if (request == null) {
       return;
     }
     try {
       final repository = await ref.read(stockRepositoryProvider.future);
       repository.updateStockUnit(
-        stockUnitId: target.stockUnitId,
+        stockUnitId: currentUnit.stockUnitId,
         priceCents: request.newPrice.cents,
         operatorId: request.operatorId,
       );
@@ -248,51 +222,6 @@ class _ProductDetailBody extends ConsumerWidget {
     );
     ref.invalidate(productCatalogProvider);
     ref.invalidate(stockProvider);
-  }
-
-  Future<void> _toggleActive(BuildContext context, WidgetRef ref) async {
-    final bool nextActive =
-        !(ref
-                .watch(stockUnitsProvider(detail.product.productId))
-                .value
-                ?.any((StockUnitRecord unit) => unit.active) ??
-            detail.product.active);
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        title: Text(nextActive ? '启用商品' : '停用商品'),
-        content: Text(
-          nextActive
-              ? '启用后该商品会重新出现在收银选择中，是否继续？'
-              : '停用后该商品不可在收银中选择，历史数据会完整保留，是否继续？',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const ValueKey<String>('product-toggle-confirm'),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(nextActive ? '确认启用' : '确认停用'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) {
-      return;
-    }
-    try {
-      await ref
-          .read(productCatalogProvider.notifier)
-          .setActive(detail.product.productId, nextActive);
-    } on Object catch (error) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('操作失败：$error')));
-      }
-    }
   }
 }
 
@@ -355,19 +284,79 @@ class _StockUnitSummary extends ConsumerWidget {
                     child: ListTile(
                       title: Text('条码 ${unit.barcode} · ${unit.unit}'),
                       subtitle: Text('售价 ${formatMoney(unit.price)}'),
-                      trailing: unit.stockUnitId == currentStockUnitId
-                          ? Chip(
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (unit.stockUnitId == currentStockUnitId)
+                            Chip(
                               key: const ValueKey<String>(
                                 'product-stock-unit-current',
                               ),
                               label: const Text('当前'),
                               backgroundColor: colors.primaryContainer,
-                            )
-                          : Chip(label: Text(unit.active ? '启用' : '已停用')),
+                            ),
+                          Text(unit.active ? '在售' : '已停用'),
+                          TextButton(
+                            key: ValueKey<String>(
+                              'product-stock-unit-toggle-${unit.stockUnitId}',
+                            ),
+                            onPressed: () => _toggleActive(context, ref, unit),
+                            child: Text(unit.active ? '停用' : '启用'),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
               ],
             ),
     );
+  }
+
+  Future<void> _toggleActive(
+    BuildContext context,
+    WidgetRef ref,
+    StockUnitRecord unit,
+  ) async {
+    final bool nextActive = !unit.active;
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: Text(nextActive ? '启用规格' : '停用规格'),
+        content: Text(
+          nextActive
+              ? '启用后该规格会重新出现在收银选择中，是否继续？'
+              : '停用后该规格不可在收银中选择，历史数据会完整保留，是否继续？',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const ValueKey<String>('product-toggle-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(nextActive ? '确认启用' : '确认停用'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    try {
+      final controller = ref.read(stockProvider.notifier);
+      if (nextActive) {
+        await controller.activateStockUnit(unit.stockUnitId);
+      } else {
+        await controller.deactivateStockUnit(unit.stockUnitId, reason: '手动停用');
+      }
+      ref.invalidate(productCatalogProvider);
+    } on Object catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('操作失败：$error')));
+      }
+    }
   }
 }

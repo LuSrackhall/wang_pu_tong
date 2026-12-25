@@ -305,7 +305,7 @@ class _StockUnitCard extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Chip(
-              label: Text(unit.active ? '启用' : '已停用'),
+              label: Text(unit.active ? '在售' : '已停用'),
               backgroundColor: unit.active
                   ? colors.secondaryContainer
                   : colors.errorContainer,
@@ -316,14 +316,11 @@ class _StockUnitCard extends ConsumerWidget {
               icon: const Icon(Icons.edit_outlined),
               onPressed: () => _edit(context, ref),
             ),
-            if (unit.active)
-              TextButton(
-                key: ValueKey<String>(
-                  'stock-unit-deactivate-${unit.stockUnitId}',
-                ),
-                onPressed: () => _deactivate(context, ref),
-                child: const Text('停用'),
-              ),
+            TextButton(
+              key: ValueKey<String>('stock-unit-toggle-${unit.stockUnitId}'),
+              onPressed: () => _toggleActive(context, ref),
+              child: Text(unit.active ? '停用' : '启用'),
+            ),
           ],
         ),
       ),
@@ -356,16 +353,19 @@ class _StockUnitCard extends ConsumerWidget {
     }
   }
 
-  Future<void> _deactivate(BuildContext context, WidgetRef ref) async {
+  Future<void> _toggleActive(BuildContext context, WidgetRef ref) async {
     try {
-      await ref
-          .read(stockProvider.notifier)
-          .deactivateStockUnit(unit.stockUnitId, reason: '手动停用');
+      final controller = ref.read(stockProvider.notifier);
+      if (unit.active) {
+        await controller.deactivateStockUnit(unit.stockUnitId, reason: '手动停用');
+      } else {
+        await controller.activateStockUnit(unit.stockUnitId);
+      }
     } on Object catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('停用失败：$error')));
+        ).showSnackBar(SnackBar(content: Text('操作失败：$error')));
       }
     }
   }

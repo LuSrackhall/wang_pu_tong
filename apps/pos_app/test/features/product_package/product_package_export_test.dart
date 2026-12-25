@@ -9,9 +9,20 @@ import 'package:pos_app/features/product_package/domain/product_package_models.d
 import 'package:pos_app/features/product_package/domain/product_package_parser.dart';
 import 'package:pos_app/features/product_package/domain/product_package_spec.dart';
 import 'package:pos_app/features/products/data/product_repository.dart';
+import 'package:pos_app/features/stock/data/stock_repository.dart';
 
 ProductRepository _repositoryFor(SqliteEventStore store) {
   return ProductRepository(
+    eventStore: store,
+    projectionStore: SqliteProjectionStore(store),
+    storeId: 'store-test',
+    deviceId: 'device-test',
+    clock: () => DateTime.utc(2026, 1, 2, 3, 4),
+  );
+}
+
+StockRepository _stockRepositoryFor(SqliteEventStore store) {
+  return StockRepository(
     eventStore: store,
     projectionStore: SqliteProjectionStore(store),
     storeId: 'store-test',
@@ -44,7 +55,7 @@ ProductRepository _repositoryWithProducts() {
     unit: '瓶',
     initialPrice: Money.fromYuan(2),
   );
-  repository.setActive(archived.productId, false);
+  _stockRepositoryFor(store).deactivateStockUnit(archived.stockUnitId);
   repository.createProduct(
     sku: 'A-01',
     name: '面包',

@@ -77,7 +77,7 @@ class ProductsPage extends ConsumerWidget {
                       key: ValueKey<String>(
                         'product-tile-${product.stockUnitId}',
                       ),
-                      onTap: () => _openDetail(context, ref, product.productId),
+                      onTap: () => _openDetail(context, ref, product),
                       leading: CircleAvatar(
                         child: Text(
                           product.name.isEmpty
@@ -172,11 +172,14 @@ class ProductsPage extends ConsumerWidget {
   Future<void> _openDetail(
     BuildContext context,
     WidgetRef ref,
-    String productId,
+    StockUnitRecord stockUnit,
   ) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => ProductDetailPage(productId: productId),
+        builder: (_) => ProductDetailPage(
+          productId: stockUnit.productId,
+          stockUnitId: stockUnit.stockUnitId,
+        ),
       ),
     );
     ref.invalidate(productCatalogProvider);

@@ -265,7 +265,7 @@ void main() {
       );
     });
 
-    test('商品停用与启用写 stock.unit.deactivated/reactivated 且投影同步', () {
+    test('停用与启用只作用于单条 stockUnitId，不连带同商品其它规格', () {
       final store = SqliteEventStore(openInMemoryLedgerDatabase());
       final repository = _repositoryFor(store);
       final product = repository.createProduct(
@@ -275,23 +275,31 @@ void main() {
         unit: '瓶',
         initialPrice: Money.fromYuan(3.5),
       );
+      final stock = _stockRepositoryFor(store);
+      final other = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'SKU-002',
+        unit: '箱',
+        priceCents: 3000,
+      );
 
-      repository.setActive(product.productId, false);
+      stock.deactivateStockUnit(product.stockUnitId, reason: '手动停用');
       final events = store.eventsForDevice('device-test');
       expect(events.map((event) => event.type).toList(), <String>[
+        'stock.unit.created',
         'stock.unit.created',
         'stock.unit.deactivated',
       ]);
       expect(events.last.payload['stock_unit_id'], product.stockUnitId);
-      expect(repository.listProducts().single.active, isFalse);
-      expect(repository.listStockUnits().single.active, isFalse);
+      expect(repository.stockUnit(product.stockUnitId)!.active, isFalse);
+      expect(repository.stockUnit(other.stockUnitId)!.active, isTrue);
 
-      repository.setActive(product.productId, true);
+      stock.activateStockUnit(product.stockUnitId);
       final reactivated = store.eventsForDevice('device-test').last;
       expect(reactivated.type, 'stock.unit.reactivated');
       expect(reactivated.payload['stock_unit_id'], product.stockUnitId);
-      expect(repository.listProducts().single.active, isTrue);
-      expect(repository.listStockUnits().single.active, isTrue);
+      expect(repository.stockUnit(product.stockUnitId)!.active, isTrue);
+      expect(repository.stockUnit(other.stockUnitId)!.active, isTrue);
       expect(events.any((event) => event.type == 'product.updated'), isFalse);
     });
 
@@ -390,7 +398,7 @@ void main() {
         name: '可口可乐 500ml',
         category: '饮料',
       );
-      repository.setActive(product.productId, false);
+      _stockRepositoryFor(store).deactivateStockUnit(product.stockUnitId);
       _stockRepositoryFor(store).updateStockUnit(
         stockUnitId: repository.listStockUnits().single.stockUnitId,
         priceCents: 400,

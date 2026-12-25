@@ -40,7 +40,6 @@ class ProductCatalogController extends AsyncNotifier<List<StockUnitRecord>> {
     required String productId,
     String? name,
     String? category,
-    bool? active,
     String? operatorId,
   }) async {
     final repository = await ref.read(productRepositoryProvider.future);
@@ -48,24 +47,6 @@ class ProductCatalogController extends AsyncNotifier<List<StockUnitRecord>> {
       productId: productId,
       name: name,
       category: category,
-      active: active,
-      operatorId: operatorId,
-    );
-    _reload(repository);
-    ref.invalidate(stockProvider);
-    ref.invalidate(stockUnitsProvider(productId));
-    return record;
-  }
-
-  Future<List<StockUnitRecord>> setActive(
-    String productId,
-    bool active, {
-    String? operatorId,
-  }) async {
-    final repository = await ref.read(productRepositoryProvider.future);
-    final record = repository.setActive(
-      productId,
-      active,
       operatorId: operatorId,
     );
     _reload(repository);

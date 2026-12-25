@@ -81,17 +81,17 @@ void main() {
     });
 
     await driver.step('停用商品', () async {
-      await tapByKey(tester, 'product-toggle-active');
-      await pumpUntilVisible(tester, find.text('停用商品'));
+      final String stockUnitId = stockUnitIdByBarcode(
+        await readLedgerEvents(),
+        _sku,
+      );
+      await tapByKey(tester, 'product-stock-unit-toggle-$stockUnitId');
+      await pumpUntilVisible(tester, find.text('停用规格'));
       await tapByKey(tester, 'product-toggle-confirm');
       await revealFinder(tester, find.text('已停用'));
       expect(find.text('已停用'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey<String>('product-status-chip')),
-        findsOneWidget,
-      );
-      await revealFinder(tester, find.text('启用商品'));
-      expect(find.text('启用商品'), findsOneWidget);
+      await revealFinder(tester, find.text('启用'));
+      expect(find.text('启用'), findsOneWidget);
     });
 
     await driver.step('返回商品列表确认停用状态', () async {
@@ -126,15 +126,16 @@ void main() {
 
     await driver.step('启用后列表同步且收银可扫', () async {
       await tapByText(tester, '纯牛奶 250ml 新装');
+      final String stockUnitId = stockUnitIdByBarcode(
+        await readLedgerEvents(),
+        _sku,
+      );
       await pumpUntilVisible(
         tester,
-        find.byKey(const ValueKey<String>('product-toggle-active')),
+        find.byKey(ValueKey<String>('product-stock-unit-toggle-$stockUnitId')),
       );
-      await tapByKey(tester, 'product-toggle-active');
-      await pumpUntilVisible(
-        tester,
-        find.byKey(const ValueKey<String>('product-toggle-confirm')),
-      );
+      await tapByKey(tester, 'product-stock-unit-toggle-$stockUnitId');
+      await pumpUntilVisible(tester, find.text('启用规格'));
       await tapByKey(tester, 'product-toggle-confirm');
       await pumpUntilVisible(tester, find.text('在售'));
       await tester.pageBack();
