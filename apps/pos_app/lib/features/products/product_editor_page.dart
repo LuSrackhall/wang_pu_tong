@@ -691,7 +691,7 @@ class _EditorStockUnitList extends ConsumerWidget {
                     ),
                     title: Text('条码 ${unit.barcode} · ${unit.unit}'),
                     subtitle: Text('售价 ${formatMoney(unit.price)}'),
-                    trailing: Text(unit.active ? '启用' : '已停用'),
+                    trailing: Text(unit.active ? '在售' : '已停用'),
                   ),
               ],
             ),
