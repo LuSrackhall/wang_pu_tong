@@ -332,9 +332,6 @@ class FileFeedbackDraftStore implements FeedbackDraftStore {
     final File file = File('${directory.path}/$relativePath');
     final File tempFile = File('${file.path}.tmp');
     await tempFile.writeAsString(content, flush: true);
-    if (await file.exists()) {
-      await file.delete();
-    }
     await tempFile.rename(file.path);
   }
 

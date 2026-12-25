@@ -1049,17 +1049,21 @@ void main() {
       );
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));
       await pumpRealUntil(tester, () {
-        final File draftsFile = File('${tempDir.path}/feedback/drafts.json');
-        if (!draftsFile.existsSync()) {
+        try {
+          final File draftsFile = File('${tempDir.path}/feedback/drafts.json');
+          if (!draftsFile.existsSync()) {
+            return false;
+          }
+          final String content = draftsFile.readAsStringSync();
+          final Directory attachments = Directory(
+            '${tempDir.path}/feedback/draft_attachments/$feedbackId',
+          );
+          return content.contains('真实落盘草稿-末次') &&
+              attachments.existsSync() &&
+              attachments.listSync().isNotEmpty;
+        } on FileSystemException {
           return false;
         }
-        final String content = draftsFile.readAsStringSync();
-        final Directory attachments = Directory(
-          '${tempDir.path}/feedback/draft_attachments/$feedbackId',
-        );
-        return content.contains('真实落盘草稿-末次') &&
-            attachments.existsSync() &&
-            attachments.listSync().isNotEmpty;
       });
 
       await _pumpPage(tester, draftStore: store, settle: false);
