@@ -499,13 +499,12 @@ void main() {
             .toList();
     expect(linked.map((StockUnitRecord u) => u.groupId).toSet(), hasLength(1));
     expect(linked.first.groupId, isNotNull);
-    expect(
-      store
-          .eventsForDevice('device-test')
-          .where((e) => e.type == 'stock.unit.group.joined')
-          .length,
-      6,
-    );
+    final joined = store
+        .deviceIds()
+        .expand((String deviceId) => store.eventsForDevice(deviceId))
+        .where((e) => e.type == 'stock.unit.group.joined')
+        .toList();
+    expect(joined, hasLength(6));
     expect(stock.listStockUnitPairs(), isEmpty);
   });
 

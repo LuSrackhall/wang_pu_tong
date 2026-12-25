@@ -360,10 +360,12 @@ void main() {
       find.byKey(const ValueKey<String>('product-join-group-entry')),
       findsNothing,
     );
-    expect(find.text('关联已有规格'), findsOneWidget);
-    await tester.tap(
-      find.byKey(const ValueKey<String>('product-link-existing-specs-button')),
+    final Finder linkButton = find.byKey(
+      const ValueKey<String>('product-link-existing-specs-button'),
     );
+    await tester.scrollUntilVisible(linkButton, 300);
+    expect(find.text('关联已有规格'), findsOneWidget);
+    await tester.tap(linkButton);
     await tester.pumpAndSettle();
 
     expect(
@@ -405,7 +407,8 @@ void main() {
     expect(linked.first.groupId, isNotNull);
     expect(
       store
-          .eventsForDevice('device-test')
+          .deviceIds()
+          .expand((String deviceId) => store.eventsForDevice(deviceId))
           .where((e) => e.type == 'stock.unit.group.joined')
           .length,
       4,
