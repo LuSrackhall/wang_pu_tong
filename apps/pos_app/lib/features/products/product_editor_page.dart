@@ -300,20 +300,16 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                     ),
                     child: const Text('管理规格'),
                   ),
+                  TextButton(
+                    key: const ValueKey<String>(
+                      'product-link-existing-specs-button',
+                    ),
+                    onPressed: () => _openLinkExistingSpecs(context),
+                    child: const Text('关联已有规格'),
+                  ),
                 ],
               ),
               _EditorStockUnitList(productId: _productIdForEdit),
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  key: const ValueKey<String>(
-                    'product-link-existing-specs-button',
-                  ),
-                  onPressed: () => _openLinkExistingSpecs(context),
-                  child: const Text('关联已有规格'),
-                ),
-              ),
             ],
             const SizedBox(height: 24),
             FilledButton(

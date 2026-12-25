@@ -360,12 +360,10 @@ void main() {
       find.byKey(const ValueKey<String>('product-join-group-entry')),
       findsNothing,
     );
-    final Finder linkButton = find.byKey(
-      const ValueKey<String>('product-link-existing-specs-button'),
-    );
-    await tester.scrollUntilVisible(linkButton, 300);
     expect(find.text('关联已有规格'), findsOneWidget);
-    await tester.tap(linkButton);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-link-existing-specs-button')),
+    );
     await tester.pumpAndSettle();
 
     expect(
