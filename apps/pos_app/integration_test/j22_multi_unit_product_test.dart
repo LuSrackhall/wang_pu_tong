@@ -115,6 +115,10 @@ void main() {
     });
 
     await driver.step('从商品页直接建两条独立规格，再关联已有规格一次成组', () async {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await createProductViaUi(
         tester,
         sku: _skuOtherA,
