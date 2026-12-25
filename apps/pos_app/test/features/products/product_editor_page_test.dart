@@ -8,6 +8,7 @@ import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/products/data/product_repository_provider.dart';
 import 'package:pos_app/features/products/product_editor_page.dart';
 import 'package:pos_app/features/scanner/barcode_scan_capability.dart';
+import 'package:pos_app/features/stock/data/stock_repository.dart';
 
 DateTime _fixedClock() => DateTime.utc(2026, 1, 2, 3, 4);
 
@@ -302,6 +303,111 @@ void main() {
         'stock.unit.group.joined',
         'stock.unit.group.joined',
       ]),
+    );
+  });
+
+  testWidgets('编辑态「关联已有规格」可多选未入组规格一次成组', (WidgetTester tester) async {
+    final target = repository.createProduct(
+      sku: '6900000000101',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final stock = StockRepository(
+      eventStore: store,
+      projectionStore: SqliteProjectionStore(store),
+      storeId: 'store-test',
+      deviceId: 'device-test',
+      clock: _fixedClock,
+    );
+    final targetBox = stock.createStockUnit(
+      productId: target.productId,
+      barcode: '6900000000102',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    final otherA = repository.createProduct(
+      sku: '6900000000201',
+      name: '雪碧',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final otherB = repository.createProduct(
+      sku: '6900000000301',
+      name: '芬达',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          eventStoreProvider.overrideWith((Ref ref) async => store),
+          productRepositoryProvider.overrideWith((Ref ref) async => repository),
+          barcodeScanPlatformProvider.overrideWithValue(
+            const BarcodeScanPlatform(),
+          ),
+        ],
+        child: MaterialApp(home: ProductEditorPage(stockUnit: target)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey<String>('product-join-group-entry')),
+      findsNothing,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('product-link-existing-specs-button')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-unit-group-candidate-${target.stockUnitId}'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-unit-group-candidate-${targetBox.stockUnitId}'),
+      ),
+      findsNothing,
+    );
+    for (final candidate in <StockUnitRecord>[otherA, otherB]) {
+      await tester.tap(
+        find.byKey(
+          ValueKey<String>(
+            'stock-unit-group-checkbox-${candidate.stockUnitId}',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unit-group-link-confirm')),
+    );
+    await tester.pumpAndSettle();
+
+    final units = repository.listAllStockUnits();
+    final List<StockUnitRecord> linked =
+        <StockUnitRecord>[target, targetBox, otherA, otherB]
+            .map(
+              (StockUnitRecord u) =>
+                  units.singleWhere((x) => x.stockUnitId == u.stockUnitId),
+            )
+            .toList();
+    expect(linked.map((StockUnitRecord u) => u.groupId).toSet(), hasLength(1));
+    expect(linked.first.groupId, isNotNull);
+    expect(
+      store
+          .eventsForDevice('device-test')
+          .where((e) => e.type == 'stock.unit.group.joined')
+          .length,
+      4,
     );
   });
 

@@ -418,6 +418,66 @@ void main() {
     });
   });
 
+  group('StockRepository 多条已有规格成组', () {
+    test('createStockUnitGroup 单事务写同一 group_id 且不写拆箱配对', () {
+      final a = createProduct(sku: 'SKU-A');
+      final b = createProduct(sku: 'SKU-B');
+      final c = createProduct(sku: 'SKU-C');
+
+      final members = stock.createStockUnitGroup(<String>[
+        a.stockUnitId,
+        b.stockUnitId,
+        c.stockUnitId,
+      ]);
+
+      expect(members, hasLength(3));
+      expect(
+        members.map((StockUnitRecord u) => u.groupId).toSet(),
+        hasLength(1),
+      );
+      expect(members.first.groupId, isNotNull);
+      expect(
+        stock.listStockUnitsForGroup(members.first.groupId!),
+        hasLength(3),
+      );
+      final joined = store
+          .eventsForDevice('device-test')
+          .where((e) => e.type == 'stock.unit.group.joined')
+          .toList();
+      expect(joined, hasLength(3));
+      expect(joined.map((e) => e.payload['group_id']).toSet(), <Object?>{
+        members.first.groupId,
+      });
+      expect(stock.listStockUnitPairs(), isEmpty);
+    });
+
+    test('createStockUnitGroup 拒绝单条、重复成员与已入组规格', () {
+      final a = createProduct(sku: 'SKU-A');
+      final b = createProduct(sku: 'SKU-B');
+      final c = createProduct(sku: 'SKU-C');
+
+      expect(
+        () => stock.createStockUnitGroup(<String>[a.stockUnitId]),
+        throwsA(isA<StockUnitGroupException>()),
+      );
+      expect(
+        () =>
+            stock.createStockUnitGroup(<String>[a.stockUnitId, a.stockUnitId]),
+        throwsA(isA<StockUnitGroupException>()),
+      );
+      stock.createStockUnitGroup(<String>[a.stockUnitId, b.stockUnitId]);
+      expect(
+        () => stock.createStockUnitGroup(<String>[
+          a.stockUnitId,
+          b.stockUnitId,
+          c.stockUnitId,
+        ]),
+        throwsA(isA<StockUnitGroupException>()),
+      );
+      expect(c.groupId, isNull);
+    });
+  });
+
   group('StockRepository 一货多码与可拆配对', () {
     test('同 product 多条 StockUnitRecord + StockUnitPairRecord 可用', () {
       final product = createProduct();

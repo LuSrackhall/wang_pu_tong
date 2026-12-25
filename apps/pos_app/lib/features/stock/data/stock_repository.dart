@@ -387,6 +387,62 @@ class StockRepository {
     return _requireStockUnit(stockUnitId);
   }
 
+  /// 把多条已存在可售商品一次绑定为同一个同款组：单事务写一个 group_id。
+  ///
+  /// 成员须至少两条、互不相同且全部 groupId == null，校验在 BEGIN IMMEDIATE
+  /// 事务内重做以防并发重复入组；违反 BR-014 抛 [StockUnitGroupException]。
+  /// 同组不等于拆箱方向，不写 stock.unit.pair 也不建议可拆配对（BR-016）。
+  List<StockUnitRecord> createStockUnitGroup(
+    List<String> stockUnitIds, {
+    String? operatorId,
+  }) {
+    final List<String> memberIds = stockUnitIds.toSet().toList();
+    if (memberIds.length < 2) {
+      throw const StockUnitGroupException('至少选择两条规格才能关联');
+    }
+    final LedgerProjection ledger = _ledger();
+    for (final String memberId in memberIds) {
+      if (ledger.stockUnits.stockUnit(memberId) == null) {
+        throw ArgumentError('规格不存在: $memberId');
+      }
+    }
+    final String groupId = newEventId();
+    final String normalizedOperator = operatorId?.trim() ?? '';
+    final database = _eventStore.database;
+    _withSqliteBusyRetry(() {
+      database.execute('BEGIN IMMEDIATE');
+      try {
+        final current = _ledger().stockUnits;
+        for (final String memberId in memberIds) {
+          if (current.stockUnit(memberId)?.groupId != null) {
+            throw const StockUnitGroupException('一个规格只能关联一个分组');
+          }
+        }
+        for (final String memberId in memberIds) {
+          _eventStore.appendNew(
+            storeId: _storeId,
+            deviceId: _deviceId,
+            type: LedgerEventType.stockUnitGroupJoined.wireName,
+            payload: <String, Object?>{
+              'stock_unit_id': memberId,
+              'group_id': groupId,
+              'operator_id': normalizedOperator,
+            },
+            now: _clock(),
+          );
+        }
+        database.execute('COMMIT');
+      } catch (_) {
+        database.execute('ROLLBACK');
+        rethrow;
+      }
+    });
+    final updated = _ledger().stockUnits;
+    return List<StockUnitRecord>.unmodifiable(
+      memberIds.map((String id) => updated.stockUnit(id)!).toList(),
+    );
+  }
+
   /// 从已有可售商品列表选择并入同款组：两端写同一 group_id，关系对称。
   ///
   /// 一个可售商品至多属于一个同款组（BR-014）；仅 groupId == null 可加入，

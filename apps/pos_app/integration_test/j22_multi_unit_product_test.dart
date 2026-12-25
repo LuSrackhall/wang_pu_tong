@@ -19,6 +19,10 @@ import 'helpers/journey_driver.dart';
 const String _sku = '6900000000011';
 const String _productName = '矿泉水';
 const String _barcodeBox = '6900000000028';
+const String _skuOtherA = '6900000000035';
+const String _skuOtherB = '6900000000042';
+const String _nameOtherA = '苏打水 500ml';
+const String _nameOtherB = '苏打水 整箱';
 
 void main() {
   initE2EBinding();
@@ -108,6 +112,91 @@ void main() {
       );
       expect(created.payload['unit'], '箱');
       expect(created.payload['price_cents'], 4800);
+    });
+
+    await driver.step('从商品页直接建两条独立规格，再关联已有规格一次成组', () async {
+      await createProductViaUi(
+        tester,
+        sku: _skuOtherA,
+        name: _nameOtherA,
+        unit: '瓶',
+        price: '3',
+      );
+      await createProductViaUi(
+        tester,
+        sku: _skuOtherB,
+        name: _nameOtherB,
+        unit: '箱',
+        price: '30',
+      );
+
+      await tapByText(tester, _productName);
+      await pumpUntilVisible(
+        tester,
+        find.byKey(const ValueKey<String>('product-edit')),
+      );
+      await tapByKey(tester, 'product-edit');
+      await pumpUntilVisible(
+        tester,
+        find.byKey(
+          const ValueKey<String>('product-link-existing-specs-button'),
+        ),
+      );
+      await tapByKey(tester, 'product-link-existing-specs-button');
+      await pumpUntilVisible(
+        tester,
+        find.byKey(const ValueKey<String>('stock-unit-group-link-confirm')),
+      );
+      expect(
+        find.byKey(const ValueKey<String>('stock-unit-group-link-confirm')),
+        findsOneWidget,
+      );
+
+      final List<LedgerEvent> before = await readLedgerEvents();
+      final String bottleId = stockUnitIdByBarcode(before, _sku);
+      final String boxId = stockUnitIdByBarcode(before, _barcodeBox);
+      final String otherAId = stockUnitIdByBarcode(before, _skuOtherA);
+      final String otherBId = stockUnitIdByBarcode(before, _skuOtherB);
+
+      for (final String id in <String>[bottleId, boxId, otherAId, otherBId]) {
+        expect(
+          find.byKey(ValueKey<String>('stock-unit-group-candidate-$id')),
+          findsNothing,
+        );
+      }
+      for (final String id in <String>[otherAId, otherBId]) {
+        final Finder checkbox = find.byKey(
+          ValueKey<String>('stock-unit-group-checkbox-$id'),
+        );
+        await revealFinder(tester, checkbox);
+        await tester.tap(checkbox);
+        await tester.pumpAndSettle();
+      }
+      await tapByKey(tester, 'stock-unit-group-link-confirm');
+      await pumpUntilGone(
+        tester,
+        find.byKey(const ValueKey<String>('stock-unit-group-link-confirm')),
+      );
+      await tester.pumpAndSettle();
+
+      final List<LedgerEvent> joined = (await readLedgerEvents())
+          .where((LedgerEvent e) => e.type == 'stock.unit.group.joined')
+          .toList();
+      expect(joined, hasLength(4));
+      final Set<Object?> groupIds = joined
+          .map((LedgerEvent e) => e.payload['group_id'])
+          .toSet();
+      expect(groupIds, hasLength(1));
+      expect(
+        joined.map((LedgerEvent e) => e.payload['stock_unit_id']).toSet(),
+        <Object?>{bottleId, boxId, otherAId, otherBId},
+      );
+      expect(
+        (await readLedgerEvents())
+            .where((LedgerEvent e) => e.type == 'stock.unit.pair.created')
+            .toList(),
+        isEmpty,
+      );
     });
   });
 }
