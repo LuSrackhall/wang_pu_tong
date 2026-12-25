@@ -38,6 +38,28 @@ Future<void> resetLedger({bool seedDeviceId = true}) async {
       await file.delete();
     }
   }
+  // 固定 E2E 测试隔离：清理上一轮遗留的反馈草稿与附件缓存，
+  // 防止未提交草稿或 dispose 末次保存跨旅程污染断言。
+  // 不触碰 feedback/history.json，也不改变生产备份/同步行为。
+  final Directory feedbackDir = Directory('${directory.path}/feedback');
+  for (final String name in <String>['drafts.json', 'drafts.json.tmp']) {
+    final File file = File('${feedbackDir.path}/$name');
+    if (await file.exists()) {
+      await file.delete();
+    }
+  }
+  final Directory attachmentsDir = Directory(
+    '${feedbackDir.path}/draft_attachments',
+  );
+  if (await attachmentsDir.exists()) {
+    await attachmentsDir.delete(recursive: true);
+  }
+  final Directory pickedSourceDir = Directory(
+    '${directory.path}/e2e_feedback_picked',
+  );
+  if (await pickedSourceDir.exists()) {
+    await pickedSourceDir.delete(recursive: true);
+  }
   final Database database = openLedgerDatabase(
     '${directory.path}/$ledgerDatabaseFileName',
   );

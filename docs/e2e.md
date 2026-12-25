@@ -100,7 +100,7 @@
 | J5 | `j05_stock_test.dart` | 入库 → 出库 → 盘点 |
 | J6 | `j06_shift_report_test.dart` | 班次开班/交接/日结 → 报表 |
 | J7 | `j07_pairing_sync_test.dart` | 设置 → 配对/同步状态 |
-| J8 | `j08_feedback_test.dart` | 反馈页 → 反馈历史 |
+| J8 | `j08_feedback_test.dart` | 反馈页 → 反馈历史；J8b 反馈草稿：文字/图片缓存副本落盘与切页恢复 → 挂起/新建/继续编辑互不覆盖 → 成功分享默认不保留后草稿与附件删除、我的反馈历史保留 |
 | J9 | `j09_barcode_sample_test.dart` | 模拟条码样本在扫描结果入口注入 → 条码加购 → 结账（摄像头真扫码不作为验收项） |
 | J10 | `j10_first_shift_test.dart` | 首次开班（收银页入口）：无班次提示 → 开班弹窗 → 当前班次信息与关班 |
 | J11 | `j11_settings_shift_test.dart` | 设置 → 班次管理：当前班次卡片与历史班次列表 |

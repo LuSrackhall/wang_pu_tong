@@ -69,7 +69,7 @@ Windows 桌面端（`E2E / Windows`）不能一次跑多个 integration_test 文
 - `j05_stock_test.dart` — J5：入库 → 出库 → 盘点 → 商品库存详情与流水。
 - `j06_shift_report_test.dart` — J6：开班 → 现金销售 → 关班（应有/实收/差异）→ 日结/班结报表。
 - `j07_pairing_sync_test.dart` — J7：设备配对页（身份/二维码/配对码校验/空列表）→ 同步状态空状态与跳转。
-- `j08_feedback_test.dart` — J8：意见反馈编写（编号/类型/描述/预览/诊断开关）→ 我的反馈空状态。
+- `j08_feedback_test.dart` — J08：意见反馈 → 反馈历史；J8b 反馈草稿：填写文字与选图落盘（`FileSelectorPlatform.openFiles` 替身）→ 切走再回来恢复文字/图片/编号 → 挂起/新建/继续编辑互不覆盖 → 分享成功（`SharePlatform` 替身返回 `success`）默认不保留 → 草稿与附件缓存删除、「我的反馈」历史保留。
 - `j09_barcode_sample_test.dart` — J9：模拟条码样本在扫描结果入口注入 → 条码加购 → 结账（摄像头真扫码不作为验收项）。
 - `j10_first_shift_test.dart` — J10：首次开班（收银页入口）：无班次提示 → 开班弹窗 → 当前班次信息与关班。
 - `j11_settings_shift_test.dart` — J11：设置 → 班次管理：当前班次卡片与历史班次列表。
