@@ -451,7 +451,15 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('已关联'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(
+          ValueKey<String>('stock-unit-group-candidate-${grouped.stockUnitId}'),
+        ),
+        matching: find.text('已关联'),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.byKey(
         ValueKey<String>('stock-unit-group-checkbox-${grouped.stockUnitId}'),

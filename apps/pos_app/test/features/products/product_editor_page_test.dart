@@ -360,6 +360,7 @@ void main() {
       find.byKey(const ValueKey<String>('product-join-group-entry')),
       findsNothing,
     );
+    expect(find.text('关联已有规格'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey<String>('product-link-existing-specs-button')),
     );
