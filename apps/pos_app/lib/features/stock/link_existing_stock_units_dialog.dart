@@ -10,11 +10,12 @@ import 'application/stock_controller.dart';
 class LinkExistingStockUnitsDialog extends ConsumerStatefulWidget {
   const LinkExistingStockUnitsDialog({
     super.key,
-    required this.excludeStockUnitIds,
+    required this.currentStockUnitIds,
     this.title = '关联已有规格',
   });
 
-  final Set<String> excludeStockUnitIds;
+  /// 当前商品下的规格：不作为候选重复展示，确认时一并绑入同一组。
+  final Set<String> currentStockUnitIds;
   final String title;
 
   @override
@@ -46,7 +47,7 @@ class _LinkExistingStockUnitsDialogState
             final List<StockUnitRecord> visible = list
                 .where(
                   (StockUnitRecord unit) =>
-                      !widget.excludeStockUnitIds.contains(unit.stockUnitId),
+                      !widget.currentStockUnitIds.contains(unit.stockUnitId),
                 )
                 .toList();
             if (visible.isEmpty) {
@@ -125,9 +126,10 @@ class _LinkExistingStockUnitsDialogState
   Future<void> _submit() async {
     setState(() => _submitting = true);
     try {
-      await ref
-          .read(stockProvider.notifier)
-          .createStockUnitGroup(_selectedIds.toList());
+      await ref.read(stockProvider.notifier).createStockUnitGroup(<String>[
+        ...widget.currentStockUnitIds,
+        ..._selectedIds,
+      ]);
       if (mounted) {
         Navigator.of(context).pop();
       }

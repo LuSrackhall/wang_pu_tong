@@ -335,7 +335,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
     await showDialog<void>(
       context: context,
       builder: (_) => LinkExistingStockUnitsDialog(
-        excludeStockUnitIds: units
+        currentStockUnitIds: units
             .map((StockUnitRecord unit) => unit.stockUnitId)
             .toSet(),
       ),
