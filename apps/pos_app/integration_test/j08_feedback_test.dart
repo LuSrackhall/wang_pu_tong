@@ -409,6 +409,9 @@ void main() {
             ?.text,
         'draft-e2e@example.com',
       );
+      // macOS 800×600 窗口扣掉底部导航与 AppBar 后视口较矮，重进页面滚动在顶部，
+      // 附件卡在视口下方被 ListView 判为 offstage（find.text 默认跳过），先滚进视口再断言。
+      await revealByKey(tester, 'feedback-attachment-count');
       expect(find.text('1/3'), findsOneWidget);
     });
 
@@ -451,6 +454,7 @@ void main() {
             ?.text,
         'E2E 草稿恢复与删除验证描述',
       );
+      await revealByKey(tester, 'feedback-attachment-count');
       expect(find.text('1/3'), findsOneWidget);
 
       await tapByKey(tester, 'feedback-drafts-open');
@@ -488,6 +492,7 @@ void main() {
             ?.text,
         'E2E 草稿恢复与删除验证描述',
       );
+      await revealByKey(tester, 'feedback-attachment-count');
       expect(find.text('1/3'), findsOneWidget);
     });
 
