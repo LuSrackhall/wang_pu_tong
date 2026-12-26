@@ -6,8 +6,16 @@ import 'package:archive/archive.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:share_plus_platform_interface/share_plus_platform_interface.dart'
+    show SharePlatform;
 
 import '../domain/feedback_models.dart';
+
+/// 反馈图片选择器使用的共享类型组。
+const XTypeGroup kFeedbackImageTypeGroup = XTypeGroup(
+  label: '图片',
+  extensions: kFeedbackImageExtensions,
+);
 
 /// 反馈导出服务 Provider；测试中可注入内存实现。
 final feedbackExportServiceProvider = Provider<FeedbackExportService>(
@@ -48,11 +56,6 @@ abstract class FeedbackExportService {
 class SystemFeedbackExportService implements FeedbackExportService {
   const SystemFeedbackExportService();
 
-  static const XTypeGroup _imageTypeGroup = XTypeGroup(
-    label: '图片',
-    extensions: <String>['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic'],
-  );
-
   @override
   bool get canSavePackage =>
       Platform.isWindows || Platform.isMacOS || Platform.isLinux;
@@ -77,7 +80,7 @@ class SystemFeedbackExportService implements FeedbackExportService {
         '${tempDirectory.path}${Platform.pathSeparator}$suggestedName',
       );
       await zipFile.writeAsBytes(bytes, flush: true);
-      final ShareResult result = await SharePlus.instance.share(
+      final ShareResult result = await SharePlatform.instance.share(
         ShareParams(
           text: shareText ?? '旺铺通意见反馈包，详情见 ZIP 内 feedback.md',
           subject: subject,
@@ -131,7 +134,7 @@ class SystemFeedbackExportService implements FeedbackExportService {
     int maxCount = FeedbackDraft.maxAttachments,
   }) async {
     final List<XFile> files = await openFiles(
-      acceptedTypeGroups: <XTypeGroup>[_imageTypeGroup],
+      acceptedTypeGroups: const <XTypeGroup>[kFeedbackImageTypeGroup],
     );
     return <FeedbackAttachment>[
       for (final XFile file in files.take(maxCount))

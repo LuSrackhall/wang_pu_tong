@@ -28,6 +28,7 @@ dependencies:
   path_provider: ^2.1.5
   qr_flutter: ^4.1.0
   share_plus: ^13.3.1
+  share_plus_platform_interface: ^7.2.0
   sqlite3: ^2.9.4
   sqlite3_flutter_libs: ^0.5.42
   tray_manager: ^0.5.3

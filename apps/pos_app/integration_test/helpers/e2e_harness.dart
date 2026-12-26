@@ -38,6 +38,28 @@ Future<void> resetLedger({bool seedDeviceId = true}) async {
       await file.delete();
     }
   }
+  // 固定 E2E 测试隔离：清理上一轮遗留的反馈草稿与附件缓存，
+  // 防止未提交草稿或 dispose 末次保存跨旅程污染断言。
+  // 不触碰 feedback/history.json，也不改变生产备份/同步行为。
+  final Directory feedbackDir = Directory('${directory.path}/feedback');
+  if (await feedbackDir.exists()) {
+    for (final FileSystemEntity entity in await feedbackDir.list().toList()) {
+      final String name = entity.uri.pathSegments.last;
+      if (entity is File &&
+          (name == 'drafts.json' ||
+              (name.startsWith('drafts.json.') && name.endsWith('.tmp')))) {
+        await _deleteFileWithRetry(entity);
+      }
+    }
+  }
+  final Directory attachmentsDir = Directory(
+    '${feedbackDir.path}/draft_attachments',
+  );
+  await _deleteDirectoryWithRetry(attachmentsDir);
+  final Directory pickedSourceDir = Directory(
+    '${directory.path}/e2e_feedback_picked',
+  );
+  await _deleteDirectoryWithRetry(pickedSourceDir);
   final Database database = openLedgerDatabase(
     '${directory.path}/$ledgerDatabaseFileName',
   );
@@ -50,6 +72,38 @@ Future<void> resetLedger({bool seedDeviceId = true}) async {
     store.setMeta('checkout.manager_pin', '8888');
   } finally {
     database.dispose();
+  }
+}
+
+Future<void> _deleteFileWithRetry(File file) async {
+  for (int attempt = 0; attempt < 20; attempt++) {
+    try {
+      if (await file.exists()) {
+        await file.delete();
+      }
+      return;
+    } on FileSystemException {
+      if (attempt == 19) {
+        rethrow;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+}
+
+Future<void> _deleteDirectoryWithRetry(Directory directory) async {
+  for (int attempt = 0; attempt < 20; attempt++) {
+    try {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+      return;
+    } on FileSystemException {
+      if (attempt == 19) {
+        rethrow;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
   }
 }
 

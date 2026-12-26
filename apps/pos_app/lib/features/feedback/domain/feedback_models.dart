@@ -7,6 +7,17 @@ import 'package:ledger_core/ledger_core.dart';
 /// 诊断包 schema 版本；字段结构变化时递增，便于分诊时识别。
 const int feedbackDiagnosticsSchemaVersion = 1;
 
+/// 反馈图片附件允许的扩展名（小写，不含点）。
+const List<String> kFeedbackImageExtensions = <String>[
+  'jpg',
+  'jpeg',
+  'png',
+  'gif',
+  'webp',
+  'bmp',
+  'heic',
+];
+
 /// 反馈编号使用的 Crockford Base32 字符集（去除易混淆的 I/L/O/U）。
 const String _feedbackIdAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
@@ -93,6 +104,197 @@ class FeedbackDraft {
   final bool includeDiagnostics;
 
   final List<FeedbackAttachment> attachments;
+}
+
+/// 反馈草稿附件的持久化元数据。
+class FeedbackDraftAttachment {
+  const FeedbackDraftAttachment({
+    required this.name,
+    required this.cachedFileName,
+    required this.sizeBytes,
+    required this.createdAt,
+    this.mimeType,
+  });
+
+  final String name;
+  final String? mimeType;
+  final String cachedFileName;
+  final int sizeBytes;
+  final DateTime createdAt;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'name': name,
+    'mimeType': mimeType,
+    'cachedFileName': cachedFileName,
+    'sizeBytes': sizeBytes,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+  };
+
+  static FeedbackDraftAttachment? tryFromJson(Object? json) {
+    if (json is! Map) {
+      return null;
+    }
+    final Map<String, Object?> map = Map<String, Object?>.from(json);
+    final Object? name = map['name'];
+    final Object? cachedFileName = map['cachedFileName'];
+    final Object? sizeBytes = map['sizeBytes'];
+    final Object? createdAt = map['createdAt'];
+    if (name is! String || name.isEmpty) {
+      return null;
+    }
+    if (cachedFileName is! String || cachedFileName.isEmpty) {
+      return null;
+    }
+    if (sizeBytes is! int) {
+      return null;
+    }
+    final DateTime? parsedCreatedAt = createdAt is String
+        ? DateTime.tryParse(createdAt)
+        : null;
+    if (parsedCreatedAt == null) {
+      return null;
+    }
+    final Object? mimeType = map['mimeType'];
+    return FeedbackDraftAttachment(
+      name: name,
+      mimeType: mimeType is String ? mimeType : null,
+      cachedFileName: cachedFileName,
+      sizeBytes: sizeBytes,
+      createdAt: parsedCreatedAt,
+    );
+  }
+}
+
+/// 持久化的反馈草稿记录。
+class FeedbackDraftRecord {
+  const FeedbackDraftRecord({
+    required this.feedbackId,
+    required this.kind,
+    required this.description,
+    this.contact,
+    this.includeDiagnostics = true,
+    required this.createdAt,
+    required this.updatedAt,
+    this.attachments = const <FeedbackDraftAttachment>[],
+  });
+
+  final String feedbackId;
+  final FeedbackKind kind;
+  final String description;
+  final String? contact;
+  final bool includeDiagnostics;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final List<FeedbackDraftAttachment> attachments;
+
+  FeedbackDraftRecord copyWith({
+    String? feedbackId,
+    FeedbackKind? kind,
+    String? description,
+    String? contact,
+    bool? includeDiagnostics,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    List<FeedbackDraftAttachment>? attachments,
+  }) {
+    return FeedbackDraftRecord(
+      feedbackId: feedbackId ?? this.feedbackId,
+      kind: kind ?? this.kind,
+      description: description ?? this.description,
+      contact: contact ?? this.contact,
+      includeDiagnostics: includeDiagnostics ?? this.includeDiagnostics,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      attachments: attachments ?? this.attachments,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'schema_version': 1,
+    'feedbackId': feedbackId,
+    'kind': kind.wireName,
+    'description': description,
+    'contact': contact,
+    'includeDiagnostics': includeDiagnostics,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    'updatedAt': updatedAt.toUtc().toIso8601String(),
+    'attachments': <Map<String, Object?>>[
+      for (final FeedbackDraftAttachment attachment in attachments)
+        attachment.toJson(),
+    ],
+  };
+
+  static FeedbackDraftRecord? tryFromJson(Object? json) {
+    if (json is! Map) {
+      return null;
+    }
+    final Map<String, Object?> map = Map<String, Object?>.from(json);
+    final Object? feedbackId = map['feedbackId'];
+    final Object? kindRaw = map['kind'];
+    final Object? description = map['description'];
+    final Object? createdAt = map['createdAt'];
+    final Object? updatedAt = map['updatedAt'];
+    if (feedbackId is! String || feedbackId.trim().isEmpty) {
+      return null;
+    }
+    final FeedbackKind? kind = kindRaw is String
+        ? FeedbackKind.tryParse(kindRaw)
+        : null;
+    if (kind == null) {
+      return null;
+    }
+    if (description is! String) {
+      return null;
+    }
+    final DateTime? parsedCreatedAt = createdAt is String
+        ? DateTime.tryParse(createdAt)
+        : null;
+    final DateTime? parsedUpdatedAt = updatedAt is String
+        ? DateTime.tryParse(updatedAt)
+        : null;
+    if (parsedCreatedAt == null || parsedUpdatedAt == null) {
+      return null;
+    }
+    final Object? rawAttachments = map['attachments'];
+    final List<FeedbackDraftAttachment> attachments =
+        <FeedbackDraftAttachment>[];
+    if (rawAttachments is List) {
+      for (final Object? item in rawAttachments) {
+        final FeedbackDraftAttachment? attachment =
+            FeedbackDraftAttachment.tryFromJson(item);
+        if (attachment != null) {
+          attachments.add(attachment);
+        }
+      }
+    }
+    final Object? rawContact = map['contact'];
+    final Object? rawIncludeDiagnostics = map['includeDiagnostics'];
+    return FeedbackDraftRecord(
+      feedbackId: feedbackId,
+      kind: kind,
+      description: description,
+      contact: rawContact is String ? rawContact : null,
+      includeDiagnostics: rawIncludeDiagnostics is bool
+          ? rawIncludeDiagnostics
+          : true,
+      createdAt: parsedCreatedAt,
+      updatedAt: parsedUpdatedAt,
+      attachments: List<FeedbackDraftAttachment>.unmodifiable(attachments),
+    );
+  }
+
+  FeedbackDraft toFeedbackDraft(List<FeedbackAttachment> resolvedAttachments) {
+    final String trimmedContact = (contact ?? '').trim();
+    return FeedbackDraft(
+      kind: kind,
+      description: description.trim(),
+      contact: trimmedContact.isEmpty ? null : trimmedContact,
+      includeDiagnostics: includeDiagnostics,
+      attachments: List<FeedbackAttachment>.unmodifiable(
+        resolvedAttachments.take(FeedbackDraft.maxAttachments),
+      ),
+    );
+  }
 }
 
 /// 同步子系统摘要。

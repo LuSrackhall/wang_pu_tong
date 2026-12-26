@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -16,9 +17,11 @@ import 'package:pos_app/features/checkout/data/checkout_local_store.dart';
 import 'package:pos_app/features/checkout/data/checkout_repository.dart';
 import 'package:pos_app/features/checkout/data/checkout_repository_provider.dart';
 import 'package:pos_app/features/checkout/domain/checkout_permissions.dart';
+import 'package:pos_app/features/feedback/application/feedback_draft_providers.dart';
 import 'package:pos_app/features/feedback/application/feedback_history_controller.dart';
 import 'package:pos_app/features/feedback/application/feedback_relay_providers.dart';
 import 'package:pos_app/features/feedback/data/feedback_diagnostics_collector.dart';
+import 'package:pos_app/features/feedback/data/feedback_draft_store.dart';
 import 'package:pos_app/features/feedback/data/feedback_export_service.dart';
 import 'package:pos_app/features/feedback/data/feedback_history_store.dart';
 import 'package:pos_app/features/feedback/data/feedback_relay_client.dart';
@@ -237,12 +240,24 @@ void main() {
       }))!;
       addTearDown(() => dir.delete(recursive: true));
       final String imagePath = '${dir.path}/real.png';
+      final FileFeedbackDraftStore realStore = FileFeedbackDraftStore(
+        directoryProvider: () async => Directory('${dir.path}/support'),
+      );
 
       await _pumpPage(
         tester,
+        draftStore: realStore,
         imagesToPick: <FeedbackAttachment>[
           FeedbackAttachment(path: imagePath, name: 'real.png'),
         ],
+        settle: false,
+      );
+      await pumpRealUntil(
+        tester,
+        () => find
+            .byKey(const ValueKey<String>('feedback-description'))
+            .evaluate()
+            .isNotEmpty,
       );
       await tester.enterText(
         find.byKey(const ValueKey<String>('feedback-description')),
@@ -251,6 +266,7 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey<String>('feedback-add-image')),
       );
+      await pumpRealUntil(tester, () => find.text('1/3').evaluate().isNotEmpty);
       await tester.pumpAndSettle();
       await tester.tap(find.text('完整反馈包预览'));
       await tester.pumpAndSettle();
@@ -272,7 +288,7 @@ void main() {
         findsNothing,
       );
 
-      // 临时文件确实是可解码的 1x1 PNG（非空占位），且缩略图指向该文件。
+      // 临时文件确实是可解码的 1x1 PNG（非空占位）。
       await tester.runAsync(() async {
         final ui.Image decoded = await decodeImageFromList(_tinyPngBytes);
         expect(decoded.width, 1);
@@ -282,7 +298,13 @@ void main() {
         find.descendant(of: thumbnail, matching: find.byType(Image)),
       );
       expect(image.image, isA<FileImage>());
-      expect((image.image as FileImage).file.path, imagePath);
+      final String cachedPath = (image.image as FileImage).file.path;
+      expect(cachedPath, isNot(imagePath));
+      expect(cachedPath, contains('draft_attachments'));
+      final bool cachedExists = (await tester.runAsync(
+        () => File(cachedPath).exists(),
+      ))!;
+      expect(cachedExists, isTrue);
     });
 
     testWidgets('页面不再提供复制按钮', (WidgetTester tester) async {
@@ -308,8 +330,17 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsOneWidget,
+      );
       expect(service.sharedContent, contains('未包含诊断信息。'));
       expect(service.sharedContent, isNot(contains('| 应用版本 |')));
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-no')),
+      );
+      await tester.pumpAndSettle();
     });
 
     testWidgets('诊断采集中导出会等待完成后包含诊断', (WidgetTester tester) async {
@@ -335,8 +366,17 @@ void main() {
       completer.complete(_diagnostics());
       await tester.pumpAndSettle();
 
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsOneWidget,
+      );
       expect(service.sharedContent, contains('| 应用版本 | 0.1.0 |'));
       expect(find.text('已打开系统分享（ZIP 反馈包）'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-no')),
+      );
+      await tester.pumpAndSettle();
     });
 
     testWidgets('诊断采集失败时不导出并提示关闭诊断后重试', (WidgetTester tester) async {
@@ -357,6 +397,10 @@ void main() {
       expect(service.sharedContent, isNull);
       expect(find.textContaining('诊断信息采集失败'), findsOneWidget);
       expect(find.textContaining('可关闭「附带诊断信息」后导出'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsNothing,
+      );
     });
 
     testWidgets('诊断采集中关闭诊断开关后仍可导出', (WidgetTester tester) async {
@@ -385,14 +429,27 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsOneWidget,
+      );
       expect(service.sharedContent, contains('未包含诊断信息。'));
       expect(service.sharedContent, isNot(contains('| 应用版本 |')));
+
+      completer.complete(_diagnostics());
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-no')),
+      );
+      await tester.pumpAndSettle();
     });
 
     testWidgets('系统分享不可用时提示改用导出反馈包', (WidgetTester tester) async {
+      final InMemoryFeedbackDraftStore draftStore =
+          InMemoryFeedbackDraftStore();
       final _FakeFeedbackExportService service = await _pumpPage(
         tester,
         shareResult: FeedbackShareResult.unavailable,
+        draftStore: draftStore,
       );
       await tester.enterText(
         find.byKey(const ValueKey<String>('feedback-description')),
@@ -405,6 +462,23 @@ void main() {
 
       expect(service.sharedContent, isNotNull);
       expect(find.text('系统分享不可用，请使用「导出反馈包」保存 ZIP 后发送'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsNothing,
+      );
+      final String currentFeedbackId = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      final List<FeedbackDraftRecord> drafts = await draftStore.list();
+      expect(drafts, isNotEmpty);
+      expect(
+        drafts.any(
+          (FeedbackDraftRecord draft) => draft.feedbackId == currentFeedbackId,
+        ),
+        isTrue,
+      );
     });
 
     testWidgets('发送反馈时生成并分享包含图片的 ZIP 包', (WidgetTester tester) async {
@@ -424,6 +498,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsOneWidget,
+      );
       expect(service.sharedName, isNotNull);
       expect(service.sharedName, endsWith('.zip'));
       expect(service.sharedContent, contains('带图分享'));
@@ -431,6 +509,11 @@ void main() {
       expect(service.sharedAttachments, hasLength(1));
       expect(service.sharedAttachments.single.name, 'share.png');
       expect(find.text('已打开系统分享（ZIP 反馈包含 1 张图片）'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-no')),
+      );
+      await tester.pumpAndSettle();
     });
 
     testWidgets('导出反馈包保存 ZIP 并提示图片数量', (WidgetTester tester) async {
@@ -450,6 +533,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('feedback-save')));
       await tester.pumpAndSettle();
 
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsOneWidget,
+      );
       expect(service.savedName, isNotNull);
       expect(service.savedName, startsWith('wanputong-feedback-'));
       expect(service.savedName, endsWith('.zip'));
@@ -458,6 +545,11 @@ void main() {
       expect(service.savedAttachments.single.name, 'export.png');
       expect(find.textContaining('反馈包 ZIP 已保存到'), findsOneWidget);
       expect(find.textContaining('含 1 张图片'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-no')),
+      );
+      await tester.pumpAndSettle();
     });
 
     testWidgets('不支持保存的平台隐藏导出按钮并提示使用发送反馈', (WidgetTester tester) async {
@@ -486,10 +578,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsOneWidget,
+      );
+      expect(
         service.sharedContent,
         contains('feedback_id: ${feedbackId.data}'),
       );
       expect(service.sharedContent, contains('反馈编号：${feedbackId.data}'));
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-no')),
+      );
+      await tester.pumpAndSettle();
+      final SelectableText newFeedbackId = tester.widget<SelectableText>(
+        find.byKey(const ValueKey<String>('feedback-id')),
+      );
+      expect(newFeedbackId.data, isNot(feedbackId.data));
     });
 
     testWidgets('发送成功后写入本地历史', (WidgetTester tester) async {
@@ -511,6 +616,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsOneWidget,
+      );
       expect(service.sharedContent, isNotNull);
       expect(historyStore.entries, hasLength(1));
       final FeedbackHistoryEntry entry = historyStore.entries.single;
@@ -518,6 +627,12 @@ void main() {
       expect(entry.kind, FeedbackKind.issue);
       expect(entry.description, '希望支持批量导入');
       expect(entry.status, FeedbackIssueState.unknown);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-no')),
+      );
+      await tester.pumpAndSettle();
+      expect(historyStore.entries, hasLength(1));
     });
 
     testWidgets('分享成功后写入本地历史', (WidgetTester tester) async {
@@ -532,8 +647,17 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
       await tester.pumpAndSettle();
 
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsOneWidget,
+      );
       expect(historyStore.entries, hasLength(1));
       expect(historyStore.entries.single.description, '分享反馈');
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-no')),
+      );
+      await tester.pumpAndSettle();
     });
 
     testWidgets('取消导出时不写入本地历史', (WidgetTester tester) async {
@@ -549,6 +673,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(historyStore.entries, isEmpty);
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsNothing,
+      );
     });
 
     testWidgets('未配置中继时隐藏在线提交按钮', (WidgetTester tester) async {
@@ -603,6 +731,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsOneWidget,
+      );
       expect(relay.submitted, hasLength(1));
       expect(relay.submitted.single.feedbackId, feedbackId.data);
       expect(historyStore.entries, hasLength(1));
@@ -615,17 +747,30 @@ void main() {
       );
       expect(find.textContaining('Issue #42'), findsOneWidget);
       expect(_button(tester, 'feedback-submit-online').onPressed, isNull);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-no')),
+      );
+      await tester.pumpAndSettle();
+      expect(historyStore.entries, hasLength(1));
     });
 
     testWidgets('在线提交失败保留本地记录并提示手动分享', (WidgetTester tester) async {
       final _FakeFeedbackHistoryStore historyStore =
           _FakeFeedbackHistoryStore();
+      final InMemoryFeedbackDraftStore draftStore =
+          InMemoryFeedbackDraftStore();
       final _FakeFeedbackRelayClient relay = _FakeFeedbackRelayClient()
         ..error = const FeedbackRelayException(
           '在线提交超时，请检查网络后重试',
           code: 'timeout',
         );
-      await _pumpPage(tester, relayClient: relay, historyStore: historyStore);
+      await _pumpPage(
+        tester,
+        relayClient: relay,
+        historyStore: historyStore,
+        draftStore: draftStore,
+      );
 
       await tester.enterText(
         find.byKey(const ValueKey<String>('feedback-description')),
@@ -646,6 +791,22 @@ void main() {
       expect(
         find.byKey(const ValueKey<String>('feedback-share')),
         findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsNothing,
+      );
+      final String currentFeedbackId = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      final List<FeedbackDraftRecord> drafts = await draftStore.list();
+      expect(
+        drafts.any(
+          (FeedbackDraftRecord draft) => draft.feedbackId == currentFeedbackId,
+        ),
+        isTrue,
       );
     });
 
@@ -698,6 +859,9 @@ void main() {
               (Ref ref) async => _diagnostics(),
             ),
             feedbackExportServiceProvider.overrideWithValue(service),
+            feedbackDraftStoreProvider.overrideWithValue(
+              InMemoryFeedbackDraftStore(),
+            ),
           ],
           child: const WangPuTongApp(),
         ),
@@ -724,6 +888,773 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets('N1 恢复活跃草稿不重生成编号', (WidgetTester tester) async {
+      final InMemoryFeedbackDraftStore store = InMemoryFeedbackDraftStore();
+      final DateTime createdAt = DateTime.utc(2026, 12, 20, 8, 30);
+      await store.upsert(
+        FeedbackDraftRecord(
+          feedbackId: 'WPT-FB-20261220-ABC123',
+          kind: FeedbackKind.suggestion,
+          description: '恢复的活跃草稿',
+          contact: 'draft@example.com',
+          includeDiagnostics: false,
+          createdAt: createdAt,
+          updatedAt: createdAt.add(const Duration(minutes: 1)),
+        ),
+      );
+
+      await _pumpPage(tester, draftStore: store);
+
+      expect(
+        tester
+            .widget<SelectableText>(
+              find.byKey(const ValueKey<String>('feedback-id')),
+            )
+            .data,
+        'WPT-FB-20261220-ABC123',
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        '恢复的活跃草稿',
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-contact')),
+            )
+            .controller!
+            .text,
+        'draft@example.com',
+      );
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.byKey(const ValueKey<String>('feedback-diagnostics-toggle')),
+            )
+            .value,
+        isFalse,
+      );
+      expect(
+        tester
+            .widget<ChoiceChip>(
+              find.byKey(const ValueKey<String>('feedback-kind-suggestion')),
+            )
+            .selected,
+        isTrue,
+      );
+    });
+
+    testWidgets('N2 dispose 销毁再进入不丢（内存 store）', (WidgetTester tester) async {
+      final InMemoryFeedbackDraftStore store = InMemoryFeedbackDraftStore();
+      await _pumpPage(tester, draftStore: store);
+      final String feedbackId = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        'dispose 再进入不丢',
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pumpAndSettle();
+      await _pumpPage(tester, draftStore: store);
+
+      expect(
+        tester
+            .widget<SelectableText>(
+              find.byKey(const ValueKey<String>('feedback-id')),
+            )
+            .data,
+        feedbackId,
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        'dispose 再进入不丢',
+      );
+    });
+
+    testWidgets('N3 真实 FileFeedbackDraftStore 落盘集成', (
+      WidgetTester tester,
+    ) async {
+      final Directory tempDir = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('wpt_feedback_page_n3_'),
+      ))!;
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+      final File source = File('${tempDir.path}/source.png');
+      await tester.runAsync(
+        () => source.writeAsBytes(_tinyPngBytes, flush: true),
+      );
+      final FileFeedbackDraftStore store = FileFeedbackDraftStore(
+        directoryProvider: () async => tempDir,
+      );
+
+      await _pumpPage(
+        tester,
+        draftStore: store,
+        imagesToPick: <FeedbackAttachment>[
+          FeedbackAttachment(path: source.path, name: 'real.png'),
+        ],
+        settle: false,
+      );
+      await pumpRealUntil(
+        tester,
+        () => find
+            .byKey(const ValueKey<String>('feedback-description'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      final String feedbackId = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '真实落盘草稿',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-add-image')),
+      );
+      await pumpRealUntil(
+        tester,
+        () =>
+            find.text('1/3').evaluate().isNotEmpty &&
+            Directory(
+              '${tempDir.path}/feedback/draft_attachments/$feedbackId',
+            ).existsSync(),
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '真实落盘草稿-末次',
+      );
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await pumpRealUntil(tester, () {
+        try {
+          final File draftsFile = File('${tempDir.path}/feedback/drafts.json');
+          if (!draftsFile.existsSync()) {
+            return false;
+          }
+          final String content = draftsFile.readAsStringSync();
+          final Directory attachments = Directory(
+            '${tempDir.path}/feedback/draft_attachments/$feedbackId',
+          );
+          return content.contains('真实落盘草稿-末次') &&
+              attachments.existsSync() &&
+              attachments.listSync().isNotEmpty;
+        } on FileSystemException {
+          return false;
+        }
+      });
+
+      await _pumpPage(tester, draftStore: store, settle: false);
+      await pumpRealUntil(
+        tester,
+        () => find
+            .byKey(const ValueKey<String>('feedback-description'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(
+        tester
+            .widget<SelectableText>(
+              find.byKey(const ValueKey<String>('feedback-id')),
+            )
+            .data,
+        feedbackId,
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        '真实落盘草稿-末次',
+      );
+      final FileImage fileImage = tester
+          .widgetList<Image>(find.byType(Image))
+          .map((Image image) => image.image)
+          .whereType<FileImage>()
+          .first;
+      expect(fileImage.file.path, contains('draft_attachments'));
+      final bool attachmentExists = (await tester.runAsync(
+        () => fileImage.file.exists(),
+      ))!;
+      expect(attachmentExists, isTrue);
+    });
+
+    testWidgets('N4 草稿箱挂起、新建与继续编辑互不覆盖', (WidgetTester tester) async {
+      final InMemoryFeedbackDraftStore store = InMemoryFeedbackDraftStore();
+      await _pumpPage(tester, draftStore: store);
+      final String idA = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '草稿 A',
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-drafts-open')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-draft-hold')),
+      );
+      await tester.pumpAndSettle();
+      final String idB = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      expect(idB, isNot(idA));
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        isEmpty,
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '草稿 B',
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-drafts-open')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-draft-new')),
+      );
+      await tester.pumpAndSettle();
+      final String idC = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      expect(idC, isNot(idB));
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        isEmpty,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-drafts-open')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey<String>('feedback-draft-resume-$idA')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<SelectableText>(
+              find.byKey(const ValueKey<String>('feedback-id')),
+            )
+            .data,
+        idA,
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        '草稿 A',
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-drafts-open')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey<String>('feedback-draft-resume-$idB')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<SelectableText>(
+              find.byKey(const ValueKey<String>('feedback-id')),
+            )
+            .data,
+        idB,
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        '草稿 B',
+      );
+    });
+
+    testWidgets('N5 编号卡布局与草稿存储说明卡', (WidgetTester tester) async {
+      await _pumpPage(tester);
+
+      expect(
+        find.byKey(const ValueKey<String>('feedback-id-card')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey<String>('feedback-id')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('feedback-history-open')),
+        findsOneWidget,
+      );
+      final Finder draftsOpen = find.byKey(
+        const ValueKey<String>('feedback-drafts-open'),
+      );
+      expect(draftsOpen, findsOneWidget);
+      final Finder card = find.ancestor(
+        of: draftsOpen,
+        matching: find.byType(Card),
+      );
+      expect(card, findsOneWidget);
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.byKey(const ValueKey<String>('feedback-id-card')),
+        ),
+        findsOneWidget,
+      );
+
+      final Finder hint = find.byKey(
+        const ValueKey<String>('feedback-draft-storage-hint'),
+      );
+      expect(hint, findsOneWidget);
+      expect(
+        find.descendant(of: hint, matching: find.textContaining('仅保存在本机')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: hint, matching: find.textContaining('30 天未编辑自动清理')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('N6 提交成功选「保留为草稿」', (WidgetTester tester) async {
+      final InMemoryFeedbackDraftStore store = InMemoryFeedbackDraftStore();
+      await _pumpPage(tester, draftStore: store);
+      final String oldId = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '保留草稿测试',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-yes')),
+      );
+      await tester.pumpAndSettle();
+
+      final String newId = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      expect(newId, isNot(oldId));
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        isEmpty,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-drafts-open')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey<String>('feedback-draft-item-$oldId')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(ValueKey<String>('feedback-draft-resume-$oldId')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<SelectableText>(
+              find.byKey(const ValueKey<String>('feedback-id')),
+            )
+            .data,
+        oldId,
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        '保留草稿测试',
+      );
+    });
+
+    testWidgets('N7 提交成功默认「不保留」清磁盘且 dispose 不复活', (WidgetTester tester) async {
+      final Directory tempDir = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('wpt_feedback_page_n7_'),
+      ))!;
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+      final File source = File('${tempDir.path}/source.png');
+      await tester.runAsync(
+        () => source.writeAsBytes(_tinyPngBytes, flush: true),
+      );
+      final FileFeedbackDraftStore store = FileFeedbackDraftStore(
+        directoryProvider: () async => tempDir,
+      );
+      final _FakeFeedbackHistoryStore historyStore =
+          _FakeFeedbackHistoryStore();
+
+      await _pumpPage(
+        tester,
+        draftStore: store,
+        historyStore: historyStore,
+        imagesToPick: <FeedbackAttachment>[
+          FeedbackAttachment(path: source.path, name: 'real.png'),
+        ],
+        settle: false,
+      );
+      await pumpRealUntil(
+        tester,
+        () => find
+            .byKey(const ValueKey<String>('feedback-description'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      final String oldId = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        '默认不保留',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-add-image')),
+      );
+      await pumpRealUntil(tester, () => find.text('1/3').evaluate().isNotEmpty);
+
+      await pumpRealUntil(tester, () {
+        final File file = File('${tempDir.path}/feedback/drafts.json');
+        if (!file.existsSync()) {
+          return false;
+        }
+        final String content = file.readAsStringSync();
+        return content.contains('默认不保留') && content.contains(oldId);
+      });
+
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
+      await pumpRealUntil(
+        tester,
+        () => find
+            .byKey(const ValueKey<String>('feedback-keep-draft-dialog'))
+            .evaluate()
+            .isNotEmpty,
+      );
+      expect(
+        historyStore.entries.any(
+          (FeedbackHistoryEntry entry) => entry.feedbackId == oldId,
+        ),
+        isTrue,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-no')),
+      );
+      await pumpRealUntil(tester, () {
+        final Finder idFinder = find.byKey(
+          const ValueKey<String>('feedback-id'),
+        );
+        if (find
+            .byKey(const ValueKey<String>('feedback-keep-draft-dialog'))
+            .evaluate()
+            .isNotEmpty) {
+          return false;
+        }
+        if (idFinder.evaluate().isEmpty) {
+          return false;
+        }
+        return tester.widget<SelectableText>(idFinder).data != oldId;
+      });
+
+      bool oldIdGone() {
+        final File file = File('${tempDir.path}/feedback/drafts.json');
+        if (!file.existsSync()) {
+          return false;
+        }
+        final Map<String, Object?> json = Map<String, Object?>.from(
+          jsonDecode(file.readAsStringSync()) as Map,
+        );
+        final List<Object?> drafts = json['drafts']! as List<Object?>;
+        final bool recordGone = !drafts.any(
+          (Object? raw) => raw is Map && raw['feedbackId'] == oldId,
+        );
+        final bool dirGone = !Directory(
+          '${tempDir.path}/feedback/draft_attachments/$oldId',
+        ).existsSync();
+        return recordGone && dirGone;
+      }
+
+      expect(oldIdGone(), isTrue);
+
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      expect(oldIdGone(), isTrue);
+      expect(
+        historyStore.entries.any(
+          (FeedbackHistoryEntry entry) => entry.feedbackId == oldId,
+        ),
+        isTrue,
+      );
+    });
+
+    testWidgets('N8 失败路径不误删且能恢复：系统分享不可用', (WidgetTester tester) async {
+      final InMemoryFeedbackDraftStore store = InMemoryFeedbackDraftStore();
+      await _pumpPage(
+        tester,
+        draftStore: store,
+        shareResult: FeedbackShareResult.unavailable,
+        imagesToPick: <FeedbackAttachment>[_attachment('n8a.png')],
+      );
+      final String feedbackId = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        'N8 分享不可用',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-add-image')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsNothing,
+      );
+      final FeedbackDraftRecord? record = await store.load(feedbackId);
+      expect(record, isNotNull);
+      expect(record!.description, 'N8 分享不可用');
+      expect(record.attachments, hasLength(1));
+
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pumpAndSettle();
+      await _pumpPage(tester, draftStore: store);
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        'N8 分享不可用',
+      );
+    });
+
+    testWidgets('N8 失败路径不误删且能恢复：取消导出', (WidgetTester tester) async {
+      final InMemoryFeedbackDraftStore store = InMemoryFeedbackDraftStore();
+      await _pumpPage(
+        tester,
+        draftStore: store,
+        cancelSave: true,
+        imagesToPick: <FeedbackAttachment>[_attachment('n8b.png')],
+      );
+      final String feedbackId = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        'N8 取消导出',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-add-image')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-save')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsNothing,
+      );
+      final FeedbackDraftRecord? record = await store.load(feedbackId);
+      expect(record, isNotNull);
+      expect(record!.description, 'N8 取消导出');
+      expect(record.attachments, hasLength(1));
+
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pumpAndSettle();
+      await _pumpPage(tester, draftStore: store);
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        'N8 取消导出',
+      );
+    });
+
+    testWidgets('N8 失败路径不误删且能恢复：在线提交异常', (WidgetTester tester) async {
+      final InMemoryFeedbackDraftStore store = InMemoryFeedbackDraftStore();
+      final _FakeFeedbackHistoryStore historyStore =
+          _FakeFeedbackHistoryStore();
+      final _FakeFeedbackRelayClient relay = _FakeFeedbackRelayClient()
+        ..error = const FeedbackRelayException('N8 在线提交超时', code: 'timeout');
+      await _pumpPage(
+        tester,
+        draftStore: store,
+        relayClient: relay,
+        historyStore: historyStore,
+        imagesToPick: <FeedbackAttachment>[_attachment('n8c.png')],
+      );
+      final String feedbackId = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        'N8 在线失败',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-add-image')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('feedback-submit-online')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsNothing,
+      );
+      expect(historyStore.entries, hasLength(1));
+      expect(historyStore.entries.single.status, FeedbackIssueState.unknown);
+      final FeedbackDraftRecord? record = await store.load(feedbackId);
+      expect(record, isNotNull);
+      expect(record!.description, 'N8 在线失败');
+      expect(record.attachments, hasLength(1));
+
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pumpAndSettle();
+      await _pumpPage(tester, draftStore: store);
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        'N8 在线失败',
+      );
+    });
+
+    testWidgets('N8 失败路径不误删且能恢复：诊断采集失败', (WidgetTester tester) async {
+      final InMemoryFeedbackDraftStore store = InMemoryFeedbackDraftStore();
+      await _pumpPage(
+        tester,
+        draftStore: store,
+        diagnosticsFactory: (Ref ref) =>
+            Future<FeedbackDiagnostics>.error(StateError('diagnostics failed')),
+      );
+      final String feedbackId = tester
+          .widget<SelectableText>(
+            find.byKey(const ValueKey<String>('feedback-id')),
+          )
+          .data!;
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('feedback-description')),
+        'N8 诊断失败',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('feedback-share')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      expect(
+        find.byKey(const ValueKey<String>('feedback-keep-draft-dialog')),
+        findsNothing,
+      );
+      final FeedbackDraftRecord? record = await store.load(feedbackId);
+      expect(record, isNotNull);
+      expect(record!.description, 'N8 诊断失败');
+
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pumpAndSettle();
+      await _pumpPage(tester, draftStore: store);
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey<String>('feedback-description')),
+            )
+            .controller!
+            .text,
+        'N8 诊断失败',
+      );
+    });
   });
 }
 
@@ -738,19 +1669,24 @@ Future<_FakeFeedbackExportService> _pumpPage(
   bool cancelSave = false,
   _FakeFeedbackHistoryStore? historyStore,
   FeedbackRelayClient? relayClient,
+  FeedbackDraftStore? draftStore,
 }) async {
   tester.view.physicalSize = const Size(800, 2400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  final List<FeedbackAttachment> materializedImages =
+      await _materializePickImages(tester, imagesToPick);
   final _FakeFeedbackExportService service = _FakeFeedbackExportService()
     ..shareResult = shareResult
-    ..imagesToPick = imagesToPick
+    ..imagesToPick = materializedImages
     ..pickError = pickError
     ..canSavePackage = canSavePackage
     ..cancelSave = cancelSave;
   final _FakeFeedbackHistoryStore history =
       historyStore ?? _FakeFeedbackHistoryStore();
+  final FeedbackDraftStore effectiveDraftStore =
+      draftStore ?? InMemoryFeedbackDraftStore();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -762,6 +1698,7 @@ Future<_FakeFeedbackExportService> _pumpPage(
         feedbackRelayClientProvider.overrideWithValue(
           relayClient ?? const _UnavailableFeedbackRelayClient(),
         ),
+        feedbackDraftStoreProvider.overrideWithValue(effectiveDraftStore),
       ],
       child: const MaterialApp(home: FeedbackPage()),
     ),
@@ -770,8 +1707,81 @@ Future<_FakeFeedbackExportService> _pumpPage(
     await tester.pumpAndSettle();
   } else {
     await tester.pump();
+    for (int i = 0; i < 10; i++) {
+      await tester.pump();
+      if (find
+          .byKey(const ValueKey<String>('feedback-description'))
+          .evaluate()
+          .isNotEmpty) {
+        break;
+      }
+    }
   }
   return service;
+}
+
+Future<List<FeedbackAttachment>> _materializePickImages(
+  WidgetTester tester,
+  List<FeedbackAttachment> items,
+) async {
+  if (items.isEmpty) {
+    return items;
+  }
+  Directory? tempDir;
+  final List<FeedbackAttachment>? materialized = await tester.runAsync(
+    () async {
+      final List<FeedbackAttachment> out = <FeedbackAttachment>[];
+      for (var index = 0; index < items.length; index++) {
+        final FeedbackAttachment item = items[index];
+        if (File(item.path).existsSync()) {
+          out.add(item);
+          continue;
+        }
+        tempDir ??= await Directory.systemTemp.createTemp('wpt_pump_imgs_');
+        final String fileName = '${index}_${item.name.replaceAll('/', '_')}';
+        final File file = File('${tempDir!.path}/$fileName');
+        await file.writeAsBytes(_tinyPngBytes, flush: true);
+        out.add(
+          FeedbackAttachment(
+            path: file.path,
+            name: item.name,
+            mimeType: item.mimeType,
+          ),
+        );
+      }
+      return out;
+    },
+  );
+  if (tempDir != null) {
+    final Directory created = tempDir!;
+    addTearDown(() async {
+      if (await created.exists()) {
+        await created.delete(recursive: true);
+      }
+    });
+  }
+  return materialized ?? items;
+}
+
+Future<void> pumpRealUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final DateTime deadline = DateTime.now().add(timeout);
+  while (true) {
+    await tester.pump();
+    if (condition()) {
+      return;
+    }
+    if (DateTime.now().isAfter(deadline)) {
+      break;
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+  }
+  expect(condition(), isTrue);
 }
 
 ButtonStyleButton _button(WidgetTester tester, String key) {
