@@ -392,13 +392,23 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
                   key: const ValueKey<String>(
                     'stock-unpack-go-pair-settings-button',
                   ),
-                  onPressed: () {
-                    Navigator.of(context).push<void>(
+                  onPressed: () async {
+                    await Navigator.of(context).push<void>(
                       MaterialPageRoute<void>(
                         builder: (_) =>
                             StockUnitPage(productId: pairSettingsProductId),
                       ),
                     );
+                    if (!context.mounted) {
+                      return;
+                    }
+                    ref.invalidate(stockProvider);
+                    ref.invalidate(stockUnitsProvider(pairSettingsProductId));
+                    ref.invalidate(
+                      stockUnitPairsProvider(pairSettingsProductId),
+                    );
+                    ref.invalidate(allStockUnitsProvider);
+                    ref.invalidate(allStockUnitPairsProvider);
                   },
                   child: const Text('去规格页添加搭配'),
                 ),

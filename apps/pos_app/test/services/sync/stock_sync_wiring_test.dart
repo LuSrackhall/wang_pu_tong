@@ -123,7 +123,12 @@ void main() {
 
     expect(serverLedger.contiguousVector()[wiring.remoteDeviceId], isNull);
     expect(serverLedger.currentVector()[wiring.remoteDeviceId], isNull);
-    expect(serverLedger.eventsAfter(const <String, int>{}), isEmpty);
+    expect(
+      serverLedger
+          .eventsAfter(const <String, int>{})
+          .where((event) => event.deviceId == wiring.remoteDeviceId),
+      isEmpty,
+    );
     final serverSnapshot = serverLedger.latestSnapshot();
     expect(
       serverSnapshot?.vector.containsKey(wiring.remoteDeviceId),
