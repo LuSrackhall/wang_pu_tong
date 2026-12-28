@@ -328,7 +328,6 @@ final stockUnpacksProvider =
 final allStockUnitsProvider = FutureProvider<List<StockUnitRecord>>((
   Ref ref,
 ) async {
-  ref.watch(stockProvider);
   final repository = await ref.watch(stockRepositoryProvider.future);
   final list = repository.listStockUnits().toList(growable: false)
     ..sort((a, b) {
@@ -355,7 +354,6 @@ final stockUnitPairsProvider =
 final allStockUnitPairsProvider = FutureProvider<List<StockUnitPairRecord>>((
   Ref ref,
 ) async {
-  ref.watch(stockProvider);
   final repository = await ref.watch(stockRepositoryProvider.future);
   return repository.listStockUnitPairs();
 });
