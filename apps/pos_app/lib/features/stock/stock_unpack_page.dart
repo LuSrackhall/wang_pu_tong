@@ -40,6 +40,14 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
   }
 
   @override
+  void didUpdateWidget(StockUnpackPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sourceStockUnitId != widget.sourceStockUnitId) {
+      _sourceStockUnitId = widget.sourceStockUnitId;
+    }
+  }
+
+  @override
   void dispose() {
     _actualQtyController.dispose();
     _noteController.dispose();

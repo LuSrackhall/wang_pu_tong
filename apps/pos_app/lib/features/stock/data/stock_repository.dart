@@ -688,10 +688,18 @@ class StockRepository {
     if (!source.active || !target.active) {
       throw const StockUnitPairException('停用规格不可新增拆箱搭配');
     }
+    final String resolvedPairId = pairId ?? newEventId();
+    final StockUnitPairRecord? sameId = ledger.stockUnits.pairs[resolvedPairId];
+    if (sameId != null) {
+      if (sameId.sourceStockUnitId == sourceStockUnitId &&
+          sameId.targetStockUnitId == targetStockUnitId) {
+        return sameId;
+      }
+      throw StockUnitPairException('可拆配对 ID 已存在: $resolvedPairId');
+    }
     if (ledger.stockUnits.hasActivePair(sourceStockUnitId, targetStockUnitId)) {
       throw const StockUnitPairException('可拆配对已存在');
     }
-    final String resolvedPairId = pairId ?? newEventId();
     _eventStore.appendNew(
       storeId: _storeId,
       deviceId: _deviceId,

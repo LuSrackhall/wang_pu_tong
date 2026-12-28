@@ -296,6 +296,7 @@ final stockMovementsProvider =
 /// 指定商品下的库存单位列表。
 final stockUnitsProvider = FutureProvider.family<List<StockUnitRecord>, String>(
   (Ref ref, String productId) async {
+    ref.watch(stockProvider);
     final repository = await ref.watch(stockRepositoryProvider.future);
     return repository.listStockUnits(productId: productId);
   },
@@ -335,6 +336,7 @@ final stockUnitPairsProvider =
       Ref ref,
       String productId,
     ) async {
+      ref.watch(stockProvider);
       final repository = await ref.watch(stockRepositoryProvider.future);
       return repository.listStockUnitPairs(productId: productId);
     });
