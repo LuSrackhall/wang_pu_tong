@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pos_app/app/ledger/ledger_providers.dart';
+import 'package:ledger_core/ledger_core.dart';
 import 'package:pos_app/features/pairing/application/pairing_controller.dart';
 import 'package:pos_app/features/pairing/data/pairing_repository.dart';
 import 'package:pos_app/services/hub/hub_sync_providers.dart';
@@ -17,7 +17,6 @@ final syncStatusStoreProvider = Provider<SyncStatusStore>(
 
 /// 生产环境同步引擎：SQLite 账本 + WebSocket 传输。
 final syncEngineProvider = FutureProvider<SyncEngine>((Ref ref) async {
-  final eventStore = await ref.watch(eventStoreProvider.future);
   final PairingRepository pairingRepository = await ref.watch(
     pairingRepositoryProvider.future,
   );
