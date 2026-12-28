@@ -26,6 +26,8 @@ class StockUnitPage extends ConsumerWidget {
     final AsyncValue<List<StockUnitPairRecord>> pairs = ref.watch(
       stockUnitPairsProvider(productId),
     );
+    final List<StockUnitPairRecord> loadedPairs =
+        pairs.asData?.value ?? const <StockUnitPairRecord>[];
 
     return Scaffold(
       appBar: AppBar(title: const Text('规格')),
@@ -66,12 +68,12 @@ class StockUnitPage extends ConsumerWidget {
               for (final StockUnitRecord unit in list)
                 _StockUnitCard(
                   unit: unit,
-                  hasActivePair: pairs.asData?.value.any(
+                  hasActivePair: loadedPairs.any(
                     (StockUnitPairRecord pair) =>
                         pair.active &&
                         (pair.sourceStockUnitId == unit.stockUnitId ||
                             pair.targetStockUnitId == unit.stockUnitId),
-                  ) ?? false,
+                  ),
                 ),
               const Divider(height: 32),
               _buildGroupSection(context, ref, list),
