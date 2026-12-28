@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:ledger_core/ledger_core.dart';
+import 'package:ledger_sqlite/ledger_sqlite.dart';
 import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/pairing/application/pairing_controller.dart';
 import 'package:pos_app/features/pairing/data/pairing_repository.dart';
+import 'package:pos_app/features/stock/application/stock_controller.dart';
+import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
 import 'package:pos_app/services/sync/sqlite_sync_ledger.dart';
 import 'package:pos_app/services/sync/sync_service.dart';
 import 'package:pos_app/services/sync/sync_status_store.dart';
@@ -24,8 +26,22 @@ final syncEngineProvider = FutureProvider<SyncEngine>((Ref ref) async {
   );
   final PairingConfig pairingConfig = await pairingRepository.load();
   final SyncStatusStore statusStore = ref.watch(syncStatusStoreProvider);
+  final SqliteProjectionStore projectionStore = await ref.watch(
+    projectionStoreProvider.future,
+  );
   final SyncEngine engine = SyncEngine(
-    ledger: SqliteSyncLedger.fromEventStore(eventStore),
+    ledger: SqliteSyncLedger(
+      eventStore: eventStore,
+      projectionStore: projectionStore,
+      onProjectionChanged: () {
+        if (!ref.mounted) return;
+        ref.invalidate(stockProvider);
+        ref.invalidate(stockUnitsProvider);
+        ref.invalidate(stockUnitPairsProvider);
+        ref.invalidate(allStockUnitsProvider);
+        ref.invalidate(allStockUnitPairsProvider);
+      },
+    ),
     deviceKeyPair: pairingConfig.identity.keyPair,
     statusStore: statusStore,
   );

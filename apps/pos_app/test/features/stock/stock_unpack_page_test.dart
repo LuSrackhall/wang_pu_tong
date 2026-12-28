@@ -136,18 +136,18 @@ void main() {
     expect(stock.stockUnpacksFor(pair.source.stockUnitId), hasLength(1));
   });
 
-  testWidgets('拆箱单页文案为从：/拆成：/实点几瓶，下拉显示规格名且无库存单位', (WidgetTester tester) async {
+  testWidgets('拆箱单页文案为从：/拆成：/实点数量，下拉显示规格名且无库存单位', (WidgetTester tester) async {
     final pair = createPair(sourceUnit: '整箱', targetUnit: '单瓶');
     await pumpPage(tester, pair.source.stockUnitId);
 
     expect(find.text('从：'), findsOneWidget);
     expect(find.text('拆成：'), findsOneWidget);
-    expect(find.text('实点几瓶'), findsOneWidget);
+    expect(find.text('实点数量'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('stock-unpack-flow-hint')),
       findsOneWidget,
     );
-    expect(find.text('从：整箱 → 拆成：单瓶 → 实点几瓶'), findsOneWidget);
+    expect(find.text('从：整箱 → 拆成：选择目标规格 → 实点数量'), findsOneWidget);
     expect(find.textContaining('库存单位'), findsNothing);
     expect(find.text('实点 0 时请填备注'), findsOneWidget);
     expect(
@@ -165,6 +165,260 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('单瓶（条码 BC-BOTTLE）'), findsWidgets);
+    await tester.tap(find.text('单瓶（条码 BC-BOTTLE）').last);
+    await tester.pumpAndSettle();
+    expect(find.text('从：整箱 → 拆成：单瓶 → 实点数量'), findsOneWidget);
+  });
+
+  testWidgets('动态 hint 三态随源与目标选择更新', (WidgetTester tester) async {
+    final pair = createPair(sourceUnit: '条', targetUnit: '盒');
+    await pumpPage(tester, pair.source.stockUnitId);
+
+    expect(find.text('从：条 → 拆成：选择目标规格 → 实点数量'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('盒（条码 BC-BOTTLE）').last);
+    await tester.pumpAndSettle();
+    expect(find.text('从：条 → 拆成：盒 → 实点数量'), findsOneWidget);
+
+    await pumpPage(tester, '');
+    expect(find.text('从：选择源规格 → 拆成：选择目标规格 → 实点数量'), findsOneWidget);
+  });
+
+  testWidgets('未配对阻断与跳转按钮：push 添加配对后 pop 返回即时恢复目标候选', (
+    WidgetTester tester,
+  ) async {
+    final pair = createPair();
+    stock.removeStockUnitPair(pairId: stock.listStockUnitPairs().single.pairId);
+    await pumpPage(tester, pair.source.stockUnitId);
+
+    expect(find.text('当前规格没有可拆搭配，请到规格页「这箱可拆成什么」添加拆箱搭配'), findsOneWidget);
+    final Finder goButton = find.byKey(
+      const ValueKey<String>('stock-unpack-go-pair-settings-button'),
+    );
+    expect(goButton, findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('stock-unpack-submit-button')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    await tester.tap(goButton);
+    await tester.pumpAndSettle();
+    expect(find.text('这箱可拆成什么'), findsOneWidget);
+    await tester.tap(
+      find.byKey(
+        ValueKey<String>(
+          'stock-unit-pair-suggestion-confirm-${pair.source.stockUnitId}-${pair.target.stockUnitId}',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      stock.hasActiveStockUnitPair(
+        pair.source.stockUnitId,
+        pair.target.stockUnitId,
+      ),
+      isTrue,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.text('当前规格没有可拆搭配，请到规格页「这箱可拆成什么」添加拆箱搭配'), findsNothing);
+    expect(goButton, findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('瓶（条码 BC-BOTTLE）'), findsWidgets);
+  });
+
+  testWidgets('停用规格不在下拉，传入停用源显示停用阻断提示', (WidgetTester tester) async {
+    final pair = createPair();
+    stock.deactivateStockUnit(pair.target.stockUnitId);
+    await pumpPage(tester, pair.source.stockUnitId);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('瓶（条码 BC-BOTTLE）'), findsNothing);
+
+    stock.deactivateStockUnit(pair.source.stockUnitId);
+    await pumpPage(tester, pair.source.stockUnitId);
+
+    expect(find.text('当前规格已停用，不能拆箱，请选择其他规格'), findsOneWidget);
+    expect(
+      find.byKey(
+        const ValueKey<String>('stock-unpack-go-pair-settings-button'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('请先选择从：的规格'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('源/目标双归一化：移除目标配对及停用选中源均无 DropdownButton 断言', (
+    WidgetTester tester,
+  ) async {
+    final pair = createPair();
+    await pumpPage(tester, pair.source.stockUnitId);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('瓶（条码 BC-BOTTLE）').last);
+    await tester.pumpAndSettle();
+
+    stock.removeStockUnitPair(pairId: stock.listStockUnitPairs().single.pairId);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpPage(tester, pair.source.stockUnitId);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+          )
+          .initialValue,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('stock-unpack-submit-button')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    stock.createStockUnitPair(
+      sourceStockUnitId: pair.source.stockUnitId,
+      targetStockUnitId: pair.target.stockUnitId,
+    );
+    final second = stock.createStockUnit(
+      productId: pair.source.productId,
+      barcode: 'BC-CAN',
+      unit: '罐',
+      priceCents: 350,
+    );
+    stock.createStockUnitPair(
+      sourceStockUnitId: second.stockUnitId,
+      targetStockUnitId: pair.target.stockUnitId,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpPage(tester, second.stockUnitId);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('瓶（条码 BC-BOTTLE）').last);
+    await tester.pumpAndSettle();
+
+    stock.deactivateStockUnit(second.stockUnitId);
+    await pumpPage(tester, pair.source.stockUnitId);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('全店多商品：源下拉含全部启用规格，目标候选按所选源 active 配对过滤', (
+    WidgetTester tester,
+  ) async {
+    final first = createPair(sourceUnit: '箱', targetUnit: '瓶');
+    final otherProduct = products.createProduct(
+      sku: 'SKU-002',
+      name: '雪碧',
+      category: '饮料',
+      unit: '盒',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final otherBox = stock.createStockUnit(
+      productId: otherProduct.productId,
+      barcode: 'BC-SPRITE-BOX',
+      unit: '条',
+      priceCents: 3500,
+    );
+    final otherTarget = stock.createStockUnit(
+      productId: otherProduct.productId,
+      barcode: 'BC-SPRITE-CAN',
+      unit: '罐',
+      priceCents: 350,
+    );
+    final unpaired = stock.createStockUnit(
+      productId: otherProduct.productId,
+      barcode: 'BC-SPRITE-BAG',
+      unit: '袋',
+      priceCents: 350,
+    );
+    stock.createStockUnitPair(
+      sourceStockUnitId: otherBox.stockUnitId,
+      targetStockUnitId: otherTarget.stockUnitId,
+    );
+    stock.recordMovement(
+      stockUnitId: first.source.stockUnitId,
+      direction: StockDirection.inbound,
+      qty: 2,
+      operatorId: '店员',
+      authorizedBy: '店长',
+      authorizationCode: '8888',
+    );
+    stock.recordMovement(
+      stockUnitId: unpaired.stockUnitId,
+      direction: StockDirection.inbound,
+      qty: 2,
+      operatorId: '店员',
+      authorizedBy: '店长',
+      authorizationCode: '8888',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stockRepositoryProvider.overrideWith((Ref ref) async => stock),
+        ],
+        child: const MaterialApp(home: StockUnpackPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-source-field')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('袋（条码 BC-SPRITE-BAG）'), findsWidgets);
+    expect(find.text('条（条码 BC-SPRITE-BOX）'), findsWidgets);
+    expect(find.text('箱（条码 BC-BOX）'), findsWidgets);
+
+    await tester.tap(find.text('袋（条码 BC-SPRITE-BAG）').last);
+    await tester.pumpAndSettle();
+    expect(find.text('当前规格没有可拆搭配，请到规格页「这箱可拆成什么」添加拆箱搭配'), findsOneWidget);
+    expect(
+      find.byKey(
+        const ValueKey<String>('stock-unpack-go-pair-settings-button'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('请先选择从：的规格'), findsNothing);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-source-field')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('箱（条码 BC-BOX）').last);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unpack-target-field')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('瓶（条码 BC-BOTTLE）'), findsWidgets);
+    expect(find.text('罐（条码 BC-SPRITE-CAN）'), findsNothing);
   });
 
   testWidgets('拆箱单页实点 0 未填备注时确认按钮前置禁用并提示', (WidgetTester tester) async {
@@ -269,7 +523,7 @@ void main() {
     await tester.tap(find.text('瓶（条码 BC-BOTTLE）').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('请先填写实点几瓶'), findsOneWidget);
+    expect(find.text('请先填写实点数量'), findsOneWidget);
     expect(
       tester
           .widget<FilledButton>(

@@ -588,7 +588,7 @@ void main() {
     projectionStore.rebuild();
     expect(
       store.latestSnapshot(SqliteProjectionStore.projectionName)!.schemaVersion,
-      10,
+      LedgerProjectionSnapshot.currentSchemaVersion,
     );
 
     store.database.execute(
@@ -614,5 +614,171 @@ void main() {
     );
     expect(restored.stockUnits.toJson(), rebuilt.stockUnits.toJson());
     expect(store.database.userVersion, 7);
+  });
+
+  Map<String, Object?> unpackPayload(
+    String unpackId, {
+    required String source,
+    required String target,
+    required int actualQty,
+  }) => <String, Object?>{
+    'unpack_id': unpackId,
+    'source_stock_unit_id': source,
+    'target_stock_unit_id': target,
+    'actual_qty': actualQty,
+    'operator_id': 'op-1',
+    'note': '',
+  };
+
+  List<LedgerEvent> conflictUnpackEvents() {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.close);
+    _append(store, 'stock.unit.created', _stockUnitPayload('su-1'), 1);
+    _append(
+      store,
+      'stock.unit.created',
+      _stockUnitPayload('su-2', barcode: 'SKU-su-2', unit: '箱'),
+      2,
+    );
+    _append(store, 'stock.unit.pair.created', <String, Object?>{
+      'pair_id': 'pair-1',
+      'source_stock_unit_id': 'su-2',
+      'target_stock_unit_id': 'su-1',
+      'operator_id': 'op-1',
+    }, 3);
+    _append(store, 'stock.moved', _stockPayload('m1', 'su-2', 'in', 1), 4);
+    _append(
+      store,
+      'stock.unpacked',
+      unpackPayload('unpack-ok', source: 'su-2', target: 'su-1', actualQty: 2),
+      5,
+    );
+    _append(
+      store,
+      'stock.unpacked',
+      unpackPayload(
+        'unpack-conflict',
+        source: 'su-2',
+        target: 'su-1',
+        actualQty: 2,
+      ),
+      6,
+    );
+    return store.eventsByHlc();
+  }
+
+  test('schema 10 快照 + 事件账本触发 restore 回退 rebuild，冲突拆箱单不出现在投影与物化表', () {
+    final events = conflictUnpackEvents();
+    final store = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(store.close);
+    store.appendBatch(events);
+
+    final built = SqliteProjectionStore(store).rebuild();
+    final snapshot = built.snapshot();
+    expect(
+      store.latestSnapshot(SqliteProjectionStore.projectionName)!.schemaVersion,
+      11,
+    );
+    expect(built.inventory.conflictCount, 1);
+    expect(built.stockUnits.unpack('unpack-conflict'), isNull);
+
+    store.database.execute(
+      "UPDATE snapshots SET schema_version = 10 WHERE projection = 'ledger'",
+    );
+    expect(
+      store.latestSnapshot(SqliteProjectionStore.projectionName)!.schemaVersion,
+      10,
+    );
+
+    final restoredStore = SqliteProjectionStore(store);
+    final restored = restoredStore.restore();
+    expect(restored.inventory.conflictCount, 1);
+    expect(restored.stockUnits.unpack('unpack-ok'), isNotNull);
+    expect(restored.stockUnits.unpack('unpack-conflict'), isNull);
+    expect(
+      restoredStore.stockUnpackRows().map((row) => row['unpack_id']).toList(),
+      contains('unpack-ok'),
+    );
+    expect(
+      restoredStore.stockUnpackRows().map((row) => row['unpack_id']).toList(),
+      isNot(contains('unpack-conflict')),
+    );
+    expect(
+      store.latestSnapshot(SqliteProjectionStore.projectionName)!.schemaVersion,
+      LedgerProjectionSnapshot.currentSchemaVersion,
+    );
+    expect(
+      snapshot.schemaVersion,
+      LedgerProjectionSnapshot.currentSchemaVersion,
+    );
+  });
+
+  test('schema 11 对端快照 restoreFromSnapshot 清理冲突拆箱单与物化表', () {
+    final events = conflictUnpackEvents();
+    final sourceStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(sourceStore.close);
+    sourceStore.appendBatch(events);
+    final clean = LedgerProjection.rebuild(events);
+    final snapshot = clean.snapshot();
+    expect(snapshot.schemaVersion, 11);
+
+    final conflict = clean.inventory.conflicts.single;
+    final state = <String, Object?>{
+      for (final entry in snapshot.state.entries) entry.key: entry.value,
+    };
+    final stockUnits = Map<String, Object?>.from(state['stock_units']! as Map);
+    stockUnits.remove('conflict_unpack_event_ids');
+    final unpacks = <Object?>[
+      for (final raw in stockUnits['stock_unpacks']! as List<Object?>) raw,
+      StockUnpackRecord(
+        unpackId: 'unpack-conflict',
+        sourceStockUnitId: 'su-2',
+        targetStockUnitId: 'su-1',
+        actualQty: 2,
+        operatorId: 'op-1',
+        authorizedBy: '',
+        note: '',
+        occurredAt: DateTime.fromMillisecondsSinceEpoch(
+          _base.add(const Duration(seconds: 6)).millisecondsSinceEpoch,
+          isUtc: true,
+        ),
+        eventId: conflict.eventId,
+        hlc: Hlc(
+          physical: _base.millisecondsSinceEpoch,
+          logical: 0,
+          deviceId: 'device-a',
+        ),
+      ).toJson(),
+    ];
+    stockUnits['stock_unpacks'] = unpacks;
+    state['stock_units'] = stockUnits;
+    final peerSnapshot = LedgerProjectionSnapshot(
+      schemaVersion: snapshot.schemaVersion,
+      watermark: snapshot.watermark,
+      vector: snapshot.vector,
+      baseVector: snapshot.baseVector,
+      appliedEventCount: snapshot.appliedEventCount,
+      state: state,
+    );
+
+    final targetStore = SqliteEventStore(openInMemoryLedgerDatabase());
+    addTearDown(targetStore.close);
+    final target = SqliteProjectionStore(targetStore);
+    target.restoreFromSnapshot(peerSnapshot);
+    expect(target.projection.stockUnits.unpack('unpack-conflict'), isNull);
+    expect(
+      target.projection.stockUnits.isConflictEvent(conflict.eventId),
+      isTrue,
+    );
+    expect(
+      target.projection.inventory.conflicts.single.eventId,
+      conflict.eventId,
+    );
+    expect(
+      target.stockUnpackRows().map((row) => row['unpack_id']).toList(),
+      isNot(contains('unpack-conflict')),
+    );
+    target.refresh();
+    expect(target.projection.stockUnits.unpack('unpack-conflict'), isNull);
   });
 }

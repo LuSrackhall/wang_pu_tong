@@ -273,7 +273,9 @@ final class StockUnitPairRecord {
     required bool active,
     required this.createdEventId,
     required this.createdAt,
-  }) : _active = active;
+    Hlc? lastHlc,
+  }) : _active = active,
+       _lastHlc = lastHlc;
 
   final String pairId;
   final String sourceStockUnitId;
@@ -281,8 +283,10 @@ final class StockUnitPairRecord {
   bool _active;
   final String createdEventId;
   final DateTime createdAt;
+  Hlc? _lastHlc;
 
   bool get active => _active;
+  Hlc? get lastHlc => _lastHlc;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'pair_id': pairId,
@@ -291,9 +295,11 @@ final class StockUnitPairRecord {
     'active': _active,
     'created_event_id': createdEventId,
     'created_at': createdAt.toUtc().toIso8601String(),
+    'last_hlc': _lastHlc?.toJson(),
   };
 
   factory StockUnitPairRecord.fromJson(Map<String, Object?> json) {
+    final lastHlcJson = json['last_hlc'];
     return StockUnitPairRecord._(
       pairId: projectionString(json, 'pair_id'),
       sourceStockUnitId: projectionString(json, 'source_stock_unit_id'),
@@ -301,6 +307,9 @@ final class StockUnitPairRecord {
       active: json['active'] == true,
       createdEventId: projectionString(json, 'created_event_id'),
       createdAt: DateTime.parse(projectionString(json, 'created_at')).toUtc(),
+      lastHlc: lastHlcJson is Map
+          ? Hlc.fromJson(Map<String, Object?>.from(lastHlcJson))
+          : null,
     );
   }
 }
@@ -432,6 +441,10 @@ final class StockUnitProjection {
       <String, List<StockUnitPriceChangeRecord>>{};
   final Map<String, StockUnitDeletedRecord> _deletedStockUnits =
       <String, StockUnitDeletedRecord>{};
+  final Set<String> _conflictUnpackEventIds = <String>{};
+
+  /// 回放 `stock.unpacked` 时用于判断源库存是否充足的回调。
+  num Function(String stockUnitId)? inventoryStockFor;
 
   Map<String, StockUnitRecord> get stockUnits =>
       Map<String, StockUnitRecord>.unmodifiable(_stockUnits);
@@ -527,9 +540,28 @@ final class StockUnitProjection {
     return null;
   }
 
-  /// 只有 active 的可拆配对存在，才允许 stock.unpacked。
+  /// 只有两端规格均为 active 且存在 active 的可拆配对，才允许 stock.unpacked。
   bool hasActivePair(String sourceStockUnitId, String targetStockUnitId) =>
+      _stockUnits[sourceStockUnitId]?.active == true &&
+      _stockUnits[targetStockUnitId]?.active == true &&
       activePairFor(sourceStockUnitId, targetStockUnitId) != null;
+
+  /// 该事件是否被判定为源库存不足的冲突拆箱事件（不生成拆箱单）。
+  bool isConflictEvent(String eventId) =>
+      _conflictUnpackEventIds.contains(eventId);
+
+  Set<String> get conflictUnpackEventIds =>
+      Set<String>.unmodifiable(_conflictUnpackEventIds);
+
+  void recordConflictEventIds(Iterable<String> eventIds) {
+    _conflictUnpackEventIds.addAll(eventIds);
+  }
+
+  void dropUnpacksByEventIds(Set<String> conflictEventIds) {
+    _unpacks.removeWhere(
+      (_, record) => conflictEventIds.contains(record.eventId),
+    );
+  }
 
   /// 指定商品下的全部库存单位（一货多码：同一商品可有多条库存单位）。
   List<StockUnitRecord> unitsForProduct(String productId) {
@@ -796,6 +828,12 @@ final class StockUnitProjection {
     if (pairId.isEmpty) {
       throw const FormatException('stock unit pair_id must not be empty');
     }
+    final existing = _pairs[pairId];
+    if (existing != null &&
+        existing.lastHlc != null &&
+        event.hlc.compareTo(existing.lastHlc!) <= 0) {
+      return;
+    }
     if (sourceStockUnitId == targetStockUnitId) {
       throw const StockUnitPairException('可拆配对的源库存单位与目标库存单位不能相同');
     }
@@ -811,11 +849,15 @@ final class StockUnitProjection {
     if (source.productId != target.productId) {
       throw const StockUnitPairException('可拆配对仅限同一商品，跨商品不允许');
     }
-    for (final existing in _pairs.values) {
-      if (existing.active &&
-          existing.sourceStockUnitId == sourceStockUnitId &&
-          existing.targetStockUnitId == targetStockUnitId) {
-        throw const StockUnitPairException('可拆配对已存在');
+    if (!source.active || !target.active) {
+      return;
+    }
+    for (final other in _pairs.values) {
+      if (other.pairId != pairId &&
+          other.active &&
+          other.sourceStockUnitId == sourceStockUnitId &&
+          other.targetStockUnitId == targetStockUnitId) {
+        return;
       }
     }
     _pairs[pairId] = StockUnitPairRecord._(
@@ -823,8 +865,9 @@ final class StockUnitProjection {
       sourceStockUnitId: sourceStockUnitId,
       targetStockUnitId: targetStockUnitId,
       active: true,
-      createdEventId: event.eventId,
-      createdAt: event.occurredAt,
+      createdEventId: existing?.createdEventId ?? event.eventId,
+      createdAt: existing?.createdAt ?? event.occurredAt,
+      lastHlc: event.hlc,
     );
   }
 
@@ -832,9 +875,14 @@ final class StockUnitProjection {
     final payload = event.payload;
     final pairId = projectionString(payload, 'pair_id');
     final record = _pairs[pairId];
-    if (record != null) {
-      record._active = false;
+    if (record == null) {
+      return;
     }
+    if (record.lastHlc != null && event.hlc.compareTo(record.lastHlc!) <= 0) {
+      return;
+    }
+    record._active = false;
+    record._lastHlc = event.hlc;
   }
 
   void _applyGroupJoined(DomainEvent event) {
@@ -912,8 +960,17 @@ final class StockUnitProjection {
         !_stockUnits.containsKey(targetStockUnitId)) {
       return;
     }
+    if (!_stockUnits[sourceStockUnitId]!.active ||
+        !_stockUnits[targetStockUnitId]!.active) {
+      return;
+    }
     if (!hasActivePair(sourceStockUnitId, targetStockUnitId)) {
-      throw const StockUnitPairException('只有 active 的可拆配对存在才允许 stock.unpacked');
+      return;
+    }
+    final stockFor = inventoryStockFor;
+    if (stockFor != null && stockFor(sourceStockUnitId) < 1) {
+      _conflictUnpackEventIds.add(event.eventId);
+      return;
     }
     final rawAuthorizedBy = payload['authorized_by'];
     final String authorizedBy = rawAuthorizedBy is String
@@ -950,6 +1007,7 @@ final class StockUnitProjection {
       for (final list in _priceHistory.values)
         for (final record in list) record.toJson(),
     ],
+    'conflict_unpack_event_ids': (_conflictUnpackEventIds.toList()..sort()),
   };
 
   factory StockUnitProjection.fromJson(Map<String, Object?> json) {
@@ -1016,6 +1074,14 @@ final class StockUnitProjection {
               () => <StockUnitPriceChangeRecord>[],
             )
             .add(record);
+      }
+    }
+    final conflictEventIdsJson = json['conflict_unpack_event_ids'];
+    if (conflictEventIdsJson is List) {
+      for (final raw in conflictEventIdsJson) {
+        if (raw is String) {
+          projection._conflictUnpackEventIds.add(raw);
+        }
       }
     }
     return projection;

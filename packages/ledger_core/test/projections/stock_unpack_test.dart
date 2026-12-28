@@ -212,19 +212,23 @@ void main() {
       );
     });
 
-    test('必须存在 active 的可拆配对才允许 stock.unpacked', () {
+    test('无 active 可拆配对时 stock.unpacked 静默忽略、不抛异常且不产生副作用', () {
+      final events = <LedgerEvent>[
+        _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+        _event('stock.unit.created', _created(stockUnitId: 'su-2', unit: '箱')),
+        _event('stock.moved', _moved('m1', 'su-2', 'in', 2)),
+        _event('stock.unpacked', _unpacked()),
+      ];
+      final projection = LedgerProjection.rebuild(events);
+      expect(projection.hasApplied(events.last.eventId), isTrue);
+      expect(projection.stockUnits.allUnpacks, isEmpty);
       expect(
-        () => LedgerProjection.rebuild(<LedgerEvent>[
-          _event('stock.unit.created', _created(stockUnitId: 'su-1')),
-          _event(
-            'stock.unit.created',
-            _created(stockUnitId: 'su-2', unit: '箱'),
-          ),
-          _event('stock.moved', _moved('m1', 'su-2', 'in', 2)),
-          _event('stock.unpacked', _unpacked()),
-        ]),
-        throwsA(isA<StockUnitPairException>()),
+        projection.stockUnits.isConflictEvent(events.last.eventId),
+        isFalse,
       );
+      expect(projection.inventory.stockFor('su-2'), 2);
+      expect(projection.inventory.stockFor('su-1'), 0);
+      expect(projection.inventory.conflictCount, 0);
     });
 
     test('回放按 HLC 全序：使源库存不足的后到 stock.unpacked 记 conflict 不生效', () {
@@ -246,6 +250,14 @@ void main() {
       expect(conflict.available, 0);
       expect(conflict.requiredQty, 1);
       expect(conflict.reason, '库存不足');
+      expect(projection.stockUnits.unpack('unpack-2'), isNull);
+      expect(projection.stockUnits.allUnpacks, hasLength(1));
+      expect(projection.stockUnits.allUnpacks.single.unpackId, 'unpack-1');
+      expect(
+        projection.stockUnits.allUnpacks.map((record) => record.eventId),
+        isNot(contains(conflict.eventId)),
+      );
+      expect(projection.stockUnits.isConflictEvent(conflict.eventId), isTrue);
     });
   });
 }

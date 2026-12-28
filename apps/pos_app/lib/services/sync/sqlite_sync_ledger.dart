@@ -2,18 +2,27 @@ import 'package:ledger_sqlite/ledger_sqlite.dart';
 
 /// 把 SQLite 事件存储与投影存储适配为同步协议账本。
 final class SqliteSyncLedger implements SyncLedger {
-  SqliteSyncLedger({required this.eventStore, required this.projectionStore});
+  SqliteSyncLedger({
+    required this.eventStore,
+    required this.projectionStore,
+    this.onProjectionChanged,
+  });
 
   /// 使用事件存储创建默认适配器。
-  factory SqliteSyncLedger.fromEventStore(SqliteEventStore eventStore) {
+  factory SqliteSyncLedger.fromEventStore(
+    SqliteEventStore eventStore, {
+    void Function()? onProjectionChanged,
+  }) {
     return SqliteSyncLedger(
       eventStore: eventStore,
       projectionStore: SqliteProjectionStore(eventStore),
+      onProjectionChanged: onProjectionChanged,
     );
   }
 
   final SqliteEventStore eventStore;
   final SqliteProjectionStore projectionStore;
+  final void Function()? onProjectionChanged;
 
   @override
   String get storeId => eventStore.meta('store_id') ?? '';
@@ -101,8 +110,13 @@ final class SqliteSyncLedger implements SyncLedger {
       events,
       assignLocalReceivedAt: true,
     );
-    if (inserted > 0 && projectionStore.isBuilt) {
-      projectionStore.refresh();
+    if (inserted > 0) {
+      if (projectionStore.isBuilt) {
+        projectionStore.refresh();
+      } else {
+        projectionStore.restore();
+      }
+      onProjectionChanged?.call();
     }
     return inserted;
   }
@@ -122,5 +136,6 @@ final class SqliteSyncLedger implements SyncLedger {
   @override
   void restoreSnapshot(LedgerProjectionSnapshot snapshot) {
     projectionStore.restoreFromSnapshot(snapshot);
+    onProjectionChanged?.call();
   }
 }

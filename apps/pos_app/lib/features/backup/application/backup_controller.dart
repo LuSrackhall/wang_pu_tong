@@ -272,6 +272,7 @@ class BackupController extends AsyncNotifier<BackupState> {
       ref.invalidate(productRepositoryProvider);
       ref.invalidate(checkoutRepositoryProvider);
       ref.invalidate(stockRepositoryProvider);
+      ref.invalidate(projectionStoreProvider);
       ref.invalidate(returnsRepositoryProvider);
       ref.invalidate(shiftRepositoryProvider);
       ref.invalidate(reportDataSourceProvider);

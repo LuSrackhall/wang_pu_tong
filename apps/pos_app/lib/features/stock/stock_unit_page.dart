@@ -64,7 +64,15 @@ class StockUnitPage extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
             children: <Widget>[
               for (final StockUnitRecord unit in list)
-                _StockUnitCard(unit: unit),
+                _StockUnitCard(
+                  unit: unit,
+                  hasActivePair: pairs.asData!.value.any(
+                    (StockUnitPairRecord pair) =>
+                        pair.active &&
+                        (pair.sourceStockUnitId == unit.stockUnitId ||
+                            pair.targetStockUnitId == unit.stockUnitId),
+                  ),
+                ),
               const Divider(height: 32),
               _buildGroupSection(context, ref, list),
               const Divider(height: 32),
@@ -154,14 +162,23 @@ class StockUnitPage extends ConsumerWidget {
     List<StockUnitRecord> units,
     AsyncValue<List<StockUnitPairRecord>> pairs,
   ) {
+    final List<StockUnitPairRecord> allPairs =
+        pairs.asData?.value ?? const <StockUnitPairRecord>[];
+    final Set<String> excludedPairs = allPairs
+        .where((StockUnitPairRecord pair) => !pair.active)
+        .map(
+          (StockUnitPairRecord pair) =>
+              '${pair.sourceStockUnitId}>${pair.targetStockUnitId}',
+        )
+        .toSet();
     final List<StockUnitPairSuggestion> suggestions = suggestStockUnitPairs(
       productId,
       units,
+      excludedPairs: excludedPairs,
     );
-    final List<StockUnitPairRecord> activePairs =
-        (pairs.asData?.value ?? const <StockUnitPairRecord>[])
-            .where((StockUnitPairRecord pair) => pair.active)
-            .toList();
+    final List<StockUnitPairRecord> activePairs = allPairs
+        .where((StockUnitPairRecord pair) => pair.active)
+        .toList();
     final List<StockUnitPairSuggestion> visibleSuggestions = suggestions
         .where(
           (StockUnitPairSuggestion suggestion) => !activePairs.any(
@@ -171,6 +188,9 @@ class StockUnitPage extends ConsumerWidget {
           ),
         )
         .toList();
+    final List<StockUnitRecord> activeUnits = units
+        .where((StockUnitRecord unit) => unit.active)
+        .toList(growable: false);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -179,15 +199,15 @@ class StockUnitPage extends ConsumerWidget {
           children: <Widget>[
             Text('这箱可拆成什么', style: Theme.of(context).textTheme.titleMedium),
             const Spacer(),
-            if (units.length >= 2)
+            if (activeUnits.length >= 2)
               TextButton(
                 key: const ValueKey<String>('stock-unit-pair-add-button'),
-                onPressed: () => _openPairEditor(context, ref, units),
+                onPressed: () => _openPairEditor(context, ref, activeUnits),
                 child: const Text('添加拆箱搭配'),
               ),
           ],
         ),
-        if (units.length < 2)
+        if (activeUnits.length < 2)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
@@ -277,7 +297,17 @@ class StockUnitPage extends ConsumerWidget {
   ) async {
     final result = await showDialog<_StockUnitPairFormResult>(
       context: context,
-      builder: (_) => _StockUnitPairDialog(units: units),
+      builder: (_) => _StockUnitPairDialog(
+        units: units,
+        existingDirections:
+            (ref.read(stockUnitPairsProvider(productId)).asData?.value ??
+                    const <StockUnitPairRecord>[])
+                .map(
+                  (StockUnitPairRecord pair) =>
+                      '${pair.sourceStockUnitId}>${pair.targetStockUnitId}',
+                )
+                .toSet(),
+      ),
     );
     if (result == null) {
       return;
@@ -341,9 +371,10 @@ class StockUnitPage extends ConsumerWidget {
 }
 
 class _StockUnitCard extends ConsumerWidget {
-  const _StockUnitCard({required this.unit});
+  const _StockUnitCard({required this.unit, required this.hasActivePair});
 
   final StockUnitRecord unit;
+  final bool hasActivePair;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -411,10 +442,16 @@ class _StockUnitCard extends ConsumerWidget {
   }
 
   Future<void> _toggleActive(BuildContext context, WidgetRef ref) async {
+    final bool hadActivePair = hasActivePair;
     try {
       final controller = ref.read(stockProvider.notifier);
       if (unit.active) {
         await controller.deactivateStockUnit(unit.stockUnitId, reason: '手动停用');
+        if (context.mounted && hadActivePair) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('规格已停用，关联拆箱搭配暂不可用，启用后恢复')),
+          );
+        }
       } else {
         await controller.activateStockUnit(unit.stockUnitId);
       }
@@ -526,9 +563,37 @@ class _StockUnitPairCard extends ConsumerWidget {
                 onPressed: () => _remove(context, ref),
                 child: const Text('移除'),
               )
-            : null,
+            : TextButton(
+                key: ValueKey<String>('stock-unit-pair-restore-${pair.pairId}'),
+                onPressed: () => _restore(context, ref),
+                child: const Text('恢复'),
+              ),
       ),
     );
+  }
+
+  Future<void> _restore(BuildContext context, WidgetRef ref) async {
+    try {
+      await ref
+          .read(stockProvider.notifier)
+          .createStockUnitPair(
+            sourceStockUnitId: pair.sourceStockUnitId,
+            targetStockUnitId: pair.targetStockUnitId,
+            pairId: pair.pairId,
+          );
+    } on StockUnitPairException catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('恢复失败：${error.message}')));
+      }
+    } on Object catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('恢复失败，请重试')));
+      }
+    }
   }
 
   Future<void> _remove(BuildContext context, WidgetRef ref) async {
@@ -557,9 +622,13 @@ class _StockUnitPairFormResult {
 }
 
 class _StockUnitPairDialog extends StatefulWidget {
-  const _StockUnitPairDialog({required this.units});
+  const _StockUnitPairDialog({
+    required this.units,
+    required this.existingDirections,
+  });
 
   final List<StockUnitRecord> units;
+  final Set<String> existingDirections;
 
   @override
   State<_StockUnitPairDialog> createState() => _StockUnitPairDialogState();
@@ -571,6 +640,17 @@ class _StockUnitPairDialogState extends State<_StockUnitPairDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final List<StockUnitRecord> targetUnits = _sourceStockUnitId == null
+        ? const <StockUnitRecord>[]
+        : widget.units
+              .where(
+                (StockUnitRecord unit) =>
+                    unit.stockUnitId != _sourceStockUnitId &&
+                    !widget.existingDirections.contains(
+                      '$_sourceStockUnitId>${unit.stockUnitId}',
+                    ),
+              )
+              .toList(growable: false);
     return AlertDialog(
       title: const Text('添加拆箱搭配'),
       content: Column(
@@ -587,8 +667,10 @@ class _StockUnitPairDialogState extends State<_StockUnitPairDialog> {
                   child: Text('${unit.barcode} · ${unit.unit}'),
                 ),
             ],
-            onChanged: (String? value) =>
-                setState(() => _sourceStockUnitId = value),
+            onChanged: (String? value) => setState(() {
+              _sourceStockUnitId = value;
+              _targetStockUnitId = null;
+            }),
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
@@ -596,7 +678,7 @@ class _StockUnitPairDialogState extends State<_StockUnitPairDialog> {
             initialValue: _targetStockUnitId,
             decoration: const InputDecoration(labelText: '拆成：'),
             items: <DropdownMenuItem<String>>[
-              for (final StockUnitRecord unit in widget.units)
+              for (final StockUnitRecord unit in targetUnits)
                 DropdownMenuItem<String>(
                   value: unit.stockUnitId,
                   child: Text('${unit.barcode} · ${unit.unit}'),
@@ -605,6 +687,14 @@ class _StockUnitPairDialogState extends State<_StockUnitPairDialog> {
             onChanged: (String? value) =>
                 setState(() => _targetStockUnitId = value),
           ),
+          if (_sourceStockUnitId != null && targetUnits.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '该方向已有搭配记录，请使用下方卡片恢复或移除',
+                key: const ValueKey<String>('stock-unit-pair-no-candidates'),
+              ),
+            ),
         ],
       ),
       actions: <Widget>[

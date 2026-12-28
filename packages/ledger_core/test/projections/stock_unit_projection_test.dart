@@ -1,5 +1,9 @@
+import 'dart:math';
+
 import 'package:ledger_core/ledger_core.dart';
 import 'package:test/test.dart';
+
+import 'wpt2_projection_test_support.dart';
 
 var _seq = 0;
 
@@ -433,6 +437,14 @@ void main() {
       expect(conflict.requiredQty, 1);
       expect(conflict.reason, '库存不足');
       expect(conflict.eventId, isNotEmpty);
+      expect(projection.stockUnits.unpack('unpack-2'), isNull);
+      expect(projection.stockUnits.allUnpacks, hasLength(1));
+      expect(projection.stockUnits.allUnpacks.single.unpackId, 'unpack-1');
+      expect(
+        projection.stockUnits.allUnpacks.map((record) => record.eventId),
+        isNot(contains(conflict.eventId)),
+      );
+      expect(projection.stockUnits.isConflictEvent(conflict.eventId), isTrue);
     });
 
     test('stock.unit.group.joined/left 组内平级互见、唯一归属与关系对称', () {
@@ -540,28 +552,28 @@ void main() {
       ]);
       expect(grouped.stockUnits.pairs, isEmpty);
       expect(grouped.stockUnits.hasActivePair('su-2', 'su-1'), isFalse);
-      expect(
-        () => LedgerProjection.rebuild(<LedgerEvent>[
-          _event('stock.unit.created', _created(stockUnitId: 'su-1')),
-          _event(
-            'stock.unit.created',
-            _created(stockUnitId: 'su-2', unit: '箱'),
-          ),
-          _event('stock.unit.group.joined', <String, Object?>{
-            'stock_unit_id': 'su-1',
-            'group_id': 'group-1',
-            'operator_id': 'op-1',
-          }),
-          _event('stock.unit.group.joined', <String, Object?>{
-            'stock_unit_id': 'su-2',
-            'group_id': 'group-1',
-            'operator_id': 'op-1',
-          }),
-          _event('stock.moved', _moved('m1', 'su-2', 'in', 2)),
-          _event('stock.unpacked', _unpacked()),
-        ]),
-        throwsA(isA<StockUnitPairException>()),
-      );
+      final events = <LedgerEvent>[
+        _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+        _event('stock.unit.created', _created(stockUnitId: 'su-2', unit: '箱')),
+        _event('stock.unit.group.joined', <String, Object?>{
+          'stock_unit_id': 'su-1',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        }),
+        _event('stock.unit.group.joined', <String, Object?>{
+          'stock_unit_id': 'su-2',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        }),
+        _event('stock.moved', _moved('m1', 'su-2', 'in', 2)),
+        _event('stock.unpacked', _unpacked()),
+      ];
+      final groupedUnpacked = LedgerProjection.rebuild(events);
+      expect(groupedUnpacked.hasApplied(events.last.eventId), isTrue);
+      expect(groupedUnpacked.stockUnits.allUnpacks, isEmpty);
+      expect(groupedUnpacked.inventory.stockFor('su-2'), 2);
+      expect(groupedUnpacked.inventory.stockFor('su-1'), 0);
+      expect(groupedUnpacked.inventory.conflictCount, 0);
     });
 
     test('stock.unit.group.joined 序列化往返保留 groupId', () {
@@ -603,30 +615,43 @@ void main() {
       expect(empty.inventory.stockFor('su-1'), 0);
     });
 
-    test('stock.unpacked 前置：必须有 active 的可拆配对且源≠目标', () {
+    test('stock.unpacked 前置：无配对静默忽略且源≠目标仍抛 FormatException', () {
+      final withoutPair = <LedgerEvent>[
+        _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+        _event('stock.unit.created', _created(stockUnitId: 'su-2', unit: '箱')),
+        _event('stock.moved', _moved('m1', 'su-2', 'in', 2)),
+        _event('stock.unpacked', _unpacked()),
+      ];
+      final noPair = LedgerProjection.rebuild(withoutPair);
+      expect(noPair.hasApplied(withoutPair.last.eventId), isTrue);
+      expect(noPair.stockUnits.allUnpacks, isEmpty);
       expect(
-        () => LedgerProjection.rebuild(<LedgerEvent>[
-          _event('stock.unit.created', _created(stockUnitId: 'su-1')),
-          _event(
-            'stock.unit.created',
-            _created(stockUnitId: 'su-2', unit: '箱'),
-          ),
-          _event('stock.moved', _moved('m1', 'su-2', 'in', 2)),
-          _event('stock.unpacked', _unpacked()),
-        ]),
-        throwsA(isA<StockUnitPairException>()),
+        noPair.stockUnits.isConflictEvent(withoutPair.last.eventId),
+        isFalse,
       );
+      expect(noPair.inventory.stockFor('su-2'), 2);
+      expect(noPair.inventory.stockFor('su-1'), 0);
+      expect(noPair.inventory.conflictCount, 0);
+
+      final removedPair = <LedgerEvent>[
+        ..._unpackEvents(),
+        _event('stock.unit.pair.removed', <String, Object?>{
+          'pair_id': 'pair-1',
+          'reason': '取消配对',
+        }),
+        _event('stock.unpacked', _unpacked()),
+      ];
+      final removed = LedgerProjection.rebuild(removedPair);
+      expect(removed.hasApplied(removedPair.last.eventId), isTrue);
+      expect(removed.stockUnits.allUnpacks, isEmpty);
       expect(
-        () => LedgerProjection.rebuild(<LedgerEvent>[
-          ..._unpackEvents(),
-          _event('stock.unit.pair.removed', <String, Object?>{
-            'pair_id': 'pair-1',
-            'reason': '取消配对',
-          }),
-          _event('stock.unpacked', _unpacked()),
-        ]),
-        throwsA(isA<StockUnitPairException>()),
+        removed.stockUnits.isConflictEvent(removedPair.last.eventId),
+        isFalse,
       );
+      expect(removed.inventory.stockFor('su-2'), 2);
+      expect(removed.inventory.stockFor('su-1'), 0);
+      expect(removed.inventory.conflictCount, 0);
+
       expect(
         () => LedgerProjection.rebuild(<LedgerEvent>[
           ..._unpackEvents(),
@@ -934,6 +959,801 @@ void main() {
       ]);
       expect(partially.products.product('p-1'), isNotNull);
       expect(partially.stockUnits.stockUnit('su-2'), isNotNull);
+    });
+  });
+
+  group('WP-2 乱序/并发收敛与非法 payload 原子性', () {
+    List<LedgerEvent> concurrencyEvents() {
+      final base = wpt2BasePhysical;
+      return <LedgerEvent>[
+        wpt2Event(
+          'stock.unit.created',
+          wpt2Created(stockUnitId: 'su-1', barcode: '6900000000001'),
+          physical: base + 10,
+          seq: 1,
+        ),
+        wpt2Event(
+          'stock.unit.created',
+          wpt2Created(stockUnitId: 'su-2', barcode: '6900000000002', unit: '箱'),
+          physical: base + 11,
+          seq: 2,
+        ),
+        wpt2Event(
+          'stock.unit.pair.created',
+          wpt2PairCreated(
+            pairId: 'pair-1',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-1',
+          ),
+          physical: base + 12,
+          seq: 3,
+        ),
+        wpt2Event(
+          'stock.moved',
+          wpt2Moved(
+            movementId: 'm-1',
+            stockUnitId: 'su-2',
+            direction: 'in',
+            qty: 1,
+          ),
+          physical: base + 20,
+          seq: 4,
+        ),
+        wpt2Event(
+          'stock.unpacked',
+          wpt2Unpacked(
+            unpackId: 'unpack-a',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-1',
+            actualQty: 3,
+          ),
+          physical: base + 30,
+          seq: 5,
+        ),
+        wpt2Event(
+          'stock.unpacked',
+          wpt2Unpacked(
+            unpackId: 'unpack-b',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-1',
+            actualQty: 3,
+          ),
+          physical: base + 31,
+          seq: 1,
+          deviceId: 'device-b',
+        ),
+      ];
+    }
+
+    List<LedgerEvent> interleavedEvents() {
+      final base = wpt2BasePhysical;
+      return <LedgerEvent>[
+        wpt2Event(
+          'stock.unit.created',
+          wpt2Created(stockUnitId: 'su-1', barcode: '6900000000001'),
+          physical: base + 10,
+          seq: 1,
+        ),
+        wpt2Event(
+          'stock.unit.created',
+          wpt2Created(stockUnitId: 'su-2', barcode: '6900000000002', unit: '箱'),
+          physical: base + 11,
+          seq: 2,
+        ),
+        wpt2Event(
+          'stock.unit.pair.created',
+          wpt2PairCreated(
+            pairId: 'pair-1',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-1',
+          ),
+          physical: base + 12,
+          seq: 3,
+        ),
+        wpt2Event(
+          'stock.unpacked',
+          wpt2Unpacked(
+            unpackId: 'unpack-early',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-1',
+            actualQty: 2,
+          ),
+          physical: base + 30,
+          seq: 1,
+          deviceId: 'device-b',
+        ),
+        wpt2Event(
+          'stock.moved',
+          wpt2Moved(
+            movementId: 'm-backfill',
+            stockUnitId: 'su-2',
+            direction: 'in',
+            qty: 5,
+          ),
+          physical: base + 40,
+          seq: 4,
+        ),
+        wpt2Event(
+          'stock.unpacked',
+          wpt2Unpacked(
+            unpackId: 'unpack-late',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-1',
+            actualQty: 4,
+          ),
+          physical: base + 50,
+          seq: 5,
+        ),
+      ];
+    }
+
+    List<LedgerEvent> mixedLifecycleEvents() {
+      final base = wpt2BasePhysical;
+      return <LedgerEvent>[
+        wpt2Event(
+          'stock.unit.created',
+          wpt2Created(stockUnitId: 'su-1', barcode: '6900000000001'),
+          physical: base + 10,
+          seq: 1,
+        ),
+        wpt2Event(
+          'stock.unit.created',
+          wpt2Created(stockUnitId: 'su-2', barcode: '6900000000002', unit: '箱'),
+          physical: base + 11,
+          seq: 2,
+        ),
+        wpt2Event(
+          'stock.unit.created',
+          wpt2Created(stockUnitId: 'su-3', barcode: '6900000000003', unit: '盒'),
+          physical: base + 12,
+          seq: 3,
+        ),
+        wpt2Event(
+          'stock.unit.pair.created',
+          wpt2PairCreated(
+            pairId: 'pair-1',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-1',
+          ),
+          physical: base + 13,
+          seq: 4,
+        ),
+        wpt2Event(
+          'stock.unit.pair.created',
+          wpt2PairCreated(
+            pairId: 'pair-2',
+            sourceStockUnitId: 'su-3',
+            targetStockUnitId: 'su-1',
+          ),
+          physical: base + 14,
+          seq: 5,
+        ),
+        wpt2Event(
+          'stock.moved',
+          wpt2Moved(
+            movementId: 'm-1',
+            stockUnitId: 'su-2',
+            direction: 'in',
+            qty: 3,
+          ),
+          physical: base + 20,
+          seq: 6,
+        ),
+        wpt2Event(
+          'stock.moved',
+          wpt2Moved(
+            movementId: 'm-2',
+            stockUnitId: 'su-3',
+            direction: 'in',
+            qty: 3,
+          ),
+          physical: base + 21,
+          seq: 7,
+        ),
+        wpt2Event(
+          'stock.unit.deactivated',
+          <String, Object?>{'stock_unit_id': 'su-3', 'reason': '停用'},
+          physical: base + 30,
+          seq: 1,
+          deviceId: 'device-b',
+        ),
+        wpt2Event(
+          'stock.unit.deleted',
+          <String, Object?>{
+            'stock_unit_id': 'su-3',
+            'reason': '误建/录入错误',
+            'operator_id': 'op-1',
+          },
+          physical: base + 31,
+          seq: 2,
+          deviceId: 'device-b',
+        ),
+        wpt2Event(
+          'stock.unpacked',
+          wpt2Unpacked(
+            unpackId: 'unpack-deactivated',
+            sourceStockUnitId: 'su-3',
+            targetStockUnitId: 'su-1',
+            actualQty: 1,
+          ),
+          physical: base + 32,
+          seq: 3,
+          deviceId: 'device-b',
+        ),
+        wpt2Event(
+          'stock.unpacked',
+          wpt2Unpacked(
+            unpackId: 'unpack-deleted',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-3',
+            actualQty: 1,
+          ),
+          physical: base + 33,
+          seq: 4,
+          deviceId: 'device-b',
+        ),
+        wpt2Event(
+          'stock.unpacked',
+          wpt2Unpacked(
+            unpackId: 'unpack-active',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-1',
+            actualQty: 2,
+          ),
+          physical: base + 40,
+          seq: 8,
+        ),
+      ];
+    }
+
+    test('三场景 × 原序/反序/Random(1,7,42) shuffle × 四入口收敛一致', () {
+      wpt2ExpectConverged(concurrencyEvents());
+      wpt2ExpectConverged(interleavedEvents());
+      wpt2ExpectConverged(mixedLifecycleEvents());
+    });
+
+    test('非法 payload 抛 FormatException 且零半笔账、_appliedEventIds 回滚可同 ID 重试', () {
+      final base = wpt2BasePhysical;
+      final createUnitA = wpt2Event(
+        'stock.unit.created',
+        wpt2Created(stockUnitId: 'su-1', barcode: '6900000000001'),
+        physical: base + 10,
+        seq: 1,
+      );
+      final createUnitB = wpt2Event(
+        'stock.unit.created',
+        wpt2Created(stockUnitId: 'su-2', barcode: '6900000000002', unit: '箱'),
+        physical: base + 11,
+        seq: 2,
+      );
+      final createPair = wpt2Event(
+        'stock.unit.pair.created',
+        wpt2PairCreated(
+          pairId: 'pair-1',
+          sourceStockUnitId: 'su-2',
+          targetStockUnitId: 'su-1',
+        ),
+        physical: base + 12,
+        seq: 3,
+      );
+      final inEvent = wpt2Event(
+        'stock.moved',
+        wpt2Moved(
+          movementId: 'm-1',
+          stockUnitId: 'su-2',
+          direction: 'in',
+          qty: 2,
+        ),
+        physical: base + 20,
+        seq: 4,
+      );
+
+      void checkBranch({required num initialSourceStock}) {
+        final initial =
+            LedgerProjection(
+              initialStock: <String, num>{'su-2': initialSourceStock},
+            )..applyAll(<LedgerEvent>[
+              createUnitA,
+              createUnitB,
+              createPair,
+              inEvent,
+            ]);
+        final beforeStock = initial.inventory.stockLevels;
+        final beforeMovements = initial.inventory.allMovements.length;
+        final beforeUnpackEffects =
+            initial.inventory.toJson()['stock_unpacks'] as List<Object?>;
+        final beforeUnpacks = initial.stockUnits.allUnpacks.toList();
+        final beforeConflicts = initial.inventory.conflicts.toList();
+
+        final badPayloads = <Map<String, Object?>>[
+          wpt2Unpacked(
+            unpackId: 'unpack-bad',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-1',
+            actualQty: -1,
+          ),
+          wpt2Unpacked(
+            unpackId: 'unpack-bad',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-1',
+            actualQty: 0,
+          ),
+          wpt2Unpacked(
+            unpackId: 'unpack-bad',
+            sourceStockUnitId: 'su-1',
+            targetStockUnitId: 'su-1',
+            actualQty: 1,
+          ),
+        ];
+        for (final badPayload in badPayloads) {
+          final badEvent = wpt2Event(
+            'stock.unpacked',
+            badPayload,
+            physical: base + 30,
+            seq: 5,
+          );
+          expect(() => initial.apply(badEvent), throwsFormatException);
+          expect(initial.inventory.stockLevels, beforeStock);
+          expect(initial.inventory.allMovements, hasLength(beforeMovements));
+          expect(
+            initial.inventory.toJson()['stock_unpacks'],
+            beforeUnpackEffects,
+          );
+          expect(initial.stockUnits.allUnpacks, beforeUnpacks);
+          expect(initial.inventory.conflicts, beforeConflicts);
+          expect(initial.hasApplied(badEvent.eventId), isFalse);
+        }
+
+        final fixedPayload = wpt2Unpacked(
+          unpackId: 'unpack-bad',
+          sourceStockUnitId: 'su-2',
+          targetStockUnitId: 'su-1',
+          actualQty: 3,
+          note: '修正后重试',
+        );
+        final retry = wpt2Event(
+          'stock.unpacked',
+          fixedPayload,
+          physical: base + 30,
+          seq: 5,
+        );
+        initial.apply(retry);
+        expect(initial.hasApplied(retry.eventId), isTrue);
+        if (initialSourceStock >= 1) {
+          expect(
+            initial.stockUnits.allUnpacks,
+            hasLength(beforeUnpacks.length + 1),
+          );
+          expect(initial.stockUnits.unpack('unpack-bad'), isNotNull);
+          expect(initial.inventory.stockFor('su-2'), beforeStock['su-2']! - 1);
+          expect(
+            initial.inventory.stockFor('su-1'),
+            (beforeStock['su-1'] ?? 0) + 3,
+          );
+          expect(initial.inventory.conflicts, beforeConflicts);
+        } else {
+          expect(initial.stockUnits.isConflictEvent(retry.eventId), isTrue);
+          expect(
+            initial.inventory.conflicts,
+            hasLength(beforeConflicts.length + 1),
+          );
+          expect(initial.inventory.conflicts.last.eventId, retry.eventId);
+          expect(initial.stockUnits.allUnpacks, beforeUnpacks);
+          expect(initial.inventory.stockFor('su-2'), beforeStock['su-2']);
+          expect(initial.inventory.stockFor('su-1'), beforeStock['su-1']);
+        }
+      }
+
+      checkBranch(initialSourceStock: 1);
+      checkBranch(initialSourceStock: 2);
+    });
+
+    test('配对异常优先与库存冲突分支：跨商品 pair.created 原子性、同向重复不抛、停用 ignores', () {
+      final base = wpt2BasePhysical;
+      final createdA = wpt2Event(
+        'stock.unit.created',
+        wpt2Created(stockUnitId: 'su-1', barcode: '6900000000001'),
+        physical: base + 10,
+        seq: 1,
+      );
+      final createdB = wpt2Event(
+        'stock.unit.created',
+        wpt2Created(stockUnitId: 'su-2', barcode: '6900000000002', unit: '箱'),
+        physical: base + 11,
+        seq: 2,
+      );
+      final createdC = wpt2Event(
+        'stock.unit.created',
+        wpt2Created(
+          stockUnitId: 'su-3',
+          productId: 'p-2',
+          barcode: '6900000000003',
+          unit: '盒',
+        ),
+        physical: base + 12,
+        seq: 3,
+      );
+
+      final crossProduct = wpt2Event(
+        'stock.unit.pair.created',
+        wpt2PairCreated(
+          pairId: 'pair-cross',
+          sourceStockUnitId: 'su-1',
+          targetStockUnitId: 'su-3',
+        ),
+        physical: base + 20,
+        seq: 4,
+      );
+      final crossProjection = LedgerProjection()
+        ..applyAll(<LedgerEvent>[createdA, createdB, createdC]);
+      expect(
+        () => crossProjection.apply(crossProduct),
+        throwsA(isA<StockUnitPairException>()),
+      );
+      expect(crossProjection.stockUnits.pair('pair-cross'), isNull);
+      expect(crossProjection.hasApplied(crossProduct.eventId), isFalse);
+
+      final pairOld = wpt2Event(
+        'stock.unit.pair.created',
+        wpt2PairCreated(
+          pairId: 'pair-old',
+          sourceStockUnitId: 'su-2',
+          targetStockUnitId: 'su-1',
+        ),
+        physical: base + 21,
+        seq: 4,
+      );
+      final pairRemoved = wpt2Event(
+        'stock.unit.pair.removed',
+        wpt2PairRemoved('pair-old'),
+        physical: base + 22,
+        seq: 5,
+      );
+      final duplicateDirection = wpt2Event(
+        'stock.unit.pair.created',
+        wpt2PairCreated(
+          pairId: 'pair-old',
+          sourceStockUnitId: 'su-2',
+          targetStockUnitId: 'su-1',
+        ),
+        physical: base + 23,
+        seq: 6,
+      );
+      final duplicateProjection = LedgerProjection()
+        ..applyAll(<LedgerEvent>[
+          createdA,
+          createdB,
+          pairOld,
+          pairRemoved,
+          duplicateDirection,
+        ]);
+      expect(duplicateProjection.stockUnits.pair('pair-old')!.active, isTrue);
+      expect(
+        duplicateProjection.stockUnits.pair('pair-old')!.createdEventId,
+        pairOld.eventId,
+      );
+      expect(
+        duplicateProjection.stockUnits.activePairsForSource('su-2'),
+        hasLength(1),
+      );
+      expect(
+        duplicateProjection.hasApplied(duplicateDirection.eventId),
+        isTrue,
+      );
+
+      final activated = LedgerProjection()
+        ..applyAll(<LedgerEvent>[
+          createdA,
+          createdB,
+          pairOld,
+          wpt2Event(
+            'stock.unit.deactivated',
+            <String, Object?>{'stock_unit_id': 'su-1', 'reason': '停用'},
+            physical: base + 24,
+            seq: 5,
+          ),
+          wpt2Event(
+            'stock.unpacked',
+            wpt2Unpacked(
+              unpackId: 'unpack-deactivated',
+              sourceStockUnitId: 'su-2',
+              targetStockUnitId: 'su-1',
+              actualQty: 1,
+            ),
+            physical: base + 25,
+            seq: 6,
+          ),
+        ]);
+      expect(activated.stockUnits.hasActivePair('su-2', 'su-1'), isFalse);
+      expect(activated.stockUnits.allUnpacks, isEmpty);
+      expect(activated.inventory.conflictCount, 0);
+
+      final conflictBranch = LedgerProjection()
+        ..applyAll(<LedgerEvent>[
+          createdA,
+          createdB,
+          pairOld,
+          wpt2Event(
+            'stock.unpacked',
+            wpt2Unpacked(
+              unpackId: 'unpack-empty',
+              sourceStockUnitId: 'su-2',
+              targetStockUnitId: 'su-1',
+              actualQty: 2,
+            ),
+            physical: base + 26,
+            seq: 6,
+          ),
+        ]);
+      final conflictEvent = conflictBranch.inventory.conflicts.single;
+      expect(
+        conflictBranch.stockUnits.isConflictEvent(conflictEvent.eventId),
+        isTrue,
+      );
+      expect(conflictBranch.stockUnits.allUnpacks, isEmpty);
+      expect(conflictBranch.inventory.stockFor('su-2'), 0);
+    });
+  });
+
+  group('WP-2 快照往返、对账清理与活体抑制', () {
+    List<LedgerEvent> conflictEvents() {
+      final base = wpt2BasePhysical;
+      return <LedgerEvent>[
+        wpt2Event(
+          'stock.unit.created',
+          wpt2Created(stockUnitId: 'su-1', barcode: '6900000000001'),
+          physical: base + 10,
+          seq: 1,
+        ),
+        wpt2Event(
+          'stock.unit.created',
+          wpt2Created(stockUnitId: 'su-2', barcode: '6900000000002', unit: '箱'),
+          physical: base + 11,
+          seq: 2,
+        ),
+        wpt2Event(
+          'stock.unit.pair.created',
+          wpt2PairCreated(
+            pairId: 'pair-1',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-1',
+          ),
+          physical: base + 12,
+          seq: 3,
+        ),
+        wpt2Event(
+          'stock.unpacked',
+          wpt2Unpacked(
+            unpackId: 'unpack-conflict',
+            sourceStockUnitId: 'su-2',
+            targetStockUnitId: 'su-1',
+            actualQty: 3,
+          ),
+          physical: base + 20,
+          seq: 4,
+        ),
+      ];
+    }
+
+    test('快照 toJson/fromJson 往返保留冲突抑制集合，catchUp 不重放冲突拆箱单', () {
+      final events = conflictEvents();
+      final projection = LedgerProjection.rebuild(events);
+      final conflictEventId = projection.inventory.conflicts.single.eventId;
+      expect(projection.stockUnits.isConflictEvent(conflictEventId), isTrue);
+      expect(projection.stockUnits.allUnpacks, isEmpty);
+
+      final snapshot = projection.snapshot();
+      expect(
+        snapshot.schemaVersion,
+        LedgerProjectionSnapshot.currentSchemaVersion,
+      );
+      final parsed = LedgerProjectionSnapshot.fromJson(snapshot.toJson());
+      final restored = LedgerProjection.fromSnapshot(parsed);
+      expect(restored.stockUnits.isConflictEvent(conflictEventId), isTrue);
+      expect(restored.stockUnits.unpack('unpack-conflict'), isNull);
+      expect(restored.inventory.conflicts.single.eventId, conflictEventId);
+
+      restored.catchUp(events);
+      expect(restored.stockUnits.allUnpacks, isEmpty);
+      expect(restored.inventory.conflictCount, 1);
+
+      final tail = wpt2Event(
+        'stock.moved',
+        wpt2Moved(
+          movementId: 'm-tail',
+          stockUnitId: 'su-2',
+          direction: 'in',
+          qty: 4,
+        ),
+        physical: wpt2BasePhysical + 50,
+        seq: 5,
+      );
+      restored.catchUp(<LedgerEvent>[tail]);
+      expect(restored.inventory.stockFor('su-2'), 4);
+    });
+
+    test('对端快照同时携带 conflicts 与冲突拆箱单时 fromSnapshot 双向对账清理', () {
+      final projection = LedgerProjection.rebuild(conflictEvents());
+      final conflict = projection.inventory.conflicts.single;
+      final snapshot = projection.snapshot();
+      final state = <String, Object?>{
+        for (final entry in snapshot.state.entries) entry.key: entry.value,
+      };
+      final stockUnits = Map<String, Object?>.from(
+        state['stock_units']! as Map,
+      );
+      stockUnits.remove('conflict_unpack_event_ids');
+      final unpacks = <Object?>[
+        for (final raw in stockUnits['stock_unpacks']! as List<Object?>)
+          Map<String, Object?>.from(raw as Map),
+        StockUnpackRecord(
+          unpackId: 'unpack-conflict',
+          sourceStockUnitId: 'su-2',
+          targetStockUnitId: 'su-1',
+          actualQty: 3,
+          operatorId: 'op-1',
+          authorizedBy: '',
+          note: '',
+          occurredAt: DateTime.fromMillisecondsSinceEpoch(
+            wpt2BasePhysical + 20,
+            isUtc: true,
+          ),
+          eventId: conflict.eventId,
+          hlc: Hlc(
+            physical: wpt2BasePhysical + 20,
+            logical: 0,
+            deviceId: 'device-a',
+          ),
+        ).toJson(),
+      ];
+      stockUnits['stock_unpacks'] = unpacks;
+      state['stock_units'] = stockUnits;
+
+      final peerSnapshot = LedgerProjectionSnapshot(
+        schemaVersion: snapshot.schemaVersion,
+        watermark: snapshot.watermark,
+        vector: snapshot.vector,
+        baseVector: snapshot.baseVector,
+        appliedEventCount: snapshot.appliedEventCount,
+        state: state,
+      );
+      final restored = LedgerProjection.fromSnapshot(peerSnapshot);
+      expect(restored.stockUnits.unpack('unpack-conflict'), isNull);
+      expect(restored.stockUnits.allUnpacks, isEmpty);
+      expect(restored.stockUnits.isConflictEvent(conflict.eventId), isTrue);
+      expect(restored.inventory.conflicts.single.eventId, conflict.eventId);
+
+      restored.catchUp(conflictEvents());
+      expect(restored.stockUnits.allUnpacks, isEmpty);
+      expect(restored.inventory.conflictCount, 1);
+    });
+
+    test('isStockUnitUnpackSuppressed 活体：快照恢复后入库再重放冲突事件仍不扣库存', () {
+      final base = wpt2BasePhysical;
+      final events = conflictEvents();
+      final projection = LedgerProjection.rebuild(events);
+      final conflictEvent = events.last;
+      expect(
+        projection.stockUnits.isConflictEvent(conflictEvent.eventId),
+        isTrue,
+      );
+
+      final restored = LedgerProjection.fromSnapshot(
+        LedgerProjectionSnapshot.fromJson(projection.snapshot().toJson()),
+      );
+      restored.apply(
+        wpt2Event(
+          'stock.moved',
+          wpt2Moved(
+            movementId: 'm-backfill',
+            stockUnitId: 'su-2',
+            direction: 'in',
+            qty: 5,
+          ),
+          physical: base + 40,
+          seq: 5,
+        ),
+      );
+      expect(restored.inventory.stockFor('su-2'), 5);
+      final effectsBefore =
+          restored.inventory.toJson()['stock_unpacks'] as List<Object?>;
+      final unpacksBefore = restored.stockUnits.allUnpacks.length;
+
+      restored.inventory.apply(conflictEvent);
+      expect(restored.inventory.stockFor('su-2'), 5);
+      expect(restored.inventory.toJson()['stock_unpacks'], effectsBefore);
+      expect(restored.stockUnits.allUnpacks, hasLength(unpacksBefore));
+    });
+
+    test('同 pairId 生命周期 HLC 收敛与 last_hlc 快照往返', () {
+      final base = wpt2BasePhysical;
+      final hlc1 = Hlc(physical: base + 10, logical: 0, deviceId: 'device-a');
+      final hlc2 = Hlc(physical: base + 20, logical: 0, deviceId: 'device-a');
+      final hlc3 = Hlc(physical: base + 30, logical: 0, deviceId: 'device-a');
+      final createdA = wpt2Event(
+        'stock.unit.created',
+        wpt2Created(stockUnitId: 'su-1', barcode: '6900000000001'),
+        physical: base + 1,
+        seq: 1,
+      );
+      final createdB = wpt2Event(
+        'stock.unit.created',
+        wpt2Created(stockUnitId: 'su-2', barcode: '6900000000002', unit: '箱'),
+        physical: base + 2,
+        seq: 2,
+      );
+      final pairCreated = wpt2Event(
+        'stock.unit.pair.created',
+        wpt2PairCreated(
+          pairId: 'pair-1',
+          sourceStockUnitId: 'su-2',
+          targetStockUnitId: 'su-1',
+        ),
+        physical: hlc1.physical,
+        seq: 3,
+      );
+      final pairRemoved = wpt2Event(
+        'stock.unit.pair.removed',
+        wpt2PairRemoved('pair-1'),
+        physical: hlc2.physical,
+        seq: 4,
+      );
+      final pairRevived = wpt2Event(
+        'stock.unit.pair.created',
+        wpt2PairCreated(
+          pairId: 'pair-1',
+          sourceStockUnitId: 'su-2',
+          targetStockUnitId: 'su-1',
+        ),
+        physical: hlc3.physical,
+        seq: 5,
+      );
+      final lateRemoved = wpt2Event(
+        'stock.unit.pair.removed',
+        wpt2PairRemoved('pair-1'),
+        physical: hlc2.physical,
+        seq: 6,
+      );
+      final events = <LedgerEvent>[
+        createdA,
+        createdB,
+        pairCreated,
+        pairRemoved,
+        pairRevived,
+        lateRemoved,
+      ];
+
+      final baseline = LedgerProjection.rebuild(events);
+      final pair = baseline.stockUnits.pair('pair-1')!;
+      expect(pair.active, isTrue);
+      expect(pair.lastHlc, hlc3);
+      expect(pair.createdEventId, pairCreated.eventId);
+      expect(baseline.stockUnits.hasActivePair('su-2', 'su-1'), isTrue);
+
+      for (final order in <List<LedgerEvent>>[
+        events,
+        events.reversed.toList(),
+        for (final seed in <int>[1, 7, 42])
+          List<LedgerEvent>.of(events)..shuffle(Random(seed)),
+      ]) {
+        for (final projection in <LedgerProjection>[
+          LedgerProjection.rebuild(order),
+          LedgerProjection()..applyAll(order),
+          LedgerProjection()..catchUp(order),
+        ]) {
+          final restoredPair = projection.stockUnits.pair('pair-1')!;
+          expect(restoredPair.active, isTrue);
+          expect(restoredPair.lastHlc, hlc3);
+          expect(restoredPair.createdEventId, pairCreated.eventId);
+        }
+      }
+
+      final snapshot = baseline.snapshot();
+      final fromSnapshot = LedgerProjection.fromSnapshot(
+        LedgerProjectionSnapshot.fromJson(snapshot.toJson()),
+      );
+      expect(fromSnapshot.stockUnits.pair('pair-1')!.lastHlc, hlc3);
+      expect(fromSnapshot.stockUnits.pair('pair-1')!.active, isTrue);
     });
   });
 }

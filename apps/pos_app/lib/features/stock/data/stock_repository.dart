@@ -130,13 +130,14 @@ class StockRepository {
   /// 从事件存储打开仓储，店铺身份由 [StoreIdentityService] 统一初始化。
   factory StockRepository.open(
     SqliteEventStore eventStore, {
+    SqliteProjectionStore? projectionStore,
     DateTime Function()? clock,
   }) {
     final StoreIdentity identity = ensureStoreIdentity(eventStore);
     final String deviceId = ensureDeviceId(eventStore);
     return StockRepository(
       eventStore: eventStore,
-      projectionStore: SqliteProjectionStore(eventStore),
+      projectionStore: projectionStore ?? SqliteProjectionStore(eventStore),
       storeId: identity.storeId,
       deviceId: deviceId,
       clock: clock,
@@ -629,6 +630,22 @@ class StockRepository {
     return List<StockUnitPairRecord>.unmodifiable(pairs);
   }
 
+  /// 指定规格相关的库存冲突记录；不传 stockUnitId 返回全店冲突。
+  List<InventoryConflictRecord> listInventoryConflicts({String? stockUnitId}) {
+    final List<InventoryConflictRecord> conflicts = _ledger()
+        .inventory
+        .conflicts
+        .where(
+          (InventoryConflictRecord conflict) =>
+              stockUnitId == null || conflict.stockUnitId == stockUnitId,
+        )
+        .toList();
+    conflicts.sort((InventoryConflictRecord a, InventoryConflictRecord b) {
+      return a.eventId.compareTo(b.eventId);
+    });
+    return List<InventoryConflictRecord>.unmodifiable(conflicts);
+  }
+
   /// source → target 的 active 可拆配对是否存在：只有配对存在才允许 stock.unpacked。
   bool hasActiveStockUnitPair(
     String sourceStockUnitId,
@@ -642,11 +659,12 @@ class StockRepository {
 
   /// 建立可拆配对：追加 `stock.unit.pair.created` 事件。
   ///
-  /// 可拆配对只能同 product（OQ-018）：跨商品显式抛 [StockUnitPairException]。
+  /// 可拆配对仅限同一商品：跨商品显式抛 [StockUnitPairException]。
   StockUnitPairRecord createStockUnitPair({
     required String sourceStockUnitId,
     required String targetStockUnitId,
     String? operatorId,
+    String? pairId,
   }) {
     final LedgerProjection ledger = _ledger();
     final StockUnitRecord? source = ledger.stockUnits.stockUnit(
@@ -667,23 +685,26 @@ class StockRepository {
     if (source.productId != target.productId) {
       throw const StockUnitPairException('可拆配对仅限同一商品，跨商品不允许');
     }
+    if (!source.active || !target.active) {
+      throw const StockUnitPairException('停用规格不可新增拆箱搭配');
+    }
     if (ledger.stockUnits.hasActivePair(sourceStockUnitId, targetStockUnitId)) {
       throw const StockUnitPairException('可拆配对已存在');
     }
-    final String pairId = newEventId();
+    final String resolvedPairId = pairId ?? newEventId();
     _eventStore.appendNew(
       storeId: _storeId,
       deviceId: _deviceId,
       type: LedgerEventType.stockUnitPairCreated.wireName,
       payload: <String, Object?>{
-        'pair_id': pairId,
+        'pair_id': resolvedPairId,
         'source_stock_unit_id': sourceStockUnitId,
         'target_stock_unit_id': targetStockUnitId,
         'operator_id': operatorId?.trim() ?? '',
       },
       now: _clock(),
     );
-    return _ledger().stockUnits.pair(pairId)!;
+    return _ledger().stockUnits.pair(resolvedPairId)!;
   }
 
   /// 移除可拆配对：追加 `stock.unit.pair.removed` 事件（active 置 false）。
@@ -737,7 +758,7 @@ class StockRepository {
   ///
   /// 一条事件原子生效：源规格 −1、目标规格 +actual_qty（不另写
   /// stock.moved）。前置 active 的 source → target 可拆配对存在、源库存
-  /// ≥1；实点几瓶为 integer ≥0（0 表示空箱/全损，必填 note）。
+  /// ≥1；实点数量为 integer ≥0（0 表示空箱/全损，必填 note）。
   /// 日常拆箱只记操作人，不要求授权人、管理授权码。
   StockUnpackRecord recordStockUnpack({
     required String sourceStockUnitId,
@@ -764,6 +785,9 @@ class StockRepository {
     if (sourceStockUnitId == targetStockUnitId) {
       throw ArgumentError('拆箱单的源规格与目标规格不能相同');
     }
+    if (!source.active || !target.active) {
+      throw const StockUnitPairException('停用规格不可作为拆箱源或目标');
+    }
     if (!ledger.stockUnits.hasActivePair(
       sourceStockUnitId,
       targetStockUnitId,
@@ -787,7 +811,18 @@ class StockRepository {
     _withSqliteBusyRetry(() {
       database.execute('BEGIN IMMEDIATE');
       try {
-        if (!_ledger().stockUnits.hasActivePair(
+        final LedgerProjection ledgerNow = _ledger();
+        final StockUnitRecord? sourceNow = ledgerNow.stockUnits.stockUnit(
+          sourceStockUnitId,
+        );
+        final StockUnitRecord? targetNow = ledgerNow.stockUnits.stockUnit(
+          targetStockUnitId,
+        );
+        if ((sourceNow != null && !sourceNow.active) ||
+            (targetNow != null && !targetNow.active)) {
+          throw const StockUnitPairException('停用规格不可作为拆箱源或目标');
+        }
+        if (!ledgerNow.stockUnits.hasActivePair(
           sourceStockUnitId,
           targetStockUnitId,
         )) {
@@ -795,7 +830,7 @@ class StockRepository {
             '只有 active 的可拆配对存在才允许 stock.unpacked',
           );
         }
-        if (_ledger().inventory.stockFor(sourceStockUnitId) < 1) {
+        if (ledgerNow.inventory.stockFor(sourceStockUnitId) < 1) {
           throw ArgumentError('库存不足：源规格库存必须 ≥1，请先拆箱');
         }
         unpackId = newEventId();

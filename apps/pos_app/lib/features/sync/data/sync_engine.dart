@@ -35,6 +35,9 @@ final class SyncEngine {
   final SyncChannelConnector _connector;
   final DateTime Function() _clock;
 
+  /// 当前同步账本。
+  SyncLedger get ledger => _service.ledger;
+
   /// 是否按 [PairedDevice] 的公钥校验对端 Hello 签名。
   final bool verifyPeerIdentity;
 

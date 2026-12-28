@@ -211,6 +211,225 @@ void main() {
     );
   });
 
+  testWidgets('移除搭配后建议卡片消失、显示恢复入口，点恢复复用原 pairId 且不再出现建议', (
+    WidgetTester tester,
+  ) async {
+    final product = products.createProduct(
+      sku: 'SKU-RESTORE',
+      name: '箱装可乐',
+      category: '饮料',
+      unit: '整箱',
+      initialPrice: Money.fromYuan(35),
+    );
+    final bottle = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOTTLE',
+      unit: '单瓶',
+      priceCents: 350,
+    );
+    final box = stock
+        .listStockUnits(productId: product.productId)
+        .firstWhere((unit) => unit.unit == '整箱');
+    final pair = stock.createStockUnitPair(
+      sourceStockUnitId: box.stockUnitId,
+      targetStockUnitId: bottle.stockUnitId,
+    );
+
+    await pumpStockUnitPage(tester, product.productId);
+    expect(find.text('整箱 可拆成单瓶'), findsNothing);
+    expect(
+      find.byKey(ValueKey<String>('stock-unit-pair-card-${pair.pairId}')),
+      findsOneWidget,
+    );
+
+    await tester.ensureVisible(
+      find.byKey(ValueKey<String>('stock-unit-pair-remove-${pair.pairId}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey<String>('stock-unit-pair-remove-${pair.pairId}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('已移除'), findsOneWidget);
+    expect(find.text('整箱 可拆成单瓶'), findsNothing);
+    final Finder restoreButton = find.byKey(
+      ValueKey<String>('stock-unit-pair-restore-${pair.pairId}'),
+    );
+    expect(restoreButton, findsOneWidget);
+    await tester.ensureVisible(restoreButton);
+    await tester.pumpAndSettle();
+    await tester.tap(restoreButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('可拆'), findsOneWidget);
+    expect(find.text('已移除'), findsNothing);
+    expect(find.text('整箱 可拆成单瓶'), findsNothing);
+    expect(
+      stock.listStockUnitPairs().where((p) => p.pairId == pair.pairId),
+      hasLength(1),
+    );
+    expect(
+      stock.hasActiveStockUnitPair(box.stockUnitId, bottle.stockUnitId),
+      isTrue,
+    );
+
+    await tester.ensureVisible(
+      find.byKey(ValueKey<String>('stock-unit-pair-remove-${pair.pairId}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey<String>('stock-unit-pair-remove-${pair.pairId}')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('整箱 可拆成单瓶'), findsNothing);
+    expect(
+      find.byKey(ValueKey<String>('stock-unit-pair-restore-${pair.pairId}')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('停用有 active 搭配的规格提示不可用且不出现在搭配弹窗下拉', (WidgetTester tester) async {
+    final product = products.createProduct(
+      sku: 'SKU-DEACTIVATE-PAIR',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final box = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    stock.createStockUnitPair(
+      sourceStockUnitId: box.stockUnitId,
+      targetStockUnitId: product.stockUnitId,
+    );
+
+    await pumpStockUnitPage(tester, product.productId);
+    await tester.ensureVisible(
+      find.byKey(ValueKey<String>('stock-unit-toggle-${box.stockUnitId}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey<String>('stock-unit-toggle-${box.stockUnitId}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('规格已停用，关联拆箱搭配暂不可用，启用后恢复'), findsOneWidget);
+    expect(
+      stock.hasActiveStockUnitPair(box.stockUnitId, product.stockUnitId),
+      isFalse,
+    );
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('stock-unit-pair-add-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unit-pair-add-button')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unit-pair-source-field')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('BC-BOX · 箱'), findsNothing);
+    expect(find.text('${product.barcode} · 瓶'), findsWidgets);
+  });
+
+  testWidgets('停用无 active 搭配的规格不弹停用提示', (WidgetTester tester) async {
+    final product = products.createProduct(
+      sku: 'SKU-DEACTIVATE-NO-PAIR',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final box = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+
+    await pumpStockUnitPage(tester, product.productId);
+    await tester.ensureVisible(
+      find.byKey(ValueKey<String>('stock-unit-toggle-${box.stockUnitId}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey<String>('stock-unit-toggle-${box.stockUnitId}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('规格已停用，关联拆箱搭配暂不可用，启用后恢复'), findsNothing);
+    expect(find.text('已停用'), findsOneWidget);
+  });
+
+  testWidgets('搭配弹窗目标过滤已存在方向且源下拉仅列 activeUnits', (WidgetTester tester) async {
+    final product = products.createProduct(
+      sku: 'SKU-DIALOG-FILTER',
+      name: '可口可乐',
+      category: '饮料',
+      unit: '瓶',
+      initialPrice: Money.fromYuan(3.5),
+    );
+    final box = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    final can = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-CAN',
+      unit: '罐',
+      priceCents: 350,
+    );
+    final bottle = stock
+        .listStockUnits(productId: product.productId)
+        .firstWhere((unit) => unit.stockUnitId == product.stockUnitId);
+    stock.createStockUnitPair(
+      sourceStockUnitId: box.stockUnitId,
+      targetStockUnitId: bottle.stockUnitId,
+    );
+    stock.deactivateStockUnit(can.stockUnitId);
+
+    await pumpStockUnitPage(tester, product.productId);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('stock-unit-pair-add-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unit-pair-add-button')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unit-pair-source-field')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('BC-BOX · 箱'), findsOneWidget);
+    expect(find.text('${product.barcode} · 瓶'), findsOneWidget);
+    expect(find.text('BC-CAN · 罐'), findsNothing);
+
+    await tester.tap(find.text('BC-BOX · 箱').last);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('stock-unit-pair-target-field')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('${product.barcode} · 瓶'), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('stock-unit-pair-no-candidates')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('整箱/单瓶自动建议「整箱 可拆成单瓶」，确认即建 pair', (WidgetTester tester) async {
     final product = products.createProduct(
       sku: 'SKU-BOX-001',

@@ -5,7 +5,7 @@
 // 覆盖 §5 拆箱单原子事件：规格 条/盒/支、拆箱搭配 条→盒 / 盒→支 →
 // 入库 10 条 → 拆箱单 条→盒 实点 10（9 条 / 10 盒）→ 拆箱单 盒→支 实点 20
 // （9 盒 / 20 支）→ 拆箱单流水（拆箱单号、时间、商品、源规格、目标规格、
-// 实点几瓶、操作人、备注）。
+// 实点数量、操作人、备注）。
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -201,7 +201,7 @@ void main() {
       expect(stockUnpackedPayloads(events), hasLength(2));
     });
 
-    await driver.step('库存详情拆箱单流水：拆箱单号、时间、商品、源/目标规格、实点几瓶、操作人、备注', () async {
+    await driver.step('库存详情拆箱单流水：拆箱单号、时间、商品、源/目标规格、实点数量、操作人、备注', () async {
       final List<LedgerEvent> events = await readLedgerEvents();
       final List<Map<String, Object?>> unpacked = stockUnpackedPayloads(events);
       final String firstUnpackId = unpacked.first['unpack_id']! as String;
@@ -213,7 +213,7 @@ void main() {
       await revealFinder(tester, card);
       expect(card, findsOneWidget);
       expect(find.text('拆箱单号：$firstUnpackId'), findsOneWidget);
-      expect(find.text('实点几瓶：10'), findsOneWidget);
+      expect(find.text('实点数量：10'), findsOneWidget);
       expect(find.text('操作人：店员'), findsOneWidget);
       expect(find.textContaining('授权人'), findsNothing);
       expect(find.text('备注：实点 10 盒'), findsOneWidget);

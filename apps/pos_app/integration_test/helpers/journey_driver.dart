@@ -418,7 +418,7 @@ Future<void> recordStockInboundForStockUnitViaUi(
   );
 }
 
-/// 库存详情页：填拆箱单（拆成： → 实点几瓶 → 操作人）并确认。
+/// 库存详情页：填拆箱单（拆成： → 实点数量 → 操作人）并确认。
 Future<void> recordStockUnpackViaUi(
   WidgetTester tester, {
   required String productName,
@@ -440,8 +440,8 @@ Future<void> recordStockUnpackViaUi(
     find.byKey(const ValueKey<String>('stock-unpack-flow-hint')),
     findsOneWidget,
   );
-  await revealFinder(tester, find.text('实点几瓶'));
-  expect(find.text('实点几瓶'), findsOneWidget);
+  await revealFinder(tester, find.text('实点数量'));
+  expect(find.text('实点数量'), findsOneWidget);
   await tapByKey(tester, 'stock-unpack-target-field');
   await tester.tap(find.text('$targetUnit（条码 $targetBarcode）').last);
   await tester.pumpAndSettle();
