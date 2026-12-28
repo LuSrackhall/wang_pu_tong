@@ -205,7 +205,13 @@ class StockController extends AsyncNotifier<List<StockItem>> {
       operatorId: operatorId,
       pairId: pairId,
     );
-    ref.invalidate(stockUnitPairsProvider(record.productId));
+    final String? productId = repository
+        .stockItem(record.sourceStockUnitId)
+        ?.product
+        .productId;
+    if (productId != null) {
+      ref.invalidate(stockUnitPairsProvider(productId));
+    }
     ref.invalidate(allStockUnitPairsProvider);
     state = AsyncData<List<StockItem>>(repository.listStockItems());
     return record;
