@@ -131,7 +131,15 @@ class SqliteProjectionStore {
     _baseVector = Map<String, int>.from(snapshot.vector);
     _adoptSnapshotInitialStock(snapshot);
     _materialize();
-    _saveSnapshot(projection);
+    eventStore.saveSnapshot(
+      snapshotId: 'ledger-snapshot-${DateTime.now().microsecondsSinceEpoch}',
+      projection: projectionName,
+      watermark: snapshot.watermark,
+      vector: snapshot.vector,
+      schemaVersion: snapshot.schemaVersion,
+      contentHash: snapshot.contentHash,
+      state: snapshot.state,
+    );
   }
 
   /// 在已构建的投影上增量回放账本中的新事件。
