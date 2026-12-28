@@ -137,11 +137,12 @@ class SqliteProjectionStore {
         snapshotId: 'ledger-snapshot-${DateTime.now().microsecondsSinceEpoch}',
         projection: projectionName,
         watermark: watermark,
-      vector: snapshot.vector,
-      schemaVersion: snapshot.schemaVersion,
-      contentHash: snapshot.contentHash,
-      state: snapshot.state,
-    );
+        vector: snapshot.vector,
+        schemaVersion: snapshot.schemaVersion,
+        contentHash: snapshot.contentHash,
+        state: snapshot.state,
+      );
+    }
   }
 
   /// 在已构建的投影上增量回放账本中的新事件。
