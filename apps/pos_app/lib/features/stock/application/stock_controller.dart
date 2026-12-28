@@ -122,7 +122,7 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     state = AsyncData<List<StockItem>>(repository.listStockItems());
     ref.invalidate(stockUnitsProvider(record.productId));
     ref.invalidate(allStockUnitsProvider);
-    ref.invalidate(stockUnitPairsProvider);
+    ref.invalidate(stockUnitPairsProvider(record.productId));
     ref.invalidate(allStockUnitPairsProvider);
     return record;
   }
@@ -133,7 +133,7 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     state = AsyncData<List<StockItem>>(repository.listStockItems());
     ref.invalidate(stockUnitsProvider(record.productId));
     ref.invalidate(allStockUnitsProvider);
-    ref.invalidate(stockUnitPairsProvider);
+    ref.invalidate(stockUnitPairsProvider(record.productId));
     ref.invalidate(allStockUnitPairsProvider);
     return record;
   }
@@ -205,7 +205,7 @@ class StockController extends AsyncNotifier<List<StockItem>> {
       operatorId: operatorId,
       pairId: pairId,
     );
-    ref.invalidate(stockUnitPairsProvider);
+    ref.invalidate(stockUnitPairsProvider(record.productId));
     ref.invalidate(allStockUnitPairsProvider);
     state = AsyncData<List<StockItem>>(repository.listStockItems());
     return record;
@@ -220,7 +220,13 @@ class StockController extends AsyncNotifier<List<StockItem>> {
       pairId: pairId,
       reason: reason,
     );
-    ref.invalidate(stockUnitPairsProvider);
+    final String? productId = repository
+        .stockItem(record.sourceStockUnitId)
+        ?.product
+        .productId;
+    if (productId != null) {
+      ref.invalidate(stockUnitPairsProvider(productId));
+    }
     ref.invalidate(allStockUnitPairsProvider);
     state = AsyncData<List<StockItem>>(repository.listStockItems());
     return record;
