@@ -212,10 +212,18 @@ void main() {
     await tester.tap(goButton);
     await tester.pumpAndSettle();
     expect(find.text('这箱可拆成什么'), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(
+        ValueKey<String>(
+          'stock-unit-pair-restore-${stock.listStockUnitPairs().first.pairId}',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(
         ValueKey<String>(
-          'stock-unit-pair-suggestion-confirm-${pair.source.stockUnitId}-${pair.target.stockUnitId}',
+          'stock-unit-pair-restore-${stock.listStockUnitPairs().first.pairId}',
         ),
       ),
     );

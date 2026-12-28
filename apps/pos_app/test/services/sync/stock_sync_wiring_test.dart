@@ -274,6 +274,7 @@ class _WiringFixture {
       ..setMeta('store_id', 'store-wiring')
       ..setMeta('device_id', remoteDeviceId);
     addTearDown(serverStore.close);
+    serverStore.appendBatch(eventStore.eventsAfter(const <String, int>{}));
     serverStore.appendBatch(remoteEvents().take(5));
     return SqliteProjectionStore(serverStore).restore().snapshot();
   }

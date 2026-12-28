@@ -193,6 +193,7 @@ class StockUnitPage extends ConsumerWidget {
     final List<StockUnitRecord> activeUnits = units
         .where((StockUnitRecord unit) => unit.active)
         .toList(growable: false);
+    final bool hasMultipleSpecs = units.length >= 2;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -201,7 +202,7 @@ class StockUnitPage extends ConsumerWidget {
           children: <Widget>[
             Text('这箱可拆成什么', style: Theme.of(context).textTheme.titleMedium),
             const Spacer(),
-            if (activeUnits.length >= 2)
+            if (hasMultipleSpecs)
               TextButton(
                 key: const ValueKey<String>('stock-unit-pair-add-button'),
                 onPressed: () => _openPairEditor(context, ref, activeUnits),
@@ -209,7 +210,7 @@ class StockUnitPage extends ConsumerWidget {
               ),
           ],
         ),
-        if (activeUnits.length < 2)
+        if (!hasMultipleSpecs)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(

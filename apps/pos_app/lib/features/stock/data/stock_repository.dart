@@ -690,15 +690,16 @@ class StockRepository {
     }
     final String resolvedPairId = pairId ?? newEventId();
     final StockUnitPairRecord? sameId = ledger.stockUnits.pairs[resolvedPairId];
-    if (sameId != null) {
-      if (sameId.sourceStockUnitId == sourceStockUnitId &&
-          sameId.targetStockUnitId == targetStockUnitId) {
-        return sameId;
-      }
+    if (sameId != null &&
+        (sameId.sourceStockUnitId != sourceStockUnitId ||
+            sameId.targetStockUnitId != targetStockUnitId)) {
       throw StockUnitPairException('可拆配对 ID 已存在: $resolvedPairId');
     }
     if (ledger.stockUnits.hasActivePair(sourceStockUnitId, targetStockUnitId)) {
-      throw const StockUnitPairException('可拆配对已存在');
+      return ledger.stockUnits.activePairFor(
+        sourceStockUnitId,
+        targetStockUnitId,
+      )!;
     }
     _eventStore.appendNew(
       storeId: _storeId,
