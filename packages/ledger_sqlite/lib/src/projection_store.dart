@@ -131,10 +131,12 @@ class SqliteProjectionStore {
     _baseVector = Map<String, int>.from(snapshot.vector);
     _adoptSnapshotInitialStock(snapshot);
     _materialize();
-    eventStore.saveSnapshot(
-      snapshotId: 'ledger-snapshot-${DateTime.now().microsecondsSinceEpoch}',
-      projection: projectionName,
-      watermark: snapshot.watermark,
+    final Hlc? watermark = snapshot.watermark;
+    if (watermark != null) {
+      eventStore.saveSnapshot(
+        snapshotId: 'ledger-snapshot-${DateTime.now().microsecondsSinceEpoch}',
+        projection: projectionName,
+        watermark: watermark,
       vector: snapshot.vector,
       schemaVersion: snapshot.schemaVersion,
       contentHash: snapshot.contentHash,
