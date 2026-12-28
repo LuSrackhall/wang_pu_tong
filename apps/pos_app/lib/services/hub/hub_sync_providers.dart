@@ -40,6 +40,7 @@ final hubSyncClientLedgerProvider = FutureProvider<SyncLedger>((Ref ref) async {
     onProjectionChanged: () {
       if (!ref.mounted) return;
       ref.invalidate(stockProvider);
+      ref.read(stockProvider.notifier).build();
       ref.invalidate(stockUnitsProvider);
       ref.invalidate(stockUnitPairsProvider);
       ref.invalidate(allStockUnitsProvider);
