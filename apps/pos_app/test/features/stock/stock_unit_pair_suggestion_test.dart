@@ -58,5 +58,48 @@ void main() {
       expect(suggestions.single.sourceStockUnitId, 'box');
       expect(suggestions.single.targetStockUnitId, 'bottle');
     });
+
+    test('移除 A→B 后不再产出建议，但不抑制 A→C 建议', () {
+      final List<StockUnitRecord> units = <StockUnitRecord>[
+        _unit(id: 'box', productId: 'p1', unit: '整箱'),
+        _unit(id: 'bottle', productId: 'p1', unit: '单瓶'),
+        _unit(id: 'can', productId: 'p1', unit: '罐'),
+      ];
+
+      final List<StockUnitPairSuggestion> suggestions = suggestStockUnitPairs(
+        'p1',
+        units,
+        excludedPairs: <String>{'box>bottle'},
+      );
+
+      expect(suggestions, hasLength(1));
+      expect(suggestions.single.sourceStockUnitId, 'box');
+      expect(suggestions.single.targetStockUnitId, 'can');
+      expect(suggestions.single.label, '整箱 可拆成罐');
+    });
+
+    test('excludedPairs 仅按方向排除，不影响反向建议', () {
+      final List<StockUnitRecord> units = <StockUnitRecord>[
+        _unit(id: 'box', productId: 'p1', unit: '整箱'),
+        _unit(id: 'bottle', productId: 'p1', unit: '单瓶'),
+      ];
+
+      expect(
+        suggestStockUnitPairs(
+          'p1',
+          units,
+          excludedPairs: <String>{'box>bottle'},
+        ),
+        isEmpty,
+      );
+      expect(
+        suggestStockUnitPairs(
+          'p1',
+          units,
+          excludedPairs: <String>{'bottle>box'},
+        ),
+        hasLength(1),
+      );
+    });
   });
 }

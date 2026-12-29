@@ -143,6 +143,7 @@ final class InventoryProjection {
   bool Function(String stockUnitId)? isStockUnitDeleted;
   bool Function(String sourceStockUnitId, String targetStockUnitId)?
   hasActiveStockUnitPair;
+  bool Function(String eventId)? isStockUnitUnpackSuppressed;
 
   Map<String, num> get initialStock =>
       Map<String, num>.unmodifiable(_initialStock);
@@ -261,6 +262,9 @@ final class InventoryProjection {
           reason: '库存不足',
         ),
       );
+      return;
+    }
+    if (isStockUnitUnpackSuppressed?.call(event.eventId) ?? false) {
       return;
     }
     _stock[sourceStockUnitId] = sourceAvailable - 1;

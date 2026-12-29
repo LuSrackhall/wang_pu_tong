@@ -395,6 +395,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(
+      find.byKey(const ValueKey<String>('stock-unit-group-link-confirm')),
+      findsNothing,
+    );
+    expect(find.textContaining('关联已有规格失败'), findsNothing);
     final units = repository.listAllStockUnits();
     final List<StockUnitRecord> linked =
         <StockUnitRecord>[target, targetBox, otherA, otherB]

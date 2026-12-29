@@ -4,7 +4,7 @@
 // wang_pu_tong_ledger.db），不 override 任何 provider。
 // 覆盖 §5 拆箱单原子事件：规格 箱/瓶、拆箱搭配 箱→瓶 → 入库 10 箱 →
 // 拆箱单 箱→瓶 实点 24（9 箱 / 24 瓶）→ 拆箱单 箱→瓶 实点 0（空箱全损，必填
-// 备注）→ 拆箱单流水与实点几瓶逐条可查。
+// 备注）→ 拆箱单流水与实点数量逐条可查。
 // 另补 #152 测试盲区：新增拆箱搭配门控（库存单位 <2 → =2）、库存 Tab 右上角
 // 「拆箱单」入口与当前库存显示、拆箱单操作人必填校验。
 
@@ -234,7 +234,7 @@ void main() {
       await expectStockQuantity(tester, bottleId, '24 瓶');
     });
 
-    await driver.step('拆箱单流水 2 条且实点几瓶 / 备注 / 操作人可查', () async {
+    await driver.step('拆箱单流水 2 条且实点数量 / 备注 / 操作人可查', () async {
       final List<LedgerEvent> events = await readLedgerEvents();
       final List<Map<String, Object?>> unpacked = stockUnpackedPayloads(events);
       expect(unpacked, hasLength(2));
@@ -254,7 +254,7 @@ void main() {
       );
       await revealFinder(tester, card);
       expect(card, findsOneWidget);
-      expect(find.text('实点几瓶：0'), findsOneWidget);
+      expect(find.text('实点数量：0'), findsOneWidget);
       expect(find.text('备注：空箱全损'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();

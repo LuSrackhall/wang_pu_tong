@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ledger_core/ledger_core.dart';
 
-import '../../products/data/product_repository_provider.dart';
 import '../data/stock_repository.dart';
 import '../data/stock_repository_provider.dart';
 
@@ -123,6 +122,8 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     state = AsyncData<List<StockItem>>(repository.listStockItems());
     ref.invalidate(stockUnitsProvider(record.productId));
     ref.invalidate(allStockUnitsProvider);
+    ref.invalidate(stockUnitPairsProvider(record.productId));
+    ref.invalidate(allStockUnitPairsProvider);
     return record;
   }
 
@@ -132,6 +133,8 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     state = AsyncData<List<StockItem>>(repository.listStockItems());
     ref.invalidate(stockUnitsProvider(record.productId));
     ref.invalidate(allStockUnitsProvider);
+    ref.invalidate(stockUnitPairsProvider(record.productId));
+    ref.invalidate(allStockUnitPairsProvider);
     return record;
   }
 
@@ -150,6 +153,7 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     ref.invalidate(stockUnitsProvider);
     ref.invalidate(allStockUnitsProvider);
     ref.invalidate(stockUnitPairsProvider);
+    ref.invalidate(allStockUnitPairsProvider);
   }
 
   Future<List<StockUnitRecord>> createStockUnitGroup(
@@ -192,14 +196,24 @@ class StockController extends AsyncNotifier<List<StockItem>> {
     required String sourceStockUnitId,
     required String targetStockUnitId,
     String? operatorId,
+    String? pairId,
   }) async {
     final repository = await ref.read(stockRepositoryProvider.future);
     final record = repository.createStockUnitPair(
       sourceStockUnitId: sourceStockUnitId,
       targetStockUnitId: targetStockUnitId,
       operatorId: operatorId,
+      pairId: pairId,
     );
-    ref.invalidate(stockUnitPairsProvider);
+    final String? productId = repository
+        .stockItem(record.sourceStockUnitId)
+        ?.product
+        .productId;
+    if (productId != null) {
+      ref.invalidate(stockUnitPairsProvider(productId));
+    }
+    ref.invalidate(allStockUnitPairsProvider);
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
     return record;
   }
 
@@ -212,7 +226,15 @@ class StockController extends AsyncNotifier<List<StockItem>> {
       pairId: pairId,
       reason: reason,
     );
-    ref.invalidate(stockUnitPairsProvider);
+    final String? productId = repository
+        .stockItem(record.sourceStockUnitId)
+        ?.product
+        .productId;
+    if (productId != null) {
+      ref.invalidate(stockUnitPairsProvider(productId));
+    }
+    ref.invalidate(allStockUnitPairsProvider);
+    state = AsyncData<List<StockItem>>(repository.listStockItems());
     return record;
   }
 
@@ -306,8 +328,16 @@ final stockUnpacksProvider =
 final allStockUnitsProvider = FutureProvider<List<StockUnitRecord>>((
   Ref ref,
 ) async {
-  final repository = await ref.watch(productRepositoryProvider.future);
-  return repository.listAllStockUnits();
+  final repository = await ref.watch(stockRepositoryProvider.future);
+  final list = repository.listStockUnits().toList(growable: false)
+    ..sort((a, b) {
+      final product = a.productId.compareTo(b.productId);
+      if (product != 0) return product;
+      final barcode = a.barcode.compareTo(b.barcode);
+      if (barcode != 0) return barcode;
+      return a.unit.compareTo(b.unit);
+    });
+  return list;
 });
 
 /// 指定商品下的可拆配对列表。
@@ -318,4 +348,24 @@ final stockUnitPairsProvider =
     ) async {
       final repository = await ref.watch(stockRepositoryProvider.future);
       return repository.listStockUnitPairs(productId: productId);
+    });
+
+/// 全店可拆配对列表。
+final allStockUnitPairsProvider = FutureProvider<List<StockUnitPairRecord>>((
+  Ref ref,
+) async {
+  final repository = await ref.watch(stockRepositoryProvider.future);
+  return repository.listStockUnitPairs();
+});
+
+/// 指定规格相关的库存冲突记录（拆箱单未生效）。
+final inventoryConflictsProvider =
+    FutureProvider.family<List<InventoryConflictRecord>, String>((
+      Ref ref,
+      String stockUnitId,
+    ) async {
+      ref.watch(stockProvider);
+      ref.watch(stockRepositoryProvider);
+      final repository = await ref.watch(stockRepositoryProvider.future);
+      return repository.listInventoryConflicts(stockUnitId: stockUnitId);
     });

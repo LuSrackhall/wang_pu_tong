@@ -230,9 +230,84 @@ void main() {
 
     expect(find.text('拆箱单'), findsOneWidget);
     expect(find.text('拆箱单号：${record.unpackId}'), findsOneWidget);
-    expect(find.text('实点几瓶：3'), findsOneWidget);
+    expect(find.text('实点数量：3'), findsOneWidget);
     expect(find.text('操作人：店员'), findsOneWidget);
     expect(find.text('授权人：店长'), findsNothing);
     expect(find.text('备注：实点 3 瓶'), findsOneWidget);
+  });
+
+  testWidgets('库存详情仅展示本规格冲突提示且无冲突拆箱单', (WidgetTester tester) async {
+    final product = createProduct();
+    final source = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOX',
+      unit: '箱',
+      priceCents: 3500,
+    );
+    final target = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-BOTTLE',
+      unit: '瓶',
+      priceCents: 350,
+    );
+    final otherTarget = stock.createStockUnit(
+      productId: product.productId,
+      barcode: 'BC-CAN',
+      unit: '罐',
+      priceCents: 350,
+    );
+    stock.createStockUnitPair(
+      sourceStockUnitId: source.stockUnitId,
+      targetStockUnitId: target.stockUnitId,
+    );
+    stock.createStockUnitPair(
+      sourceStockUnitId: source.stockUnitId,
+      targetStockUnitId: otherTarget.stockUnitId,
+    );
+    final LedgerEvent conflictEvent = store.appendNew(
+      storeId: 'store-test',
+      deviceId: 'device-test',
+      type: 'stock.unpacked',
+      payload: <String, Object?>{
+        'unpack_id': 'unpack-conflict',
+        'source_stock_unit_id': source.stockUnitId,
+        'target_stock_unit_id': target.stockUnitId,
+        'actual_qty': 3,
+        'operator_id': '店员',
+        'note': '',
+      },
+      now: DateTime.utc(2026, 1, 2, 3, 5),
+    );
+
+    expect(stock.listInventoryConflicts(), hasLength(1));
+    expect(
+      stock.stockUnpacksFor(source.stockUnitId).map((r) => r.unpackId),
+      isNot(contains('unpack-conflict')),
+    );
+
+    await pumpDetailPage(tester, source.stockUnitId);
+    final Finder conflictCard = find.byKey(
+      ValueKey<String>('stock-detail-conflict-${conflictEvent.eventId}'),
+    );
+    await tester.ensureVisible(conflictCard);
+    await tester.pumpAndSettle();
+    expect(conflictCard, findsOneWidget);
+    expect(
+      find.text(
+        '拆箱单未生效：库存不足（源规格库存 0，需 ≥1）'
+        ' · 事件 ${conflictEvent.eventId}',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('拆箱单号：unpack-conflict'), findsNothing);
+
+    await pumpDetailPage(tester, target.stockUnitId);
+    expect(
+      find.byKey(
+        ValueKey<String>('stock-detail-conflict-${conflictEvent.eventId}'),
+      ),
+      findsNothing,
+    );
+    expect(find.textContaining('拆箱单未生效'), findsNothing);
   });
 }

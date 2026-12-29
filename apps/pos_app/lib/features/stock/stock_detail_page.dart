@@ -27,6 +27,9 @@ class StockDetailPage extends ConsumerWidget {
     final AsyncValue<List<StockUnpackRecord>> unpacks = ref.watch(
       stockUnpacksProvider(stockUnitId),
     );
+    final List<InventoryConflictRecord> conflicts =
+        ref.watch(inventoryConflictsProvider(stockUnitId)).value ??
+        const <InventoryConflictRecord>[];
     final List<StockItem> stockItems =
         ref.watch(stockProvider).value ?? const <StockItem>[];
 
@@ -112,6 +115,27 @@ class StockDetailPage extends ConsumerWidget {
                             ],
                           ),
                   ),
+                  if (conflicts.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 24),
+                    for (final InventoryConflictRecord conflict in conflicts)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Card(
+                          key: ValueKey<String>(
+                            'stock-detail-conflict-${conflict.eventId}',
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Text(
+                              '拆箱单未生效：${conflict.reason}'
+                              '（源规格库存 ${formatQuantity(conflict.available)}，'
+                              '需 ≥${formatQuantity(conflict.requiredQty)}）'
+                              ' · 事件 ${conflict.eventId}',
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                   const SizedBox(height: 24),
                   Text('拆箱单', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
@@ -305,7 +329,7 @@ class _StockUnpackCard extends StatelessWidget {
             Text('商品：$productName'),
             Text('源规格：$sourceLabel'),
             Text('目标规格：$targetLabel'),
-            Text('实点几瓶：${record.actualQty}'),
+            Text('实点数量：${record.actualQty}'),
             Text('操作人：${record.operatorId}'),
             if (record.authorizedBy.isNotEmpty)
               Text('授权人：${record.authorizedBy}'),

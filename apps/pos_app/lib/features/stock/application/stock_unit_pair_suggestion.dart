@@ -30,10 +30,14 @@ bool _isSourceUnit(String unit) => _containsAny(unit, _sourceUnitMarkers);
 bool _isTargetUnit(String unit) => _containsAny(unit, _targetUnitMarkers);
 
 /// 按同商品 active 规格的 `unit` 文本给出拆箱搭配建议（不做数量换算）。
+///
+/// [excludedPairs] 元素为规范化 `'$sourceStockUnitId>$targetStockUnitId'`，
+/// 命中的方向不再产出建议。
 List<StockUnitPairSuggestion> suggestStockUnitPairs(
   String productId,
-  List<StockUnitRecord> units,
-) {
+  List<StockUnitRecord> units, {
+  Set<String> excludedPairs = const <String>{},
+}) {
   final List<StockUnitRecord> candidates = units
       .where(
         (StockUnitRecord unit) => unit.productId == productId && unit.active,
@@ -54,6 +58,11 @@ List<StockUnitPairSuggestion> suggestStockUnitPairs(
         target = first;
       }
       if (source == null || target == null) {
+        continue;
+      }
+      if (excludedPairs.contains(
+        '${source.stockUnitId}>${target.stockUnitId}',
+      )) {
         continue;
       }
       suggestions.add(

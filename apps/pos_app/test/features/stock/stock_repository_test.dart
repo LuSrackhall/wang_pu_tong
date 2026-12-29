@@ -1407,4 +1407,151 @@ void main() {
       expect(eventCount(), afterDelete);
     });
   });
+
+  group('停用规格与拆箱配对前置拒绝', () {
+    ({StockUnitRecord source, StockUnitRecord target}) createPair() {
+      final StockUnitRecord product = createProduct();
+      final StockUnitRecord source = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOX',
+        unit: '箱',
+        priceCents: 3500,
+      );
+      final StockUnitRecord target = stock.createStockUnit(
+        productId: product.productId,
+        barcode: 'BC-BOTTLE',
+        unit: '瓶',
+        priceCents: 350,
+      );
+      return (source: source, target: target);
+    }
+
+    test('createStockUnitPair 停用源或目标均拒绝，文案对称且不写事件', () {
+      final pair = createPair();
+      stock.deactivateStockUnit(pair.source.stockUnitId);
+      int before = store.eventsForDevice('device-test').length;
+      expect(
+        () => stock.createStockUnitPair(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+        ),
+        throwsA(
+          isA<StockUnitPairException>().having(
+            (error) => error.message,
+            'message',
+            '停用规格不可新增拆箱搭配',
+          ),
+        ),
+      );
+      expect(store.eventsForDevice('device-test').length, before);
+
+      stock.activateStockUnit(pair.source.stockUnitId);
+      stock.deactivateStockUnit(pair.target.stockUnitId);
+      before = store.eventsForDevice('device-test').length;
+      expect(
+        () => stock.createStockUnitPair(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+        ),
+        throwsA(
+          isA<StockUnitPairException>().having(
+            (error) => error.message,
+            'message',
+            '停用规格不可新增拆箱搭配',
+          ),
+        ),
+      );
+      expect(store.eventsForDevice('device-test').length, before);
+    });
+
+    test('recordStockUnpack 停用源或目标均拒绝且库存不变', () {
+      final pair = createPair();
+      stock.createStockUnitPair(
+        sourceStockUnitId: pair.source.stockUnitId,
+        targetStockUnitId: pair.target.stockUnitId,
+      );
+      stock.recordMovement(
+        stockUnitId: pair.source.stockUnitId,
+        direction: StockDirection.inbound,
+        qty: 2,
+        operatorId: '店员',
+        authorizedBy: '店长',
+        authorizationCode: '8888',
+      );
+
+      stock.deactivateStockUnit(pair.source.stockUnitId);
+      int before = store.eventsForDevice('device-test').length;
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: 3,
+          operatorId: '店员',
+        ),
+        throwsA(
+          isA<StockUnitPairException>().having(
+            (error) => error.message,
+            'message',
+            '停用规格不可作为拆箱源或目标',
+          ),
+        ),
+      );
+      expect(store.eventsForDevice('device-test').length, before);
+      expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 2);
+
+      stock.activateStockUnit(pair.source.stockUnitId);
+      stock.deactivateStockUnit(pair.target.stockUnitId);
+      before = store.eventsForDevice('device-test').length;
+      expect(
+        () => stock.recordStockUnpack(
+          sourceStockUnitId: pair.source.stockUnitId,
+          targetStockUnitId: pair.target.stockUnitId,
+          actualQty: 3,
+          operatorId: '店员',
+        ),
+        throwsA(
+          isA<StockUnitPairException>().having(
+            (error) => error.message,
+            'message',
+            '停用规格不可作为拆箱源或目标',
+          ),
+        ),
+      );
+      expect(store.eventsForDevice('device-test').length, before);
+      expect(stock.stockItem(pair.source.stockUnitId)!.quantity, 2);
+      expect(stock.stockItem(pair.target.stockUnitId)!.quantity, 0);
+    });
+
+    test('同 pairId 重放幂等：不写新事件、不产生重复卡片', () {
+      final pair = createPair();
+      final StockUnitPairRecord created = stock.createStockUnitPair(
+        sourceStockUnitId: pair.source.stockUnitId,
+        targetStockUnitId: pair.target.stockUnitId,
+        pairId: 'pair-replay',
+      );
+      expect(created.pairId, 'pair-replay');
+      expect(created.active, isTrue);
+
+      final int before = store.eventsForDevice('device-test').length;
+      final StockUnitPairRecord replayed = stock.createStockUnitPair(
+        sourceStockUnitId: pair.source.stockUnitId,
+        targetStockUnitId: pair.target.stockUnitId,
+        pairId: 'pair-replay',
+      );
+      expect(store.eventsForDevice('device-test').length, before);
+      expect(replayed.pairId, 'pair-replay');
+      expect(
+        stock.listStockUnitPairs().where((p) => p.pairId == 'pair-replay'),
+        hasLength(1),
+      );
+
+      final StockUnitPairRecord removed = stock.removeStockUnitPair(
+        pairId: 'pair-replay',
+      );
+      expect(removed.active, isFalse);
+      final int afterRemove = store.eventsForDevice('device-test').length;
+      expect(stock.removeStockUnitPair(pairId: 'pair-replay').active, isFalse);
+      expect(store.eventsForDevice('device-test').length, afterRemove);
+    });
+  });
 }

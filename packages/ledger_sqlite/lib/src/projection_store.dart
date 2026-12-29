@@ -131,7 +131,18 @@ class SqliteProjectionStore {
     _baseVector = Map<String, int>.from(snapshot.vector);
     _adoptSnapshotInitialStock(snapshot);
     _materialize();
-    _saveSnapshot(projection);
+    final Hlc? watermark = snapshot.watermark;
+    if (watermark != null) {
+      eventStore.saveSnapshot(
+        snapshotId: 'ledger-snapshot-${DateTime.now().microsecondsSinceEpoch}',
+        projection: projectionName,
+        watermark: watermark,
+        vector: snapshot.vector,
+        schemaVersion: snapshot.schemaVersion,
+        contentHash: snapshot.contentHash,
+        state: snapshot.state,
+      );
+    }
   }
 
   /// 在已构建的投影上增量回放账本中的新事件。
@@ -162,14 +173,9 @@ class SqliteProjectionStore {
     return current;
   }
 
-  /// 刷新读取游标：快照设备从事件账本全量读取（投影按基线与 event_id
-  /// 去重），普通设备按已应用版本向量读起。
-  VersionVector _refreshCursor(LedgerProjection projection) {
-    if (_baseVector.isEmpty) {
-      return projection.versionVector;
-    }
-    return const <String, int>{};
-  }
+  /// 快照恢复后已把快照与补拉尾部事件合入投影，刷新应继续从投影版本向量读起。
+  VersionVector _refreshCursor(LedgerProjection projection) =>
+      projection.versionVector;
 
   /// 快照恢复读取游标：事件账本未连续覆盖的设备降到本端连续水位（或 0），
   /// 使 tail 读取不会跳过补拉的低 seq 事件。

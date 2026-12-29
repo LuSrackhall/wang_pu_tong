@@ -58,6 +58,9 @@ final class LedgerProjection {
   }) {
     inventory.isStockUnitDeleted = stockUnits.isDeleted;
     inventory.hasActiveStockUnitPair = stockUnits.hasActivePair;
+    stockUnits.inventoryStockFor = (String stockUnitId) =>
+        inventory.stockFor(stockUnitId);
+    inventory.isStockUnitUnpackSuppressed = stockUnits.isConflictEvent;
   }
 
   final ProductProjection products;
@@ -110,7 +113,12 @@ final class LedgerProjection {
     if (!_appliedEventIds.add(event.eventId)) {
       return;
     }
-    stockUnits.apply(event);
+    try {
+      stockUnits.apply(event);
+    } catch (_) {
+      _appliedEventIds.remove(event.eventId);
+      rethrow;
+    }
     inventory.apply(event);
     sales.apply(event);
     shifts.apply(event);
@@ -188,6 +196,11 @@ final class LedgerProjection {
     projection._vector.addAll(snapshot.vector);
     projection._baseVector.addAll(snapshot.vector);
     projection._appliedEventCount = snapshot.appliedEventCount;
+    final conflictEventIds = projection.inventory.conflicts
+        .map((conflict) => conflict.eventId)
+        .toSet();
+    projection.stockUnits.dropUnpacksByEventIds(conflictEventIds);
+    projection.stockUnits.recordConflictEventIds(conflictEventIds);
     return projection;
   }
 

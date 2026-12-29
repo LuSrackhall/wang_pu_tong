@@ -719,23 +719,25 @@ void main() {
     });
 
     test(
-      '投影快照 currentSchemaVersion 为 10 且 schema_version 9 快照抛 FormatException',
+      '投影快照 currentSchemaVersion 为 11 且 schema_version 10/9 快照抛 FormatException',
       () {
-        expect(LedgerProjectionSnapshot.currentSchemaVersion, 10);
-        expect(
-          () => LedgerProjectionSnapshot.fromJson(<String, Object?>{
-            'schema_version': 9,
-            'watermark': Hlc(
-              physical: 1000,
-              logical: 0,
-              deviceId: 'device-a',
-            ).toJson(),
-            'vector': <String, Object?>{'device-a': 2},
-            'applied_event_count': 2,
-            'state': <String, Object?>{},
-          }),
-          throwsFormatException,
-        );
+        expect(LedgerProjectionSnapshot.currentSchemaVersion, 11);
+        for (final version in <int>[10, 9]) {
+          expect(
+            () => LedgerProjectionSnapshot.fromJson(<String, Object?>{
+              'schema_version': version,
+              'watermark': Hlc(
+                physical: 1000,
+                logical: 0,
+                deviceId: 'device-a',
+              ).toJson(),
+              'vector': <String, Object?>{'device-a': 2},
+              'applied_event_count': 2,
+              'state': <String, Object?>{},
+            }),
+            throwsFormatException,
+          );
+        }
       },
     );
 

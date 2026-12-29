@@ -35,6 +35,7 @@ void main() {
           (Ref ref) async => pairingRepository,
         ),
         hubSyncLedgerProvider.overrideWith((Ref ref) async => ledger),
+        hubSyncClientLedgerProvider.overrideWith((Ref ref) async => ledger),
         hubSyncServerPortProvider.overrideWithValue(0),
         storeHostPresenceServerProvider.overrideWithValue(
           _FakeStoreHostPresenceServer(),
@@ -86,6 +87,7 @@ void main() {
           (Ref ref) async => pairingRepository,
         ),
         hubSyncLedgerProvider.overrideWith((Ref ref) async => ledger),
+        hubSyncClientLedgerProvider.overrideWith((Ref ref) async => ledger),
         hubSyncServerPortProvider.overrideWithValue(0),
         storeHostPresenceServerProvider.overrideWithValue(
           _FakeStoreHostPresenceServer(),

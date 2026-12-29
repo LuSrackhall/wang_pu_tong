@@ -90,6 +90,103 @@ void main() {
       serverLedger.projectionStore.refresh().snapshot().contentHash,
     );
   });
+
+  test(
+    'onProjectionChanged：null 回调不抛，appendBatch 仅 inserted>0 触发，restoreSnapshot 每次触发',
+    () {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase())
+        ..setMeta('store_id', 'store-1')
+        ..setMeta('device_id', 'client-device');
+      addTearDown(store.close);
+      final ledger = SqliteSyncLedger(
+        eventStore: store,
+        projectionStore: SqliteProjectionStore(store),
+      );
+      final settingsEvent = LedgerEvent.create(
+        storeId: 'store-1',
+        deviceId: 'server-device',
+        seq: 1,
+        type: 'store.settings_updated',
+        payload: <String, Object?>{
+          'key': 'sync.test',
+          'value': <String, Object?>{'index': 1},
+          'operator_id': 'test',
+        },
+        now: DateTime.utc(2026, 12, 28, 10),
+      );
+
+      expect(ledger.appendBatch(<LedgerEvent>[settingsEvent]), 1);
+      expect(ledger.appendBatch(<LedgerEvent>[settingsEvent]), 0);
+      expect(
+        () => ledger.restoreSnapshot(
+          ledger.projectionStore.projection.snapshot(),
+        ),
+        returnsNormally,
+      );
+
+      var callbackCount = 0;
+      final observed = SqliteSyncLedger(
+        eventStore: store,
+        projectionStore: ledger.projectionStore,
+        onProjectionChanged: () => callbackCount++,
+      );
+      expect(observed.appendBatch(<LedgerEvent>[settingsEvent]), 0);
+      expect(callbackCount, 0);
+
+      final secondEvent = LedgerEvent.create(
+        storeId: 'store-1',
+        deviceId: 'server-device',
+        seq: 2,
+        type: 'store.settings_updated',
+        payload: <String, Object?>{
+          'key': 'sync.test',
+          'value': <String, Object?>{'index': 2},
+          'operator_id': 'test',
+        },
+        now: DateTime.utc(2026, 12, 28, 10, 0, 1),
+      );
+      expect(observed.appendBatch(<LedgerEvent>[secondEvent]), 1);
+      expect(callbackCount, 1);
+
+      final snapshot = ledger.projectionStore.projection.snapshot();
+      observed.restoreSnapshot(snapshot);
+      expect(callbackCount, 2);
+      observed.restoreSnapshot(snapshot);
+      expect(callbackCount, 3);
+    },
+  );
+
+  test('onProjectionChanged：未预构建投影时 appendBatch 先 restore 再触发回调', () {
+    final store = SqliteEventStore(openInMemoryLedgerDatabase())
+      ..setMeta('store_id', 'store-1')
+      ..setMeta('device_id', 'client-device');
+    addTearDown(store.close);
+    final projectionStore = SqliteProjectionStore(store);
+    var callbackCount = 0;
+    final ledger = SqliteSyncLedger(
+      eventStore: store,
+      projectionStore: projectionStore,
+      onProjectionChanged: () => callbackCount++,
+    );
+    expect(projectionStore.isBuilt, isFalse);
+    final event = LedgerEvent.create(
+      storeId: 'store-1',
+      deviceId: 'server-device',
+      seq: 1,
+      type: 'store.settings_updated',
+      payload: <String, Object?>{
+        'key': 'sync.test',
+        'value': <String, Object?>{'index': 1},
+        'operator_id': 'test',
+      },
+      now: DateTime.utc(2026, 12, 28, 10),
+    );
+
+    expect(ledger.appendBatch(<LedgerEvent>[event]), 1);
+    expect(projectionStore.isBuilt, isTrue);
+    expect(projectionStore.projection.appliedEventCount, 1);
+    expect(callbackCount, 1);
+  });
 }
 
 final class _MemoryChannelPair {
