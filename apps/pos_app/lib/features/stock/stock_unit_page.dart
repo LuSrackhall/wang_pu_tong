@@ -91,7 +91,7 @@ class StockUnitPage extends ConsumerWidget {
       ),
       floatingActionButton: FloatingActionButton.extended(
         key: const ValueKey<String>('stock-unit-add-button'),
-        onPressed: () => _openEditor(context, ref, identity: identity),
+        onPressed: () => _openEditor(context, ref, units: loadedUnits),
         icon: const Icon(Icons.add),
         label: const Text('添加规格'),
       ),
@@ -229,8 +229,7 @@ class StockUnitPage extends ConsumerWidget {
                   key: const ValueKey<String>(
                     'stock-unit-pair-add-spec-button',
                   ),
-                  onPressed: () =>
-                      _openEditor(context, ref, identity: identity),
+                  onPressed: () => _openEditor(context, ref, units: units),
                   child: const Text('添加规格'),
                 ),
               ],
@@ -345,7 +344,7 @@ class StockUnitPage extends ConsumerWidget {
   Future<void> _openEditor(
     BuildContext context,
     WidgetRef ref, {
-    required String identity,
+    required List<StockUnitRecord> units,
     StockUnitRecord? unit,
   }) async {
     final result = await showDialog<_StockUnitFormResult>(
@@ -357,17 +356,14 @@ class StockUnitPage extends ConsumerWidget {
     }
     try {
       if (unit == null) {
-        final List<StockUnitRecord> loaded =
-            ref.read(stockUnitsProvider(identity)).asData?.value ??
-            const <StockUnitRecord>[];
         StockUnitRecord? anchor;
-        for (final StockUnitRecord record in loaded) {
+        for (final StockUnitRecord record in units) {
           if (record.stockUnitId == stockUnitId) {
             anchor = record;
             break;
           }
         }
-        anchor ??= loaded.isEmpty ? null : loaded.first;
+        anchor ??= units.isEmpty ? null : units.first;
         final StockUnitRecord created = await ref
             .read(stockProvider.notifier)
             .createStockUnit(
