@@ -33,7 +33,8 @@ final class LedgerProjectionSnapshot {
   /// v9：同款组 groupId 与 stock.unit.group.joined/left 事件（stock_units 快照节）。
   /// v10：StockUnitProjection 新增 stock_unit_deleted 墓碑节。
   /// v11：冲突拆箱单不再生成且持久化冲突抑制集合（stock_units 快照节 conflict_unpack_event_ids 与 stock_units.pairs[].last_hlc）。
-  static const int currentSchemaVersion = 11;
+  /// v12：stock_units 快照节移除 product_id 字段，身份链路收敛为 stock_unit_id / group_id。
+  static const int currentSchemaVersion = 12;
 
   final int schemaVersion;
   final Hlc? watermark;

@@ -7,8 +7,8 @@ import 'projection_support.dart';
 final class SaleLine {
   const SaleLine({
     this.lineId,
-    required this.productId,
-    this.stockUnitId = '',
+    required this.stockUnitId,
+    this.groupId,
     required this.sku,
     required this.name,
     required this.qty,
@@ -22,10 +22,11 @@ final class SaleLine {
   /// `事件 ID:行序号` 稳定补全。
   final String? lineId;
 
-  final String productId;
-
-  /// 原销售行的库存单位快照，供退货回库存回溯。
+  /// 原销售行的库存单位快照（必填），供退货回库存回溯。
   final String stockUnitId;
+
+  /// 原销售行的同款组快照（可选）。
+  final String? groupId;
 
   final String sku;
   final String name;
@@ -38,8 +39,8 @@ final class SaleLine {
 
   Map<String, Object?> toJson() => <String, Object?>{
     if (lineId != null) 'line_id': lineId,
-    'product_id': productId,
-    if (stockUnitId.isNotEmpty) 'stock_unit_id': stockUnitId,
+    'stock_unit_id': stockUnitId,
+    if (groupId != null) 'group_id': groupId,
     'sku': sku,
     'name': name,
     'qty': qty,
@@ -54,13 +55,15 @@ final class SaleLine {
     String? fallbackLineId,
   }) {
     final rawLineId = json['line_id'];
-    final rawStockUnitId = json['stock_unit_id'];
+    final rawGroupId = json['group_id'];
     return SaleLine(
       lineId: rawLineId is String && rawLineId.isNotEmpty
           ? rawLineId
           : fallbackLineId,
-      productId: projectionString(json, 'product_id'),
-      stockUnitId: rawStockUnitId is String ? rawStockUnitId : '',
+      stockUnitId: projectionString(json, 'stock_unit_id'),
+      groupId: rawGroupId is String && rawGroupId.isNotEmpty
+          ? rawGroupId
+          : null,
       sku: projectionString(json, 'sku'),
       name: projectionString(json, 'name'),
       qty: projectionNumber(json, 'qty'),

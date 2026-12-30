@@ -454,6 +454,23 @@ ValidatedSyncEvents validateIncomingEvents(
       );
       continue;
     }
+    final rawType = raw['type'];
+    final eventType = rawType is String
+        ? LedgerEventType.tryParse(rawType)
+        : null;
+    if (eventType != null && schemaVersion != eventType.schemaVersion) {
+      rejected.add(
+        SyncRejectedEvent(
+          eventId: eventId,
+          code: SyncErrorCode.unsupportedSchemaVersion.wireName,
+          message:
+              'event $eventId uses unsupported schema version '
+              '$schemaVersion for type ${eventType.wireName} '
+              '(expected: ${eventType.schemaVersion})',
+        ),
+      );
+      continue;
+    }
     try {
       accepted.add(decodeEvent(raw));
     } on UnknownEventTypeException catch (error) {
