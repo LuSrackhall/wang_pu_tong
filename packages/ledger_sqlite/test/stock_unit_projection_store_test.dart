@@ -154,6 +154,19 @@ void main() {
       payload: _created(stockUnitId: 'su-2', unit: '箱'),
       now: DateTime.utc(2026, 4, 1, 9, 1),
     );
+    for (final String stockUnitId in <String>['su-1', 'su-2']) {
+      eventStore.appendNew(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        type: 'stock.unit.group.joined',
+        payload: <String, Object?>{
+          'stock_unit_id': stockUnitId,
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        },
+        now: DateTime.utc(2026, 4, 1, 9, 2),
+      );
+    }
     eventStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
@@ -164,14 +177,14 @@ void main() {
         'target_stock_unit_id': 'su-1',
         'operator_id': 'op-1',
       },
-      now: DateTime.utc(2026, 4, 1, 9, 2),
+      now: DateTime.utc(2026, 4, 1, 9, 3),
     );
     eventStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
       type: 'stock.moved',
       payload: _moved('m1', 'su-2', 'in', 1),
-      now: DateTime.utc(2026, 4, 1, 9, 3),
+      now: DateTime.utc(2026, 4, 1, 9, 4),
     );
     eventStore.appendNew(
       storeId: 'store-1',
