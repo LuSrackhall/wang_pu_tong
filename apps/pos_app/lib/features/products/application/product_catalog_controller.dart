@@ -32,31 +32,38 @@ class ProductCatalogController extends AsyncNotifier<List<StockUnitRecord>> {
     );
     _reload(repository);
     ref.invalidate(stockProvider);
-    ref.invalidate(stockUnitsProvider(record.productId));
+    _invalidateStockUnit(record);
     ref.invalidate(allStockUnitsProvider);
-    ref.invalidate(productDetailProvider(record.productId));
     return record;
   }
 
-  Future<List<StockUnitRecord>> updateProduct({
-    required String productId,
+  Future<StockUnitRecord> updateStockUnit({
+    required String stockUnitId,
     String? name,
     String? category,
     String? operatorId,
   }) async {
     final repository = await ref.read(productRepositoryProvider.future);
-    final record = repository.updateProduct(
-      productId: productId,
+    final record = repository.updateStockUnit(
+      stockUnitId: stockUnitId,
       name: name,
       category: category,
       operatorId: operatorId,
     );
     _reload(repository);
     ref.invalidate(stockProvider);
-    ref.invalidate(stockUnitsProvider(productId));
+    _invalidateStockUnit(record);
     ref.invalidate(allStockUnitsProvider);
-    ref.invalidate(productDetailProvider(productId));
     return record;
+  }
+
+  void _invalidateStockUnit(StockUnitRecord record) {
+    ref.invalidate(stockUnitsProvider(record.stockUnitId));
+    ref.invalidate(productDetailProvider(record.stockUnitId));
+    final String? groupId = record.groupId;
+    if (groupId != null) {
+      ref.invalidate(stockUnitsProvider(groupId));
+    }
   }
 
   void _reload(ProductRepository repository) {
@@ -69,11 +76,11 @@ final productCatalogProvider =
       ProductCatalogController.new,
     );
 
-/// 单个商品详情。
+/// 单个可售商品详情（按 stockUnitId 定位）。
 final productDetailProvider = FutureProvider.family<ProductDetail?, String>((
   Ref ref,
-  String productId,
+  String stockUnitId,
 ) async {
   final repository = await ref.watch(productRepositoryProvider.future);
-  return repository.productDetail(productId);
+  return repository.productDetail(stockUnitId);
 });

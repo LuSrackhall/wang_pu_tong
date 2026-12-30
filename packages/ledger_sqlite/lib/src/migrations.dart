@@ -8,7 +8,9 @@ import 'projection_store.dart';
 /// name / category / group_id，删除 product 级重复列与旧价格历史表。
 /// 旧 v1–v5 库与 v6 不兼容、无数据迁移：迁移时整库重置为新库（旧数据清空）。
 /// v7：新增 projection_stock_unit_deleted 墓碑投影表（纯新增派生表，v6 库原地建表保留全部事件，不清库）。
-const int ledgerSchemaVersion = 7;
+/// v8：删除 projection_stock_units.product_id 列与索引，可售商品身份只留 stock_unit_id / group_id。
+/// 旧 v1–v7 库与 v8 不兼容、无数据迁移：迁移时整库重置为新库（旧数据清空）。
+const int ledgerSchemaVersion = 8;
 
 const List<String> _migrationV1 = <String>[
   '''
@@ -83,28 +85,7 @@ CREATE TABLE IF NOT EXISTS sync_gaps (
 ''',
 ];
 
-/// 旧 v1–v5 账本的投影表是否还是可售商品 = 库存单位新基线之前的旧结构。
-///
-/// v5 的 projection_stock_units 没有 name / category / group_id 列，
-/// v6 的 _ensureSchema 会在它上面建带新列的索引/查询时直接报
-/// `no such column`。命中该结构即视为无法原地升级的旧库。
-bool _hasLegacyProjectionSchema(Database db) {
-  final table = db.select(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'projection_stock_units'",
-  );
-  if (table.isEmpty) {
-    return false;
-  }
-  final columns = db
-      .select('PRAGMA table_info(projection_stock_units)')
-      .map((row) => row['name'] as String)
-      .toSet();
-  return !columns.contains('group_id') ||
-      !columns.contains('name') ||
-      !columns.contains('category');
-}
-
-/// 把 v6 之前的旧账本整库清空，按新库重建（ADR-0010：无数据迁移）。
+/// 把 v8 之前的旧账本整库清空，按新库重建（ADR-0010：无数据迁移）。
 void _resetLegacyLedgerDatabase(Database db) {
   final tableNames = db
       .select(
@@ -141,9 +122,9 @@ void migrateLedgerDatabase(
   try {
     if (version > 0 &&
         version < ledgerSchemaVersion &&
-        targetVersion >= ledgerSchemaVersion &&
-        _hasLegacyProjectionSchema(db)) {
-      // v6 是可售商品 = 库存单位新基线：旧 v1–v5 投影结构不兼容，整库重置为新库。
+        targetVersion >= ledgerSchemaVersion) {
+      // v8 是身份统一新基线：旧 v1–v7 投影表结构不兼容 v8 的
+      // projection_stock_units（删除 product_id 列与索引），整库重置为新库。
       _resetLegacyLedgerDatabase(db);
       version = 0;
     }

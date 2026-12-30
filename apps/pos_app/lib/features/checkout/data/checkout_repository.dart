@@ -103,11 +103,12 @@ class CheckoutRepository {
     return _productRepository.findStockUnitsByBarcode(normalized);
   }
 
-  /// 全部商品，供手动选择商品等场景使用。
-  List<ProductRecord> listProducts() => _productRepository.listProducts();
-
   /// 全部库存单位。
   List<StockUnitRecord> listStockUnits() => _productRepository.listStockUnits();
+
+  /// 按 stockUnitId 查询库存单位；不存在返回 null。
+  StockUnitRecord? stockUnit(String stockUnitId) =>
+      _productRepository.stockUnit(stockUnitId);
 
   /// 指定库存单位当前投影库存。
   num stockForStockUnit(String stockUnitId) =>
@@ -290,8 +291,8 @@ class CheckoutRepository {
         for (final line in draft.lines)
           <String, Object?>{
             'line_id': line.lineId ?? newEventId(),
-            'product_id': line.productId,
-            if (line.stockUnitId.isNotEmpty) 'stock_unit_id': line.stockUnitId,
+            'stock_unit_id': line.stockUnitId,
+            if (line.groupId != null) 'group_id': line.groupId,
             'sku': line.sku,
             'name': line.name,
             'qty': line.qty,
@@ -386,8 +387,8 @@ class CheckoutRepository {
     );
   }
 
-  /// 草稿内容稳定指纹：行标识（缺失时用草稿内位置）、商品、数量、单价、
-  /// 折扣排序后 JSON，再加总额、支付方式/金额、操作人与班次。
+  /// 草稿内容稳定指纹：行标识（缺失时用草稿内位置）、库存单位、同款组、数量、
+  /// 单价、折扣排序后 JSON，再加总额、支付方式/金额、操作人与班次。
   /// 用于识别「已提交后又编辑」的草稿。
   static String _draftFingerprint({
     required CartDraft draft,
@@ -399,7 +400,9 @@ class CheckoutRepository {
       for (var index = 0; index < draft.lines.length; index++)
         jsonEncode(<String, Object?>{
           'line_id': draft.lines[index].lineId ?? '${draft.draftId}:$index',
-          'product_id': draft.lines[index].productId,
+          'stock_unit_id': draft.lines[index].stockUnitId,
+          if (draft.lines[index].groupId != null)
+            'group_id': draft.lines[index].groupId,
           'qty': draft.lines[index].qty,
           'unit_price': draft.lines[index].unitPrice.toYuan(),
           'discount': draft.lines[index].discount.toYuan(),

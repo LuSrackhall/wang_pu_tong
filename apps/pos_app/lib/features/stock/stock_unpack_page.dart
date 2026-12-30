@@ -299,11 +299,11 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
     return (reason: null, showPairSettingsAction: false);
   }
 
-  String? _pairSettingsProductId({
+  String? _pairSettingsGroupId({
     required List<StockItem> items,
     required String? effectiveSourceId,
   }) {
-    final String? widgetProduct = _sourceStockUnitId == null
+    final String? widgetGroupId = _sourceStockUnitId == null
         ? null
         : items
               .where(
@@ -312,11 +312,11 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
               )
               .firstOrNull
               ?.stockUnit
-              .productId;
-    if (widgetProduct != null) {
-      return widgetProduct;
+              .groupId;
+    if (widgetGroupId != null) {
+      return widgetGroupId;
     }
-    final String? sourceProduct = effectiveSourceId == null
+    final String? sourceGroupId = effectiveSourceId == null
         ? null
         : items
               .where(
@@ -325,15 +325,16 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
               )
               .firstOrNull
               ?.stockUnit
-              .productId;
-    if (sourceProduct != null) {
-      return sourceProduct;
+              .groupId;
+    if (sourceGroupId != null) {
+      return sourceGroupId;
     }
-    final Set<String> productIds = items
-        .map((StockItem item) => item.stockUnit.productId)
+    final Set<String> groupIds = items
+        .map((StockItem item) => item.stockUnit.groupId)
+        .whereType<String>()
         .toSet();
-    if (productIds.length == 1) {
-      return productIds.single;
+    if (groupIds.length == 1) {
+      return groupIds.single;
     }
     return null;
   }
@@ -356,8 +357,8 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
           activePairDirections: activePairDirections,
         );
     final String? blockReason = block.reason;
-    final String? pairSettingsProductId = block.showPairSettingsAction
-        ? _pairSettingsProductId(
+    final String? pairSettingsGroupId = block.showPairSettingsAction
+        ? _pairSettingsGroupId(
             items: items,
             effectiveSourceId: effectiveSourceId,
           )
@@ -385,7 +386,7 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
                   ),
                 ),
               ),
-            if (pairSettingsProductId != null)
+            if (pairSettingsGroupId != null)
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
@@ -396,17 +397,15 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
                     await Navigator.of(context).push<void>(
                       MaterialPageRoute<void>(
                         builder: (_) =>
-                            StockUnitPage(productId: pairSettingsProductId),
+                            StockUnitPage(stockUnitId: pairSettingsGroupId),
                       ),
                     );
                     if (!context.mounted) {
                       return;
                     }
                     ref.invalidate(stockProvider);
-                    ref.invalidate(stockUnitsProvider(pairSettingsProductId));
-                    ref.invalidate(
-                      stockUnitPairsProvider(pairSettingsProductId),
-                    );
+                    ref.invalidate(stockUnitsProvider(pairSettingsGroupId));
+                    ref.invalidate(stockUnitPairsProvider(pairSettingsGroupId));
                     ref.invalidate(allStockUnitsProvider);
                     ref.invalidate(allStockUnitPairsProvider);
                   },

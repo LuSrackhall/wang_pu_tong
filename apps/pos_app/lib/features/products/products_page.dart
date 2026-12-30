@@ -176,10 +176,7 @@ class ProductsPage extends ConsumerWidget {
   ) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => ProductDetailPage(
-          productId: stockUnit.productId,
-          stockUnitId: stockUnit.stockUnitId,
-        ),
+        builder: (_) => ProductDetailPage(stockUnitId: stockUnit.stockUnitId),
       ),
     );
     ref.invalidate(productCatalogProvider);

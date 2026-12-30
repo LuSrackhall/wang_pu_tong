@@ -313,7 +313,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     final TextTheme textTheme = Theme.of(context).textTheme;
 
     return Card(
-      key: ValueKey<String>('checkout-line-${line.productId}'),
+      key: ValueKey<String>('checkout-line-${line.stockUnitId}'),
       margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
@@ -369,7 +369,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                         ),
                       IconButton(
                         key: ValueKey<String>(
-                          'checkout-price-${line.productId}',
+                          'checkout-price-${line.stockUnitId}',
                         ),
                         tooltip: '本单优惠价',
                         visualDensity: VisualDensity.compact,
@@ -380,7 +380,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                       ),
                       IconButton(
                         key: ValueKey<String>(
-                          'checkout-remove-${line.productId}',
+                          'checkout-remove-${line.stockUnitId}',
                         ),
                         tooltip: '移除',
                         visualDensity: VisualDensity.compact,
@@ -388,7 +388,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                             ? null
                             : () => unawaited(
                                 _run(
-                                  () => controller.removeLine(line.productId),
+                                  () => controller.removeLine(line.stockUnitId),
                                 ),
                               ),
                         icon: const Icon(Icons.delete_outline, size: 18),
@@ -405,7 +405,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   children: <Widget>[
                     IconButton(
                       key: ValueKey<String>(
-                        'checkout-qty-minus-${line.productId}',
+                        'checkout-qty-minus-${line.stockUnitId}',
                       ),
                       tooltip: '减少数量',
                       visualDensity: VisualDensity.compact,
@@ -414,7 +414,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                           : () => unawaited(
                               _run(
                                 () => controller.setQty(
-                                  line.productId,
+                                  line.stockUnitId,
                                   line.qty - 1,
                                 ),
                               ),
@@ -423,12 +423,12 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                     ),
                     Text(
                       '${line.qty}',
-                      key: ValueKey<String>('checkout-qty-${line.productId}'),
+                      key: ValueKey<String>('checkout-qty-${line.stockUnitId}'),
                       style: textTheme.titleMedium,
                     ),
                     IconButton(
                       key: ValueKey<String>(
-                        'checkout-qty-plus-${line.productId}',
+                        'checkout-qty-plus-${line.stockUnitId}',
                       ),
                       tooltip: '增加数量',
                       visualDensity: VisualDensity.compact,
@@ -437,7 +437,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                           : () => unawaited(
                               _run(
                                 () => controller.setQty(
-                                  line.productId,
+                                  line.stockUnitId,
                                   line.qty + 1,
                                 ),
                               ),
@@ -449,7 +449,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                 Text(
                   formatMoney(line.total),
                   key: ValueKey<String>(
-                    'checkout-line-total-${line.productId}',
+                    'checkout-line-total-${line.stockUnitId}',
                   ),
                   style: textTheme.titleMedium,
                 ),
@@ -737,7 +737,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     );
     await _run(
       () => controller.overridePrice(
-        productId: line.productId,
+        stockUnitId: line.stockUnitId,
         newPrice: request.newPrice,
         operatorId: request.operatorId,
         authorizationCode: request.authorizationCode,

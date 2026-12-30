@@ -207,7 +207,7 @@ class _LineCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      key: ValueKey<String>('return-detail-line-${line.line.productId}'),
+      key: ValueKey<String>('return-detail-line-${line.line.stockUnitId}'),
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: Padding(
         padding: const EdgeInsets.all(12),

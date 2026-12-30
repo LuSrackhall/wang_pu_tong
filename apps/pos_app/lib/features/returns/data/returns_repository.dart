@@ -147,8 +147,8 @@ class ReturnsRepository {
           : line.remainingDiscount * qty / line.remainingQty;
       lines.add(<String, Object?>{
         'line_id': line.lineId,
-        'product_id': line.line.productId,
         'stock_unit_id': line.line.stockUnitId,
+        if (line.line.groupId != null) 'group_id': line.line.groupId,
         'sku': line.line.sku,
         'name': line.line.name,
         'qty': qty,

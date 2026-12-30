@@ -1,6 +1,6 @@
 import 'package:ledger_core/ledger_core.dart';
 
-/// 同商品规格的拆箱搭配建议。
+/// 同款组 active 规格的拆箱搭配建议。
 class StockUnitPairSuggestion {
   const StockUnitPairSuggestion({
     required this.sourceStockUnitId,
@@ -29,19 +29,20 @@ bool _isSourceUnit(String unit) => _containsAny(unit, _sourceUnitMarkers);
 
 bool _isTargetUnit(String unit) => _containsAny(unit, _targetUnitMarkers);
 
-/// 按同商品 active 规格的 `unit` 文本给出拆箱搭配建议（不做数量换算）。
+/// 按同款组（[groupId]）active 规格的 `unit` 文本给出拆箱搭配建议（不做数量换算）。
 ///
 /// [excludedPairs] 元素为规范化 `'$sourceStockUnitId>$targetStockUnitId'`，
-/// 命中的方向不再产出建议。
+/// 命中的方向不再产出建议。未入组（[groupId] 为 null）不产出建议。
 List<StockUnitPairSuggestion> suggestStockUnitPairs(
-  String productId,
+  String? groupId,
   List<StockUnitRecord> units, {
   Set<String> excludedPairs = const <String>{},
 }) {
+  if (groupId == null) {
+    return const <StockUnitPairSuggestion>[];
+  }
   final List<StockUnitRecord> candidates = units
-      .where(
-        (StockUnitRecord unit) => unit.productId == productId && unit.active,
-      )
+      .where((StockUnitRecord unit) => unit.groupId == groupId && unit.active)
       .toList();
   final List<StockUnitPairSuggestion> suggestions = <StockUnitPairSuggestion>[];
   for (int i = 0; i < candidates.length; i++) {
