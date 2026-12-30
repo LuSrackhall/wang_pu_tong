@@ -19,7 +19,6 @@ export 'src/import_export/ledger_importer.dart';
 export 'src/money.dart';
 export 'src/projections/inventory_projection.dart';
 export 'src/projections/ledger_projection.dart';
-export 'src/projections/product_projection.dart';
 export 'src/projections/projection_snapshot.dart';
 export 'src/projections/purchase_projection.dart';
 export 'src/projections/sales_projection.dart';

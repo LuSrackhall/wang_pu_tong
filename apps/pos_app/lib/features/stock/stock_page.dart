@@ -116,7 +116,6 @@ class _StockTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ProductRecord product = item.product;
     final StockUnitRecord stockUnit = item.stockUnit;
 
     return Card(
@@ -129,10 +128,10 @@ class _StockTile extends StatelessWidget {
         ),
         leading: CircleAvatar(
           child: Text(
-            product.name.isEmpty ? '?' : product.name.substring(0, 1),
+            stockUnit.name.isEmpty ? '?' : stockUnit.name.substring(0, 1),
           ),
         ),
-        title: Text(product.name.isEmpty ? '未命名商品' : product.name),
+        title: Text(stockUnit.name.isEmpty ? '未命名商品' : stockUnit.name),
         subtitle: Text(
           '条码 ${stockUnit.barcode}'
           '${stockUnit.unit.isEmpty ? '' : ' · ${stockUnit.unit}'}',

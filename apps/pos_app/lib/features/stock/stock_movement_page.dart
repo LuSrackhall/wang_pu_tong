@@ -146,7 +146,7 @@ class _StockMovementPageState extends ConsumerState<StockMovementPage> {
                 DropdownMenuItem<String>(
                   value: item.stockUnit.stockUnitId,
                   child: Text(
-                    '${item.product.name}（条码 ${item.stockUnit.barcode} · ${item.stockUnit.unit}）',
+                    '${item.stockUnit.name}（条码 ${item.stockUnit.barcode} · ${item.stockUnit.unit}）',
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),

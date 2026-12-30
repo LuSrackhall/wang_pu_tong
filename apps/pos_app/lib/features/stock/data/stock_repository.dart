@@ -67,14 +67,9 @@ enum StockDirection {
 
 /// 库存列表项：规格（条码 + 单位）与投影库存。
 class StockItem {
-  const StockItem({
-    required this.stockUnit,
-    required this.product,
-    required this.quantity,
-  });
+  const StockItem({required this.stockUnit, required this.quantity});
 
   final StockUnitRecord stockUnit;
-  final ProductRecord product;
   final num quantity;
 }
 
@@ -154,28 +149,21 @@ class StockRepository {
   /// 当前店铺 ID。
   String get storeId => _storeId;
 
-  /// 全部规格的库存视图，按商品名称、条码与单位排序。
+  /// 全部规格的库存视图，按名称、条码与单位排序。
   List<StockItem> listStockItems() {
     final LedgerProjection ledger = _ledger();
     final List<StockItem> items = <StockItem>[];
     for (final StockUnitRecord stockUnit
         in ledger.stockUnits.stockUnits.values) {
-      final ProductRecord? product = ledger.products.product(
-        stockUnit.productId,
-      );
-      if (product == null) {
-        continue;
-      }
       items.add(
         StockItem(
           stockUnit: stockUnit,
-          product: product,
           quantity: ledger.inventory.stockFor(stockUnit.stockUnitId),
         ),
       );
     }
     items.sort((StockItem a, StockItem b) {
-      final int byName = a.product.name.compareTo(b.product.name);
+      final int byName = a.stockUnit.name.compareTo(b.stockUnit.name);
       if (byName != 0) {
         return byName;
       }
@@ -194,13 +182,8 @@ class StockRepository {
     if (stockUnit == null) {
       return null;
     }
-    final ProductRecord? product = ledger.products.product(stockUnit.productId);
-    if (product == null) {
-      return null;
-    }
     return StockItem(
       stockUnit: stockUnit,
-      product: product,
       quantity: ledger.inventory.stockFor(stockUnitId),
     );
   }
@@ -216,15 +199,32 @@ class StockRepository {
     return List<StockMovementRecord>.unmodifiable(sorted);
   }
 
-  /// 指定商品下的全部规格。
-  List<StockUnitRecord> listStockUnits({String? productId}) {
+  /// 列出库存单位：可按同款组 [groupId] 或库存单位 [stockUnitId] 过滤。
+  ///
+  /// 传入 [stockUnitId] 时返回该单位所在同款组的全部成员（未入组仅返回该单位）；
+  /// 只传 [groupId] 时返回组内全部成员；都不传返回全店规格。
+  List<StockUnitRecord> listStockUnits({String? groupId, String? stockUnitId}) {
     final LedgerProjection ledger = _ledger();
-    if (productId == null) {
+    if (groupId == null && stockUnitId == null) {
       return List<StockUnitRecord>.unmodifiable(
         ledger.stockUnits.stockUnits.values,
       );
     }
-    return ledger.stockUnits.unitsForProduct(productId);
+    final StockUnitRecord? anchor = stockUnitId == null
+        ? null
+        : ledger.stockUnits.stockUnit(stockUnitId);
+    final String? effectiveGroupId = anchor?.groupId ?? groupId;
+    if (effectiveGroupId != null) {
+      final List<StockUnitRecord> members = ledger.stockUnits
+          .stockUnitsForGroup(effectiveGroupId);
+      if (members.isNotEmpty) {
+        return members;
+      }
+    }
+    if (anchor != null) {
+      return List<StockUnitRecord>.unmodifiable(<StockUnitRecord>[anchor]);
+    }
+    return const <StockUnitRecord>[];
   }
 
   /// 按条码查找规格候选（条码可对应多个候选，需显式选择）。
@@ -236,7 +236,6 @@ class StockRepository {
   ///
   /// 同一 (barcode, unit) 全店唯一：重复创建显式抛 [StockUnitConflictException]。
   StockUnitRecord createStockUnit({
-    required String productId,
     required String barcode,
     required String unit,
     required int priceCents,
@@ -245,10 +244,6 @@ class StockRepository {
     String? operatorId,
   }) {
     final LedgerProjection ledger = _ledger();
-    final ProductRecord? product = ledger.products.product(productId);
-    if (product == null) {
-      throw ArgumentError('商品不存在: $productId');
-    }
     final normalizedBarcode = barcode.trim();
     final normalizedUnit = unit.trim();
     if (normalizedBarcode.isEmpty) {
@@ -276,9 +271,8 @@ class StockRepository {
       type: LedgerEventType.stockUnitCreated.wireName,
       payload: <String, Object?>{
         'stock_unit_id': stockUnitId,
-        'product_id': productId,
-        'name': (name ?? product.name).trim(),
-        'category': (category ?? product.category).trim(),
+        'name': (name ?? '').trim(),
+        'category': (category ?? '').trim(),
         'barcode': normalizedBarcode,
         'unit': normalizedUnit,
         'price_cents': priceCents,
@@ -610,18 +604,29 @@ class StockRepository {
     return _ledger().stockUnits.stockUnitsForGroup(groupId);
   }
 
-  /// 指定商品下的全部可拆配对；不传 productId 返回全店配对。
-  List<StockUnitPairRecord> listStockUnitPairs({String? productId}) {
+  /// 指定同款组或库存单位下的全部可拆配对；都不传返回全店配对。
+  List<StockUnitPairRecord> listStockUnitPairs({
+    String? groupId,
+    String? stockUnitId,
+  }) {
     final LedgerProjection ledger = _ledger();
+    final StockUnitRecord? anchor = stockUnitId == null
+        ? null
+        : ledger.stockUnits.stockUnit(stockUnitId);
+    final String? effectiveGroupId = anchor?.groupId ?? groupId;
     final List<StockUnitPairRecord> pairs = ledger.stockUnits.pairs.values
         .where((StockUnitPairRecord pair) {
-          if (productId == null) {
+          if (groupId == null && stockUnitId == null) {
             return true;
           }
-          return ledger.stockUnits
-                  .stockUnit(pair.sourceStockUnitId)
-                  ?.productId ==
-              productId;
+          if (effectiveGroupId != null &&
+              ledger.stockUnits.stockUnit(pair.sourceStockUnitId)?.groupId ==
+                  effectiveGroupId) {
+            return true;
+          }
+          return stockUnitId != null &&
+              (pair.sourceStockUnitId == stockUnitId ||
+                  pair.targetStockUnitId == stockUnitId);
         })
         .toList();
     pairs.sort((StockUnitPairRecord a, StockUnitPairRecord b) {
@@ -659,7 +664,8 @@ class StockRepository {
 
   /// 建立可拆配对：追加 `stock.unit.pair.created` 事件。
   ///
-  /// 可拆配对仅限同一商品：跨商品显式抛 [StockUnitPairException]。
+  /// 可拆配对仅限同一同款组（groupId 非空且两端相同）：跨组或未入组显式抛
+  /// [StockUnitPairException]。
   StockUnitPairRecord createStockUnitPair({
     required String sourceStockUnitId,
     required String targetStockUnitId,
@@ -682,8 +688,8 @@ class StockRepository {
     if (source.stockUnitId == target.stockUnitId) {
       throw const StockUnitPairException('可拆配对的源规格与目标规格不能相同');
     }
-    if (source.productId != target.productId) {
-      throw const StockUnitPairException('可拆配对仅限同一商品，跨商品不允许');
+    if (source.groupId == null || source.groupId != target.groupId) {
+      throw const StockUnitPairException('可拆配对仅限同一同款组，跨商品不允许');
     }
     if (!source.active || !target.active) {
       throw const StockUnitPairException('停用规格不可新增拆箱搭配');
@@ -1066,13 +1072,10 @@ class StockRepository {
     final List<StockUnitCostAverage> rows = <StockUnitCostAverage>[];
     for (final MapEntry<String, int> entry in qtyByStockUnit.entries) {
       final StockUnitRecord? stockUnit = ledger.stockUnits.stockUnit(entry.key);
-      final ProductRecord? product = stockUnit == null
-          ? null
-          : ledger.products.product(stockUnit.productId);
       rows.add(
         StockUnitCostAverage(
           stockUnitId: entry.key,
-          productName: product?.name ?? '',
+          productName: stockUnit?.name ?? '',
           unit: stockUnit?.unit ?? '',
           totalQty: entry.value,
           totalPaidCents: paidByStockUnit[entry.key] ?? 0.0,
