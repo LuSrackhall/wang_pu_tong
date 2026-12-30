@@ -22,7 +22,6 @@ LedgerEvent _event(String type, Map<String, Object?> payload) {
 
 Map<String, Object?> _created({
   String stockUnitId = 'su-1',
-  String productId = 'p-1',
   String name = '测试商品',
   String category = '测试分类',
   String barcode = '6901234567890',
@@ -31,13 +30,21 @@ Map<String, Object?> _created({
   String operatorId = 'op-1',
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
-  'product_id': productId,
   'name': name,
   'category': category,
   'barcode': barcode,
   'unit': unit,
   'price_cents': priceCents,
   'operator_id': operatorId,
+};
+
+Map<String, Object?> _joined(
+  String stockUnitId, {
+  String groupId = 'group-1',
+}) => <String, Object?>{
+  'stock_unit_id': stockUnitId,
+  'group_id': groupId,
+  'operator_id': 'op-1',
 };
 
 Map<String, Object?> _moved(
@@ -75,6 +82,8 @@ Map<String, Object?> _unpacked({
 List<LedgerEvent> _unpackEvents() => <LedgerEvent>[
   _event('stock.unit.created', _created(stockUnitId: 'su-1')),
   _event('stock.unit.created', _created(stockUnitId: 'su-2', unit: '箱')),
+  _event('stock.unit.group.joined', _joined('su-1')),
+  _event('stock.unit.group.joined', _joined('su-2')),
   _event('stock.unit.pair.created', <String, Object?>{
     'pair_id': 'pair-1',
     'source_stock_unit_id': 'su-2',
@@ -128,7 +137,8 @@ void main() {
 
       final unit = projection.stockUnits.stockUnit('su-1');
       expect(unit, isNotNull);
-      expect(unit!.productId, 'p-1');
+      expect(unit!.stockUnitId, 'su-1');
+      expect(unit.groupId, isNull);
       expect(unit.name, '测试商品');
       expect(unit.category, '测试分类');
       expect(unit.barcode, '6901234567890');
@@ -136,7 +146,7 @@ void main() {
       expect(unit.priceCents, 350);
       expect(unit.active, isTrue);
       expect(unit.createdEventId, isNotEmpty);
-      expect(projection.stockUnits.unitsForProduct('p-1'), hasLength(1));
+      expect(projection.stockUnits.stockUnits, hasLength(1));
       expect(
         projection.stockUnits.unitsForBarcode('6901234567890'),
         hasLength(1),
@@ -162,7 +172,6 @@ void main() {
         () => LedgerProjection.rebuild(<LedgerEvent>[
           _event('stock.unit.created', <String, Object?>{
             'stock_unit_id': 'su-1',
-            'product_id': 'p-1',
             'barcode': '6901234567890',
             'unit': '瓶',
             'price_cents': 350,
@@ -202,10 +211,7 @@ void main() {
       expect(
         () => LedgerProjection.rebuild(<LedgerEvent>[
           _event('stock.unit.created', _created(stockUnitId: 'su-1')),
-          _event(
-            'stock.unit.created',
-            _created(stockUnitId: 'su-2', productId: 'p-2'),
-          ),
+          _event('stock.unit.created', _created(stockUnitId: 'su-2')),
         ]),
         throwsA(isA<StockUnitConflictException>()),
       );
@@ -292,6 +298,8 @@ void main() {
       final projection = LedgerProjection.rebuild(<LedgerEvent>[
         _event('stock.unit.created', _created(stockUnitId: 'su-1')),
         _event('stock.unit.created', _created(stockUnitId: 'su-2', unit: '箱')),
+        _event('stock.unit.group.joined', _joined('su-1')),
+        _event('stock.unit.group.joined', _joined('su-2')),
         _event('stock.unit.pair.created', <String, Object?>{
           'pair_id': 'pair-1',
           'source_stock_unit_id': 'su-2',
@@ -304,6 +312,8 @@ void main() {
       final afterRemove = LedgerProjection.rebuild(<LedgerEvent>[
         _event('stock.unit.created', _created(stockUnitId: 'su-1')),
         _event('stock.unit.created', _created(stockUnitId: 'su-2', unit: '箱')),
+        _event('stock.unit.group.joined', _joined('su-1')),
+        _event('stock.unit.group.joined', _joined('su-2')),
         _event('stock.unit.pair.created', <String, Object?>{
           'pair_id': 'pair-1',
           'source_stock_unit_id': 'su-2',
@@ -318,52 +328,94 @@ void main() {
       expect(afterRemove.stockUnits.pair('pair-1')!.active, isFalse);
     });
 
-    test(
-      '一货多码：同 product 多条 StockUnitRecord 各自 barcode + unit + price_cents',
-      () {
-        final projection = LedgerProjection.rebuild(<LedgerEvent>[
-          _event(
-            'stock.unit.created',
-            _created(stockUnitId: 'su-1', barcode: '111'),
+    test('一货多码：同款组多条 StockUnitRecord 各自 barcode + unit + price_cents', () {
+      final projection = LedgerProjection.rebuild(<LedgerEvent>[
+        _event(
+          'stock.unit.created',
+          _created(stockUnitId: 'su-1', barcode: '111'),
+        ),
+        _event(
+          'stock.unit.created',
+          _created(
+            stockUnitId: 'su-2',
+            barcode: '222',
+            unit: '箱',
+            priceCents: 3500,
           ),
-          _event(
-            'stock.unit.created',
-            _created(
-              stockUnitId: 'su-2',
-              barcode: '222',
-              unit: '箱',
-              priceCents: 3500,
-            ),
-          ),
-        ]);
-        expect(projection.stockUnits.unitsForProduct('p-1'), hasLength(2));
-        expect(
-          projection.stockUnits.unitsForBarcode('111').single.stockUnitId,
-          'su-1',
-        );
-        expect(
-          projection.stockUnits.unitsForBarcode('222').single.stockUnitId,
-          'su-2',
-        );
-        expect(projection.stockUnits.stockUnit('su-2')!.unit, '箱');
-        expect(projection.stockUnits.stockUnit('su-2')!.priceCents, 3500);
-      },
-    );
+        ),
+      ]);
+      expect(projection.stockUnits.stockUnits, hasLength(2));
+      expect(
+        projection.stockUnits.unitsForBarcode('111').single.stockUnitId,
+        'su-1',
+      );
+      expect(
+        projection.stockUnits.unitsForBarcode('222').single.stockUnitId,
+        'su-2',
+      );
+      expect(projection.stockUnits.stockUnit('su-2')!.unit, '箱');
+      expect(projection.stockUnits.stockUnit('su-2')!.priceCents, 3500);
+    });
 
-    test('可拆配对只能同 product：跨商品配对显式报错', () {
+    test('可拆配对仅限同一同款组：同组可配、跨组/未入组/同 stockUnitId 拒绝', () {
+      Map<String, Object?> pairCreated({
+        String pairId = 'pair-1',
+        String source = 'su-1',
+        String target = 'su-2',
+      }) => <String, Object?>{
+        'pair_id': pairId,
+        'source_stock_unit_id': source,
+        'target_stock_unit_id': target,
+        'operator_id': 'op-1',
+      };
+
+      final sameGroup = LedgerProjection.rebuild(<LedgerEvent>[
+        _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+        _event(
+          'stock.unit.created',
+          _created(stockUnitId: 'su-2', barcode: '690999'),
+        ),
+        _event('stock.unit.group.joined', _joined('su-1', groupId: 'g-1')),
+        _event('stock.unit.group.joined', _joined('su-2', groupId: 'g-1')),
+        _event('stock.unit.pair.created', pairCreated()),
+      ]);
+      expect(sameGroup.stockUnits.hasActivePair('su-1', 'su-2'), isTrue);
+      expect(sameGroup.stockUnits.activePairsForGroup('g-1'), hasLength(1));
+
       expect(
         () => LedgerProjection.rebuild(<LedgerEvent>[
           _event('stock.unit.created', _created(stockUnitId: 'su-1')),
           _event(
             'stock.unit.created',
-            _created(stockUnitId: 'su-2', productId: 'p-2', barcode: '690999'),
+            _created(stockUnitId: 'su-2', barcode: '690999'),
           ),
-          _event('stock.unit.pair.created', <String, Object?>{
-            'pair_id': 'pair-1',
-            'source_stock_unit_id': 'su-1',
-            'target_stock_unit_id': 'su-2',
-            'operator_id': 'op-1',
-          }),
+          _event('stock.unit.pair.created', pairCreated()),
+        ]),
+        throwsA(isA<StockUnitPairException>()),
+      );
+
+      expect(
+        () => LedgerProjection.rebuild(<LedgerEvent>[
+          _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+          _event(
+            'stock.unit.created',
+            _created(stockUnitId: 'su-2', barcode: '690999'),
+          ),
+          _event('stock.unit.group.joined', _joined('su-1', groupId: 'g-1')),
+          _event('stock.unit.group.joined', _joined('su-2', groupId: 'g-2')),
+          _event('stock.unit.pair.created', pairCreated()),
+        ]),
+        throwsA(isA<StockUnitPairException>()),
+      );
+
+      expect(
+        () => LedgerProjection.rebuild(<LedgerEvent>[
+          _event('stock.unit.created', _created(stockUnitId: 'su-1')),
+          _event('stock.unit.group.joined', _joined('su-1', groupId: 'g-1')),
+          _event(
+            'stock.unit.pair.created',
+            pairCreated(source: 'su-1', target: 'su-1'),
+          ),
         ]),
         throwsA(isA<StockUnitPairException>()),
       );
@@ -373,6 +425,8 @@ void main() {
       List<LedgerEvent> events({required bool removed}) => <LedgerEvent>[
         _event('stock.unit.created', _created(stockUnitId: 'su-1')),
         _event('stock.unit.created', _created(stockUnitId: 'su-2', unit: '箱')),
+        _event('stock.unit.group.joined', _joined('su-1')),
+        _event('stock.unit.group.joined', _joined('su-2')),
         _event('stock.unit.pair.created', <String, Object?>{
           'pair_id': 'pair-1',
           'source_stock_unit_id': 'su-2',
@@ -390,11 +444,12 @@ void main() {
       expect(active.stockUnits.hasActivePair('su-2', 'su-1'), isTrue);
       expect(active.stockUnits.activePairFor('su-2', 'su-1'), isNotNull);
       expect(active.stockUnits.activePairsForSource('su-2'), hasLength(1));
-      expect(active.stockUnits.pairsForProduct('p-1'), hasLength(1));
+      expect(active.stockUnits.activePairsForGroup('group-1'), hasLength(1));
 
       final removed = LedgerProjection.rebuild(events(removed: true));
       expect(removed.stockUnits.hasActivePair('su-2', 'su-1'), isFalse);
       expect(removed.stockUnits.activePairsForSource('su-2'), isEmpty);
+      expect(removed.stockUnits.activePairsForGroup('group-1'), isEmpty);
     });
 
     test('stock.unpacked 原子生效：源库存单位 −1、目标库存单位 +actual_qty', () {
@@ -702,7 +757,7 @@ void main() {
       expect(projection.stockUnits.stockUnit('su-1'), isNull);
       expect(projection.stockUnits.isDeleted('su-1'), isTrue);
       expect(projection.stockUnits.stockUnits.containsKey('su-1'), isFalse);
-      expect(projection.stockUnits.unitsForProduct('p-1'), isEmpty);
+      expect(projection.stockUnits.stockUnits, isEmpty);
     });
 
     test('created/deleted 正反序 applyAll 与 rebuild 收敛到已删除', () {
@@ -941,13 +996,13 @@ void main() {
       expect(projection.stockUnits.allPriceChanges.single.newPrice.cents, 400);
     });
 
-    test('删除最后一条存活规格后 ProductProjection 无空壳残留', () {
+    test('删除最后一条存活规格后无空壳残留', () {
       final projection = LedgerProjection.rebuild(<LedgerEvent>[
         _event('stock.unit.created', _created()),
         _event('stock.unit.deleted', _deleted()),
       ]);
-      expect(projection.products.products, isEmpty);
-      expect(projection.products.product('p-1'), isNull);
+      expect(projection.stockUnits.stockUnits, isEmpty);
+      expect(projection.stockUnits.stockUnit('su-1'), isNull);
 
       final partially = LedgerProjection.rebuild(<LedgerEvent>[
         _event('stock.unit.created', _created(stockUnitId: 'su-1')),
@@ -957,7 +1012,7 @@ void main() {
         ),
         _event('stock.unit.deleted', _deleted(stockUnitId: 'su-1')),
       ]);
-      expect(partially.products.product('p-1'), isNotNull);
+      expect(partially.stockUnits.stockUnit('su-1'), isNull);
       expect(partially.stockUnits.stockUnit('su-2'), isNotNull);
     });
   });
@@ -979,14 +1034,34 @@ void main() {
           seq: 2,
         ),
         wpt2Event(
+          'stock.unit.group.joined',
+          <String, Object?>{
+            'stock_unit_id': 'su-1',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          },
+          physical: base + 12,
+          seq: 3,
+        ),
+        wpt2Event(
+          'stock.unit.group.joined',
+          <String, Object?>{
+            'stock_unit_id': 'su-2',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          },
+          physical: base + 13,
+          seq: 4,
+        ),
+        wpt2Event(
           'stock.unit.pair.created',
           wpt2PairCreated(
             pairId: 'pair-1',
             sourceStockUnitId: 'su-2',
             targetStockUnitId: 'su-1',
           ),
-          physical: base + 12,
-          seq: 3,
+          physical: base + 14,
+          seq: 5,
         ),
         wpt2Event(
           'stock.moved',
@@ -997,7 +1072,7 @@ void main() {
             qty: 1,
           ),
           physical: base + 20,
-          seq: 4,
+          seq: 6,
         ),
         wpt2Event(
           'stock.unpacked',
@@ -1008,7 +1083,7 @@ void main() {
             actualQty: 3,
           ),
           physical: base + 30,
-          seq: 5,
+          seq: 7,
         ),
         wpt2Event(
           'stock.unpacked',
@@ -1041,14 +1116,34 @@ void main() {
           seq: 2,
         ),
         wpt2Event(
+          'stock.unit.group.joined',
+          <String, Object?>{
+            'stock_unit_id': 'su-1',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          },
+          physical: base + 12,
+          seq: 3,
+        ),
+        wpt2Event(
+          'stock.unit.group.joined',
+          <String, Object?>{
+            'stock_unit_id': 'su-2',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          },
+          physical: base + 13,
+          seq: 4,
+        ),
+        wpt2Event(
           'stock.unit.pair.created',
           wpt2PairCreated(
             pairId: 'pair-1',
             sourceStockUnitId: 'su-2',
             targetStockUnitId: 'su-1',
           ),
-          physical: base + 12,
-          seq: 3,
+          physical: base + 14,
+          seq: 5,
         ),
         wpt2Event(
           'stock.unpacked',
@@ -1071,7 +1166,7 @@ void main() {
             qty: 5,
           ),
           physical: base + 40,
-          seq: 4,
+          seq: 6,
         ),
         wpt2Event(
           'stock.unpacked',
@@ -1082,7 +1177,7 @@ void main() {
             actualQty: 4,
           ),
           physical: base + 50,
-          seq: 5,
+          seq: 7,
         ),
       ];
     }
@@ -1109,14 +1204,44 @@ void main() {
           seq: 3,
         ),
         wpt2Event(
+          'stock.unit.group.joined',
+          <String, Object?>{
+            'stock_unit_id': 'su-1',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          },
+          physical: base + 13,
+          seq: 4,
+        ),
+        wpt2Event(
+          'stock.unit.group.joined',
+          <String, Object?>{
+            'stock_unit_id': 'su-2',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          },
+          physical: base + 14,
+          seq: 5,
+        ),
+        wpt2Event(
+          'stock.unit.group.joined',
+          <String, Object?>{
+            'stock_unit_id': 'su-3',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          },
+          physical: base + 15,
+          seq: 6,
+        ),
+        wpt2Event(
           'stock.unit.pair.created',
           wpt2PairCreated(
             pairId: 'pair-1',
             sourceStockUnitId: 'su-2',
             targetStockUnitId: 'su-1',
           ),
-          physical: base + 13,
-          seq: 4,
+          physical: base + 16,
+          seq: 7,
         ),
         wpt2Event(
           'stock.unit.pair.created',
@@ -1125,8 +1250,8 @@ void main() {
             sourceStockUnitId: 'su-3',
             targetStockUnitId: 'su-1',
           ),
-          physical: base + 14,
-          seq: 5,
+          physical: base + 17,
+          seq: 8,
         ),
         wpt2Event(
           'stock.moved',
@@ -1137,7 +1262,7 @@ void main() {
             qty: 3,
           ),
           physical: base + 20,
-          seq: 6,
+          seq: 9,
         ),
         wpt2Event(
           'stock.moved',
@@ -1148,7 +1273,7 @@ void main() {
             qty: 3,
           ),
           physical: base + 21,
-          seq: 7,
+          seq: 10,
         ),
         wpt2Event(
           'stock.unit.deactivated',
@@ -1201,7 +1326,7 @@ void main() {
             actualQty: 2,
           ),
           physical: base + 40,
-          seq: 8,
+          seq: 11,
         ),
       ];
     }
@@ -1226,6 +1351,26 @@ void main() {
         physical: base + 11,
         seq: 2,
       );
+      final joinUnitA = wpt2Event(
+        'stock.unit.group.joined',
+        <String, Object?>{
+          'stock_unit_id': 'su-1',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        },
+        physical: base + 12,
+        seq: 3,
+      );
+      final joinUnitB = wpt2Event(
+        'stock.unit.group.joined',
+        <String, Object?>{
+          'stock_unit_id': 'su-2',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        },
+        physical: base + 13,
+        seq: 4,
+      );
       final createPair = wpt2Event(
         'stock.unit.pair.created',
         wpt2PairCreated(
@@ -1233,8 +1378,8 @@ void main() {
           sourceStockUnitId: 'su-2',
           targetStockUnitId: 'su-1',
         ),
-        physical: base + 12,
-        seq: 3,
+        physical: base + 14,
+        seq: 5,
       );
       final inEvent = wpt2Event(
         'stock.moved',
@@ -1245,7 +1390,7 @@ void main() {
           qty: 2,
         ),
         physical: base + 20,
-        seq: 4,
+        seq: 6,
       );
 
       void checkBranch({required num initialSourceStock}) {
@@ -1255,6 +1400,8 @@ void main() {
             )..applyAll(<LedgerEvent>[
               createUnitA,
               createUnitB,
+              joinUnitA,
+              joinUnitB,
               createPair,
               inEvent,
             ]);
@@ -1348,7 +1495,7 @@ void main() {
       checkBranch(initialSourceStock: 2);
     });
 
-    test('配对异常优先与库存冲突分支：跨商品 pair.created 原子性、同向重复不抛、停用 ignores', () {
+    test('配对异常优先与库存冲突分支：跨组 pair.created 原子性、同向重复不抛、停用 ignores', () {
       final base = wpt2BasePhysical;
       final createdA = wpt2Event(
         'stock.unit.created',
@@ -1364,17 +1511,42 @@ void main() {
       );
       final createdC = wpt2Event(
         'stock.unit.created',
-        wpt2Created(
-          stockUnitId: 'su-3',
-          productId: 'p-2',
-          barcode: '6900000000003',
-          unit: '盒',
-        ),
+        wpt2Created(stockUnitId: 'su-3', barcode: '6900000000003', unit: '盒'),
         physical: base + 12,
         seq: 3,
       );
+      final joinA = wpt2Event(
+        'stock.unit.group.joined',
+        <String, Object?>{
+          'stock_unit_id': 'su-1',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        },
+        physical: base + 13,
+        seq: 4,
+      );
+      final joinB = wpt2Event(
+        'stock.unit.group.joined',
+        <String, Object?>{
+          'stock_unit_id': 'su-2',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        },
+        physical: base + 14,
+        seq: 5,
+      );
+      final joinC = wpt2Event(
+        'stock.unit.group.joined',
+        <String, Object?>{
+          'stock_unit_id': 'su-3',
+          'group_id': 'group-2',
+          'operator_id': 'op-1',
+        },
+        physical: base + 15,
+        seq: 6,
+      );
 
-      final crossProduct = wpt2Event(
+      final crossGroup = wpt2Event(
         'stock.unit.pair.created',
         wpt2PairCreated(
           pairId: 'pair-cross',
@@ -1382,16 +1554,23 @@ void main() {
           targetStockUnitId: 'su-3',
         ),
         physical: base + 20,
-        seq: 4,
+        seq: 7,
       );
       final crossProjection = LedgerProjection()
-        ..applyAll(<LedgerEvent>[createdA, createdB, createdC]);
+        ..applyAll(<LedgerEvent>[
+          createdA,
+          createdB,
+          createdC,
+          joinA,
+          joinB,
+          joinC,
+        ]);
       expect(
-        () => crossProjection.apply(crossProduct),
+        () => crossProjection.apply(crossGroup),
         throwsA(isA<StockUnitPairException>()),
       );
       expect(crossProjection.stockUnits.pair('pair-cross'), isNull);
-      expect(crossProjection.hasApplied(crossProduct.eventId), isFalse);
+      expect(crossProjection.hasApplied(crossGroup.eventId), isFalse);
 
       final pairOld = wpt2Event(
         'stock.unit.pair.created',
@@ -1401,13 +1580,13 @@ void main() {
           targetStockUnitId: 'su-1',
         ),
         physical: base + 21,
-        seq: 4,
+        seq: 8,
       );
       final pairRemoved = wpt2Event(
         'stock.unit.pair.removed',
         wpt2PairRemoved('pair-old'),
         physical: base + 22,
-        seq: 5,
+        seq: 9,
       );
       final duplicateDirection = wpt2Event(
         'stock.unit.pair.created',
@@ -1417,12 +1596,14 @@ void main() {
           targetStockUnitId: 'su-1',
         ),
         physical: base + 23,
-        seq: 6,
+        seq: 10,
       );
       final duplicateProjection = LedgerProjection()
         ..applyAll(<LedgerEvent>[
           createdA,
           createdB,
+          joinA,
+          joinB,
           pairOld,
           pairRemoved,
           duplicateDirection,
@@ -1445,12 +1626,14 @@ void main() {
         ..applyAll(<LedgerEvent>[
           createdA,
           createdB,
+          joinA,
+          joinB,
           pairOld,
           wpt2Event(
             'stock.unit.deactivated',
             <String, Object?>{'stock_unit_id': 'su-1', 'reason': '停用'},
             physical: base + 24,
-            seq: 5,
+            seq: 11,
           ),
           wpt2Event(
             'stock.unpacked',
@@ -1461,7 +1644,7 @@ void main() {
               actualQty: 1,
             ),
             physical: base + 25,
-            seq: 6,
+            seq: 12,
           ),
         ]);
       expect(activated.stockUnits.hasActivePair('su-2', 'su-1'), isFalse);
@@ -1472,6 +1655,8 @@ void main() {
         ..applyAll(<LedgerEvent>[
           createdA,
           createdB,
+          joinA,
+          joinB,
           pairOld,
           wpt2Event(
             'stock.unpacked',
@@ -1482,7 +1667,7 @@ void main() {
               actualQty: 2,
             ),
             physical: base + 26,
-            seq: 6,
+            seq: 12,
           ),
         ]);
       final conflictEvent = conflictBranch.inventory.conflicts.single;
@@ -1512,14 +1697,34 @@ void main() {
           seq: 2,
         ),
         wpt2Event(
+          'stock.unit.group.joined',
+          <String, Object?>{
+            'stock_unit_id': 'su-1',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          },
+          physical: base + 12,
+          seq: 3,
+        ),
+        wpt2Event(
+          'stock.unit.group.joined',
+          <String, Object?>{
+            'stock_unit_id': 'su-2',
+            'group_id': 'group-1',
+            'operator_id': 'op-1',
+          },
+          physical: base + 13,
+          seq: 4,
+        ),
+        wpt2Event(
           'stock.unit.pair.created',
           wpt2PairCreated(
             pairId: 'pair-1',
             sourceStockUnitId: 'su-2',
             targetStockUnitId: 'su-1',
           ),
-          physical: base + 12,
-          seq: 3,
+          physical: base + 14,
+          seq: 5,
         ),
         wpt2Event(
           'stock.unpacked',
@@ -1530,7 +1735,7 @@ void main() {
             actualQty: 3,
           ),
           physical: base + 20,
-          seq: 4,
+          seq: 6,
         ),
       ];
     }
@@ -1566,7 +1771,7 @@ void main() {
           qty: 4,
         ),
         physical: wpt2BasePhysical + 50,
-        seq: 5,
+        seq: 7,
       );
       restored.catchUp(<LedgerEvent>[tail]);
       expect(restored.inventory.stockFor('su-2'), 4);
@@ -1651,7 +1856,7 @@ void main() {
             qty: 5,
           ),
           physical: base + 40,
-          seq: 5,
+          seq: 7,
         ),
       );
       expect(restored.inventory.stockFor('su-2'), 5);
@@ -1682,6 +1887,26 @@ void main() {
         physical: base + 2,
         seq: 2,
       );
+      final joinedA = wpt2Event(
+        'stock.unit.group.joined',
+        <String, Object?>{
+          'stock_unit_id': 'su-1',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        },
+        physical: base + 3,
+        seq: 3,
+      );
+      final joinedB = wpt2Event(
+        'stock.unit.group.joined',
+        <String, Object?>{
+          'stock_unit_id': 'su-2',
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        },
+        physical: base + 4,
+        seq: 4,
+      );
       final pairCreated = wpt2Event(
         'stock.unit.pair.created',
         wpt2PairCreated(
@@ -1690,13 +1915,13 @@ void main() {
           targetStockUnitId: 'su-1',
         ),
         physical: hlc1.physical,
-        seq: 3,
+        seq: 5,
       );
       final pairRemoved = wpt2Event(
         'stock.unit.pair.removed',
         wpt2PairRemoved('pair-1'),
         physical: hlc2.physical,
-        seq: 4,
+        seq: 6,
       );
       final pairRevived = wpt2Event(
         'stock.unit.pair.created',
@@ -1706,17 +1931,19 @@ void main() {
           targetStockUnitId: 'su-1',
         ),
         physical: hlc3.physical,
-        seq: 5,
+        seq: 7,
       );
       final lateRemoved = wpt2Event(
         'stock.unit.pair.removed',
         wpt2PairRemoved('pair-1'),
         physical: hlc2.physical,
-        seq: 6,
+        seq: 8,
       );
       final events = <LedgerEvent>[
         createdA,
         createdB,
+        joinedA,
+        joinedB,
         pairCreated,
         pairRemoved,
         pairRevived,

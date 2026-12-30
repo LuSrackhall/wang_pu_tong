@@ -535,11 +535,11 @@ class StockRepository {
     );
   }
 
-  /// 从已有可售商品列表选择并入同款组：两端写同一 group_id，关系对称。
+  /// 把未入组规格并入指定规格所在同款组；两端均未入组时新建同款组。
   ///
-  /// 一个可售商品至多属于一个同款组（BR-014）；仅 groupId == null 可加入，
-  /// 已入组显式抛 [StockUnitGroupException]。同组不等于拆箱方向，不写
-  /// stock.unit.pair 也不建议可拆配对（BR-016）。
+  /// 一个可售商品至多属于一个同款组（BR-014）：已入组的规格再与不同组的
+  /// 规格关联显式抛 [StockUnitGroupException]；已在同组重复关联幂等返回。
+  /// 同组不等于拆箱方向，不写 stock.unit.pair 也不建议可拆配对（BR-016）。
   List<StockUnitRecord> joinStockUnitGroup({
     required String stockUnitId,
     required String otherStockUnitId,
@@ -559,21 +559,44 @@ class StockRepository {
     if (unit.stockUnitId == other.stockUnitId) {
       throw const StockUnitGroupException('规格不能关联自身');
     }
-    if (unit.groupId != null || other.groupId != null) {
+    if (unit.groupId != null &&
+        other.groupId != null &&
+        unit.groupId != other.groupId) {
       throw const StockUnitGroupException('一个规格只能关联一个分组');
     }
-    final String groupId = newEventId();
+    if (unit.groupId != null && unit.groupId == other.groupId) {
+      return List<StockUnitRecord>.unmodifiable(<StockUnitRecord>[unit, other]);
+    }
     final String normalizedOperator = operatorId?.trim() ?? '';
     final database = _eventStore.database;
     _withSqliteBusyRetry(() {
       database.execute('BEGIN IMMEDIATE');
       try {
         final current = _ledger().stockUnits;
-        if (current.stockUnit(stockUnitId)?.groupId != null ||
-            current.stockUnit(otherStockUnitId)?.groupId != null) {
+        final StockUnitRecord? currentUnit = current.stockUnit(stockUnitId);
+        final StockUnitRecord? currentOther = current.stockUnit(
+          otherStockUnitId,
+        );
+        if (currentUnit == null || currentOther == null) {
+          throw ArgumentError('规格不存在');
+        }
+        if (currentUnit.groupId != null &&
+            currentOther.groupId != null &&
+            currentUnit.groupId != currentOther.groupId) {
           throw const StockUnitGroupException('一个规格只能关联一个分组');
         }
-        for (final memberId in <String>[stockUnitId, otherStockUnitId]) {
+        if (currentUnit.groupId != null &&
+            currentUnit.groupId == currentOther.groupId) {
+          database.execute('COMMIT');
+          return;
+        }
+        final String groupId =
+            currentUnit.groupId ?? currentOther.groupId ?? newEventId();
+        final List<String> memberIds = <String>[
+          if (currentUnit.groupId == null) stockUnitId,
+          if (currentOther.groupId == null) otherStockUnitId,
+        ];
+        for (final memberId in memberIds) {
           _eventStore.appendNew(
             storeId: _storeId,
             deviceId: _deviceId,

@@ -74,7 +74,6 @@ class _Harness {
     final CartDraft populated = draft.copyWith(
       lines: <CheckoutLine>[
         CheckoutLine(
-          productId: product.productId,
           stockUnitId: stockUnitFor(product).stockUnitId,
           sku: product.barcode,
           name: product.name,
@@ -177,7 +176,7 @@ void main() {
     expect(find.text('发起退货'), findsOneWidget);
     expect(find.text('作废收银单'), findsOneWidget);
     expect(
-      find.byKey(ValueKey<String>('return-detail-line-${product.productId}')),
+      find.byKey(ValueKey<String>('return-detail-line-${product.stockUnitId}')),
       findsOneWidget,
     );
   });

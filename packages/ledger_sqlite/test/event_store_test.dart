@@ -414,7 +414,7 @@ void main() {
     expect(directStore.count(), 1);
   });
 
-  test('upgrading a v1 database keeps events and adds snapshots', () {
+  test('v1 旧库升级到当前版本：整库重置为新基线，旧事件清空且幂等', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.dispose);
     migrateLedgerDatabase(db, targetVersion: 1);
@@ -448,11 +448,20 @@ INSERT INTO events (
 
     migrateLedgerDatabase(db);
     expect(db.userVersion, ledgerSchemaVersion);
-    expect(db.select('SELECT COUNT(*) AS total FROM events').first['total'], 1);
+    expect(db.select('SELECT COUNT(*) AS total FROM events').first['total'], 0);
     expect(
       db.select('SELECT COUNT(*) AS total FROM snapshots').first['total'],
       0,
     );
+    expect(
+      db
+          .select("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .map((row) => row['name'] as String)
+          .toSet(),
+      contains('projection_stock_units'),
+    );
+    expect(() => migrateLedgerDatabase(db), returnsNormally);
+    expect(db.userVersion, ledgerSchemaVersion);
   });
 
   test('v5 旧库升级到当前版本：无数据迁移，整库重置为新基线并幂等', () {
@@ -462,7 +471,6 @@ INSERT INTO events (
     db.execute('''
 CREATE TABLE IF NOT EXISTS projection_stock_units (
   stock_unit_id TEXT NOT NULL PRIMARY KEY,
-  product_id TEXT NOT NULL,
   barcode TEXT NOT NULL,
   unit TEXT NOT NULL,
   price_cents INTEGER NOT NULL,
@@ -489,7 +497,7 @@ CREATE TABLE IF NOT EXISTS projection_stock_units (
 
     final store = SqliteEventStore(db);
     expect(db.userVersion, ledgerSchemaVersion);
-    expect(ledgerSchemaVersion, 7);
+    expect(ledgerSchemaVersion, 8);
     expect(store.count(), 0);
     expect(() => migrateLedgerDatabase(db), returnsNormally);
     expect(db.userVersion, ledgerSchemaVersion);
@@ -503,7 +511,7 @@ CREATE TABLE IF NOT EXISTS projection_stock_units (
     expect(columns, containsAll(<String>['name', 'category', 'group_id']));
   });
 
-  test('v6 旧库升级到 v7：不清库、事件全保留、墓碑表建好且幂等', () {
+  test('v6 旧库升级到 v8：整库重置、旧事件清空、墓碑表建好且幂等', () {
     final db = sqlite3.openInMemory();
     addTearDown(db.dispose);
     migrateLedgerDatabase(db);
@@ -529,16 +537,17 @@ CREATE TABLE IF NOT EXISTS projection_stock_units (
     db.userVersion = 6;
 
     final store = SqliteEventStore(db);
-    expect(db.userVersion, 7);
-    expect(store.count(), 2);
+    expect(db.userVersion, ledgerSchemaVersion);
+    expect(store.count(), 0);
     final tables = db
         .select("SELECT name FROM sqlite_master WHERE type = 'table'")
         .map((row) => row['name'] as String)
         .toSet();
     expect(tables, contains('projection_stock_unit_deleted'));
+    expect(tables, isNot(contains('projection_products')));
     expect(() => migrateLedgerDatabase(db), returnsNormally);
-    expect(db.userVersion, 7);
-    expect(store.count(), 2);
+    expect(db.userVersion, ledgerSchemaVersion);
+    expect(store.count(), 0);
   });
 
   test('eventsAfterJson forwards rows without schema validation', () {

@@ -175,7 +175,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('新增 2、更新 0、重复跳过 0、错误 1'), findsOneWidget);
-    expect(repository.listProducts().length, 2);
+    expect(repository.listStockUnits().length, 2);
   });
 
   testWidgets('导入页：错误行可下载错误明细 CSV', (WidgetTester tester) async {

@@ -77,13 +77,12 @@ final class _FakeEvent extends DomainEvent {
   final Map<String, Object?> payload;
 }
 
-Map<String, Object?> _productPayload(String productId, {num price = 10}) =>
-    _stockUnitPayload(productId, price: price);
+Map<String, Object?> _productPayload(String stockUnitId, {num price = 10}) =>
+    _stockUnitPayload(stockUnitId, price: price);
 
 Map<String, Object?> _stockUnitPayload(String stockUnitId, {num price = 10}) =>
     <String, Object?>{
       'stock_unit_id': stockUnitId,
-      'product_id': 'p-$stockUnitId',
       'barcode': 'SKU-$stockUnitId',
       'name': '测试商品',
       'category': '食品',
@@ -108,12 +107,12 @@ Map<String, Object?> _stockUnitPricePayload(
 
 Map<String, Object?> _stockPayload(
   String movementId,
-  String productId,
+  String stockUnitId,
   String direction,
   num qty,
 ) => <String, Object?>{
   'movement_id': movementId,
-  'stock_unit_id': productId,
+  'stock_unit_id': stockUnitId,
   'direction': direction,
   'qty': qty,
   'reason': 'test',
@@ -125,7 +124,7 @@ Map<String, Object?> _salePayload(String saleId, {num total = 10}) =>
       'sale_id': saleId,
       'lines': <Object?>[
         <String, Object?>{
-          'product_id': 'p1',
+          'stock_unit_id': 'p1',
           'sku': 'SKU-p1',
           'name': '商品',
           'qty': 1,
@@ -203,7 +202,7 @@ void main() {
               'original_sale_id': 'sale-1',
               'lines': <Object?>[
                 <String, Object?>{
-                  'product_id': 'p1',
+                  'stock_unit_id': 'p1',
                   'sku': 'SKU-p1',
                   'name': '商品',
                   'qty': 1,
@@ -239,7 +238,7 @@ void main() {
         initialStock: <String, num>{'p1': 100},
       );
 
-      expect(projection.products.products, hasLength(1));
+      expect(projection.stockUnits.stockUnit('p1'), isNotNull);
       expect(projection.stockUnits.allPriceChanges, hasLength(1));
       expect(projection.inventory.initialStock, <String, num>{'p1': 100});
       expect(projection.inventory.allMovements, hasLength(3));
@@ -280,7 +279,7 @@ void main() {
       );
       expect(restored.snapshot().contentHash, snapshot.contentHash);
       expect(restored.inventory.stockFor('p1'), 9);
-      expect(restored.products.product('p-p1')!.name, '新名称');
+      expect(restored.stockUnits.stockUnit('p1')!.name, '新名称');
       expect(
         restored.shifts.shift('shift-1')!.closingCash,
         Money.fromYuan(225),
@@ -291,7 +290,6 @@ void main() {
   group('LWW 与重复事件边界', () {
     test('可售商品字段只接受更新的 HLC，创建元数据不被覆盖', () {
       final units = StockUnitProjection();
-      final products = ProductProjection(units);
       final created = _event(
         type: 'stock.unit.created',
         payload: _stockUnitPayload('su-1', price: 10),
@@ -299,7 +297,7 @@ void main() {
         at: _base.add(const Duration(minutes: 10)),
       );
       units.apply(created);
-      expect(products.product('p-su-1')!.name, '测试商品');
+      expect(units.stockUnit('su-1')!.name, '测试商品');
 
       final staleUpdate = _FakeEvent(
         eventId: _nextId(),
@@ -314,7 +312,7 @@ void main() {
         at: _base,
       );
       units.apply(staleUpdate);
-      expect(products.product('p-su-1')!.name, '测试商品');
+      expect(units.stockUnit('su-1')!.name, '测试商品');
 
       final freshUpdate = _event(
         type: 'stock.unit.updated',
@@ -329,7 +327,7 @@ void main() {
         at: _base.add(const Duration(minutes: 20)),
       );
       units.apply(freshUpdate);
-      expect(products.product('p-su-1')!.name, '新名称');
+      expect(units.stockUnit('su-1')!.name, '新名称');
 
       final stalePrice = _FakeEvent(
         eventId: _nextId(),
@@ -390,7 +388,6 @@ void main() {
       final unit = projection.stockUnits.stockUnit('p1')!;
       expect(unit.name, '一件商品');
       expect(unit.category, '饮料');
-      expect(projection.products.product('p-p1')!.name, '一件商品');
     });
 
     test('班次重复开班与重复关班保持首次记录', () {
@@ -527,7 +524,7 @@ void main() {
             'original_sale_id': 'sale-1',
             'lines': <Object?>[
               <String, Object?>{
-                'product_id': 'p1',
+                'stock_unit_id': 'p1',
                 'sku': 'SKU-p1',
                 'name': '商品',
                 'qty': 1,
@@ -550,7 +547,7 @@ void main() {
             'original_sale_id': 'sale-1',
             'lines': <Object?>[
               <String, Object?>{
-                'product_id': 'p1',
+                'stock_unit_id': 'p1',
                 'sku': 'SKU-p1',
                 'name': '商品',
                 'qty': 1,
@@ -719,10 +716,10 @@ void main() {
     });
 
     test(
-      '投影快照 currentSchemaVersion 为 11 且 schema_version 10/9 快照抛 FormatException',
+      '投影快照 currentSchemaVersion 为 12 且 schema_version 11/10/9 快照抛 FormatException',
       () {
-        expect(LedgerProjectionSnapshot.currentSchemaVersion, 11);
-        for (final version in <int>[10, 9]) {
+        expect(LedgerProjectionSnapshot.currentSchemaVersion, 12);
+        for (final version in <int>[11, 10, 9]) {
           expect(
             () => LedgerProjectionSnapshot.fromJson(<String, Object?>{
               'schema_version': version,

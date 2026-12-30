@@ -6,7 +6,6 @@ final DateTime _base = DateTime.utc(2026, 4, 1, 9);
 
 Map<String, Object?> _stockUnitPayload(
   String stockUnitId, {
-  String productId = 'p1',
   String name = '测试商品',
   String category = '食品',
   String barcode = 'SKU-p1',
@@ -14,7 +13,6 @@ Map<String, Object?> _stockUnitPayload(
   int priceCents = 1000,
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
-  'product_id': productId,
   'name': name,
   'category': category,
   'barcode': barcode,
@@ -39,12 +37,12 @@ Map<String, Object?> _priceUpdatePayload(
 
 Map<String, Object?> _stockPayload(
   String movementId,
-  String productId,
+  String stockUnitId,
   String direction,
   num qty,
 ) => <String, Object?>{
   'movement_id': movementId,
-  'stock_unit_id': productId,
+  'stock_unit_id': stockUnitId,
   'direction': direction,
   'qty': qty,
   'reason': 'test',
@@ -53,19 +51,19 @@ Map<String, Object?> _stockPayload(
 
 Map<String, Object?> _stockWithDelta(
   String movementId,
-  String productId,
+  String stockUnitId,
   String direction,
   num qty,
   num delta,
 ) => <String, Object?>{
-  ..._stockPayload(movementId, productId, direction, qty),
+  ..._stockPayload(movementId, stockUnitId, direction, qty),
   'delta': delta,
 };
 
 LedgerEvent _stockEvent(
   int seq,
   String movementId,
-  String productId,
+  String stockUnitId,
   String direction,
   num qty,
   num delta,
@@ -74,7 +72,7 @@ LedgerEvent _stockEvent(
   deviceId: 'device-a',
   seq: seq,
   type: 'stock.moved',
-  payload: _stockWithDelta(movementId, productId, direction, qty, delta),
+  payload: _stockWithDelta(movementId, stockUnitId, direction, qty, delta),
   hlc: Hlc(
     physical: _base.add(Duration(seconds: seq)).millisecondsSinceEpoch,
     logical: 0,
@@ -88,7 +86,7 @@ Map<String, Object?> _salePayload(String saleId, {required num total}) =>
       'sale_id': saleId,
       'lines': <Object?>[
         <String, Object?>{
-          'product_id': 'p1',
+          'stock_unit_id': 'p1',
           'sku': 'SKU-p1',
           'name': '商品',
           'qty': 1,
@@ -540,11 +538,11 @@ void main() {
   });
 
   test(
-    '当前基线：user_version == ledgerSchemaVersion(7)、可售商品列齐备且无旧 product 列/表',
+    '当前基线：user_version == ledgerSchemaVersion(8)、可售商品列齐备且无旧 product 列/表',
     () {
       final db = eventStore.database;
       expect(db.userVersion, ledgerSchemaVersion);
-      expect(ledgerSchemaVersion, 7);
+      expect(ledgerSchemaVersion, 8);
 
       final unitColumns = db
           .select('PRAGMA table_info(projection_stock_units)')
@@ -613,7 +611,7 @@ void main() {
       rebuilt.stockUnits.stockUnits.keys,
     );
     expect(restored.stockUnits.toJson(), rebuilt.stockUnits.toJson());
-    expect(store.database.userVersion, 7);
+    expect(store.database.userVersion, 8);
   });
 
   Map<String, Object?> unpackPayload(
@@ -640,18 +638,28 @@ void main() {
       _stockUnitPayload('su-2', barcode: 'SKU-su-2', unit: '箱'),
       2,
     );
+    _append(store, 'stock.unit.group.joined', <String, Object?>{
+      'stock_unit_id': 'su-1',
+      'group_id': 'g-1',
+      'operator_id': 'op-1',
+    }, 3);
+    _append(store, 'stock.unit.group.joined', <String, Object?>{
+      'stock_unit_id': 'su-2',
+      'group_id': 'g-1',
+      'operator_id': 'op-1',
+    }, 4);
     _append(store, 'stock.unit.pair.created', <String, Object?>{
       'pair_id': 'pair-1',
       'source_stock_unit_id': 'su-2',
       'target_stock_unit_id': 'su-1',
       'operator_id': 'op-1',
-    }, 3);
-    _append(store, 'stock.moved', _stockPayload('m1', 'su-2', 'in', 1), 4);
+    }, 5);
+    _append(store, 'stock.moved', _stockPayload('m1', 'su-2', 'in', 1), 6);
     _append(
       store,
       'stock.unpacked',
       unpackPayload('unpack-ok', source: 'su-2', target: 'su-1', actualQty: 2),
-      5,
+      7,
     );
     _append(
       store,
@@ -662,7 +670,7 @@ void main() {
         target: 'su-1',
         actualQty: 2,
       ),
-      6,
+      8,
     );
     return store.eventsByHlc();
   }
@@ -677,7 +685,7 @@ void main() {
     final snapshot = built.snapshot();
     expect(
       store.latestSnapshot(SqliteProjectionStore.projectionName)!.schemaVersion,
-      11,
+      12,
     );
     expect(built.inventory.conflictCount, 1);
     expect(built.stockUnits.unpack('unpack-conflict'), isNull);
@@ -713,14 +721,14 @@ void main() {
     );
   });
 
-  test('schema 11 对端快照 restoreFromSnapshot 清理冲突拆箱单与物化表', () {
+  test('schema 12 对端快照 restoreFromSnapshot 清理冲突拆箱单与物化表', () {
     final events = conflictUnpackEvents();
     final sourceStore = SqliteEventStore(openInMemoryLedgerDatabase());
     addTearDown(sourceStore.close);
     sourceStore.appendBatch(events);
     final clean = LedgerProjection.rebuild(events);
     final snapshot = clean.snapshot();
-    expect(snapshot.schemaVersion, 11);
+    expect(snapshot.schemaVersion, 12);
 
     final conflict = clean.inventory.conflicts.single;
     final state = <String, Object?>{
@@ -739,7 +747,7 @@ void main() {
         authorizedBy: '',
         note: '',
         occurredAt: DateTime.fromMillisecondsSinceEpoch(
-          _base.add(const Duration(seconds: 6)).millisecondsSinceEpoch,
+          _base.add(const Duration(seconds: 8)).millisecondsSinceEpoch,
           isUtc: true,
         ),
         eventId: conflict.eventId,

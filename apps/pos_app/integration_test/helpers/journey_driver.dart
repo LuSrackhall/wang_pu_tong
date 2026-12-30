@@ -237,8 +237,8 @@ Future<void> addProductToCartByBarcode(
   await pumpUntilVisible(tester, findKeyStartingWith('checkout-line-'));
 }
 
-/// 读出当前购物车第一行的 productId（用于拼 `checkout-*-<productId>` key）。
-String checkoutLineProductId(WidgetTester tester) {
+/// 读出当前购物车第一行的 stockUnitId（用于拼 `checkout-*-<stockUnitId>` key）。
+String checkoutLineStockUnitId(WidgetTester tester) {
   final Finder lines = find.byWidgetPredicate((Widget widget) {
     final Key? key = widget.key;
     if (key is! ValueKey<String>) {
@@ -276,11 +276,11 @@ Future<List<LedgerEvent>> readLedgerEvents() async {
   }
 }
 
-/// 按商品名称找 stock.unit.created 的 product_id。
-String productIdByName(List<LedgerEvent> events, String name) {
+/// 按商品名称找 stock.unit.created 的 stock_unit_id。
+String stockUnitIdByName(List<LedgerEvent> events, String name) {
   for (final LedgerEvent event in events) {
     if (event.type == 'stock.unit.created' && event.payload['name'] == name) {
-      return event.payload['product_id']! as String;
+      return event.payload['stock_unit_id']! as String;
     }
   }
   throw StateError('未找到商品：$name');

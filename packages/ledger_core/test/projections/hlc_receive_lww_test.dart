@@ -11,7 +11,6 @@ void main() {
       type: 'stock.unit.created',
       payload: <String, Object?>{
         'stock_unit_id': 'su-1',
-        'product_id': 'p1',
         'barcode': 'SKU-1',
         'name': '测试商品',
         'category': '测试',

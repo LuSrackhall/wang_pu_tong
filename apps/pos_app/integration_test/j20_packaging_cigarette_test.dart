@@ -80,7 +80,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final List<LedgerEvent> events = await readLedgerEvents();
-      expect(productIdByName(events, _productName), isNotEmpty);
+      expect(stockUnitIdByName(events, _productName), isNotEmpty);
       tiaoId = stockUnitIdByBarcode(events, _barcodeTiao);
       boxId = stockUnitIdByBarcode(events, _barcodeBox);
       zhiId = stockUnitIdByBarcode(events, _barcodeZhi);

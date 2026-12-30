@@ -368,7 +368,7 @@ class StockUnitPage extends ConsumerWidget {
           }
         }
         anchor ??= loaded.isEmpty ? null : loaded.first;
-        await ref
+        final StockUnitRecord created = await ref
             .read(stockProvider.notifier)
             .createStockUnit(
               barcode: result.barcode,
@@ -377,6 +377,14 @@ class StockUnitPage extends ConsumerWidget {
               name: anchor?.name,
               category: anchor?.category,
             );
+        if (anchor != null) {
+          await ref
+              .read(stockProvider.notifier)
+              .joinStockUnitGroup(
+                stockUnitId: anchor.stockUnitId,
+                otherStockUnitId: created.stockUnitId,
+              );
+        }
       } else {
         await ref
             .read(stockProvider.notifier)

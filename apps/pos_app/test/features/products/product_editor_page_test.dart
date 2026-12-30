@@ -137,10 +137,10 @@ void main() {
     expect(find.text('请输入条码'), findsOneWidget);
     expect(find.text('请输入单位'), findsOneWidget);
     expect(find.text('请输入售价'), findsOneWidget);
-    expect(repository.listProducts(), isEmpty);
+    expect(repository.listStockUnits(), isEmpty);
   });
 
-  testWidgets('保存普通商品自动建同条码同单位库存单位（价格=售价）', (WidgetTester tester) async {
+  testWidgets('保存普通商品建同条码同单位库存单位（价格=售价）', (WidgetTester tester) async {
     await pumpEditor(tester);
 
     await tester.enterText(
@@ -162,12 +162,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
-    final ProductRecord product = repository.listProducts().single;
-    final StockUnitRecord stockUnit = repository
-        .listStockUnits()
-        .where((StockUnitRecord unit) => unit.productId == product.productId)
-        .single;
-    expect(stockUnit.productId, product.productId);
+    final StockUnitRecord stockUnit = repository.listStockUnits().single;
     expect(stockUnit.barcode, '6900000000012');
     expect(stockUnit.unit, '瓶');
     expect(stockUnit.priceCents, 350);
@@ -216,13 +211,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('product-save-button')));
     await tester.pumpAndSettle();
 
-    final ProductRecord product = repository.listProducts().single;
+    final StockUnitRecord product = repository.listStockUnits().single;
     expect(product.category, '饮料');
-    final StockUnitRecord stockUnit = repository
-        .listStockUnits()
-        .where((StockUnitRecord unit) => unit.productId == product.productId)
-        .single;
-    expect(repository.stockForStockUnit(stockUnit.stockUnitId), 12);
+    expect(repository.stockForStockUnit(product.stockUnitId), 12);
   });
 
   testWidgets('添加规格（可选）入口默认收起，展开后只读展示已有规格', (WidgetTester tester) async {
@@ -324,11 +315,15 @@ void main() {
       clock: _fixedClock,
     );
     final targetBox = stock.createStockUnit(
-      productId: target.productId,
       barcode: '6900000000102',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
+    stock.createStockUnitGroup(<String>[
+      target.stockUnitId,
+      targetBox.stockUnitId,
+    ]);
     final otherA = repository.createProduct(
       sku: '6900000000201',
       name: '雪碧',

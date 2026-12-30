@@ -40,7 +40,7 @@ void main() {
     final controller = container.read(checkoutControllerProvider.notifier);
     await controller.addStockUnit(product);
     await controller.overridePrice(
-      productId: product.productId,
+      stockUnitId: product.stockUnitId,
       newPrice: Money.fromYuan(3),
       operatorId: '店主',
       authorizationCode: '8888',

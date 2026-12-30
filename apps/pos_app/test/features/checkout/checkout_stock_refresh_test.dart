@@ -24,7 +24,7 @@ void main() {
     final productRepository = await container.read(
       productRepositoryProvider.future,
     );
-    final product = productRepository.createProduct(
+    final stockUnit = productRepository.createProduct(
       sku: '6901234567890',
       name: '可口可乐',
       category: '饮料',
@@ -35,10 +35,6 @@ void main() {
     final stockRepository = await container.read(
       stockRepositoryProvider.future,
     );
-    final stockUnit = productRepository
-        .listStockUnits()
-        .where((StockUnitRecord unit) => unit.productId == product.productId)
-        .single;
     stockRepository.recordMovement(
       stockUnitId: stockUnit.stockUnitId,
       direction: StockDirection.inbound,

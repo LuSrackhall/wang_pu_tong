@@ -5,6 +5,8 @@ import 'package:ledger_core/ledger_core.dart';
 
 import '../products/product_formatters.dart';
 import 'application/stock_controller.dart';
+import 'data/stock_repository.dart';
+import 'data/stock_repository_provider.dart';
 
 /// 从全店已有规格中多选未入组规格，一次绑定为同一个同款组（BR-014）。
 class LinkExistingStockUnitsDialog extends ConsumerStatefulWidget {
@@ -126,10 +128,31 @@ class _LinkExistingStockUnitsDialogState
   Future<void> _submit() async {
     setState(() => _submitting = true);
     try {
-      await ref.read(stockProvider.notifier).createStockUnitGroup(<String>[
-        ...widget.currentStockUnitIds,
-        ..._selectedIds,
-      ]);
+      final List<String> currentIds = widget.currentStockUnitIds.toList(
+        growable: false,
+      );
+      final String? anchorId = currentIds.isEmpty ? null : currentIds.first;
+      final StockRepository repository = await ref.read(
+        stockRepositoryProvider.future,
+      );
+      final String? anchorGroupId = anchorId == null
+          ? null
+          : repository.stockItem(anchorId)?.stockUnit.groupId;
+      if (anchorId != null && anchorGroupId != null) {
+        for (final String selectedId in _selectedIds) {
+          await ref
+              .read(stockProvider.notifier)
+              .joinStockUnitGroup(
+                stockUnitId: anchorId,
+                otherStockUnitId: selectedId,
+              );
+        }
+      } else {
+        await ref.read(stockProvider.notifier).createStockUnitGroup(<String>[
+          ...currentIds,
+          ..._selectedIds,
+        ]);
+      }
       if (mounted) {
         Navigator.of(context).pop();
       }

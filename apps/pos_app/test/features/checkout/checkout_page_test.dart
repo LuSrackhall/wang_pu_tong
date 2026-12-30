@@ -114,27 +114,27 @@ void main() {
     expect(
       tester
           .widget<Text>(
-            find.byKey(ValueKey<String>('checkout-qty-${product.productId}')),
+            find.byKey(ValueKey<String>('checkout-qty-${product.stockUnitId}')),
           )
           .data,
       '1',
     );
 
     await tester.tap(
-      find.byKey(ValueKey<String>('checkout-qty-plus-${product.productId}')),
+      find.byKey(ValueKey<String>('checkout-qty-plus-${product.stockUnitId}')),
     );
     await tester.pumpAndSettle();
     expect(
       tester
           .widget<Text>(
-            find.byKey(ValueKey<String>('checkout-qty-${product.productId}')),
+            find.byKey(ValueKey<String>('checkout-qty-${product.stockUnitId}')),
           )
           .data,
       '2',
     );
 
     await tester.tap(
-      find.byKey(ValueKey<String>('checkout-price-${product.productId}')),
+      find.byKey(ValueKey<String>('checkout-price-${product.stockUnitId}')),
     );
     await tester.pumpAndSettle();
     expect(find.text('本单优惠价（需管理授权）'), findsOneWidget);
@@ -157,7 +157,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('本单优惠价已生效'), findsOneWidget);
-    expect(productRepository.priceHistory(product.productId), isEmpty);
+    expect(productRepository.priceHistory(product.stockUnitId), isEmpty);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey<String>('checkout-total')))
@@ -246,7 +246,7 @@ void main() {
     await addBarcode(tester);
 
     await tester.tap(
-      find.byKey(ValueKey<String>('checkout-price-${product.productId}')),
+      find.byKey(ValueKey<String>('checkout-price-${product.stockUnitId}')),
     );
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -434,7 +434,7 @@ void main() {
     await addBarcode(tester);
 
     await tester.tap(
-      find.byKey(ValueKey<String>('checkout-price-${product.productId}')),
+      find.byKey(ValueKey<String>('checkout-price-${product.stockUnitId}')),
     );
     await tester.pumpAndSettle();
 
@@ -443,11 +443,7 @@ void main() {
   });
 
   testWidgets('库存不足时购物车行显示库存不足警告', (WidgetTester tester) async {
-    final product = createProduct();
-    final unit = productRepository
-        .listStockUnits()
-        .where((StockUnitRecord unit) => unit.productId == product.productId)
-        .single;
+    final unit = createProduct();
     shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     await pumpCheckout(tester);
     await addBarcode(tester);
@@ -476,7 +472,7 @@ void main() {
 
     expect(
       find.byKey(
-        ValueKey<String>('checkout-stock-warning-${product.productId}'),
+        ValueKey<String>('checkout-stock-warning-${product.stockUnitId}'),
       ),
       findsNothing,
     );
@@ -522,7 +518,6 @@ void main() {
   });
 
   testWidgets('条码命中多个库存单位时显式列候选并手工选择', (WidgetTester tester) async {
-    final product = createProduct();
     final stock = StockRepository(
       eventStore: store,
       projectionStore: SqliteProjectionStore(store),
@@ -531,16 +526,16 @@ void main() {
       clock: _fixedClock,
     );
     final first = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'DUP-1',
       unit: '瓶',
       priceCents: 350,
+      name: '可口可乐',
     );
     final second = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'DUP-1',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
     shiftRepository.openShift(operatorId: '店员', openingCash: Money.fromYuan(0));
     await pumpCheckout(tester);

@@ -118,7 +118,7 @@ void main() {
       Map<String, Object?> variant({
         required String eventId,
         String storeId = 'store-1',
-        int schemaVersion = 1,
+        int schemaVersion = supportedEventSchemaVersion,
         bool omitPayload = false,
       }) {
         final json = <String, Object?>{
@@ -138,6 +138,7 @@ void main() {
         variant(eventId: eventIdFor(101), storeId: 'store-2'),
         variant(eventId: eventIdFor(102), schemaVersion: 99),
         variant(eventId: eventIdFor(103), omitPayload: true),
+        variant(eventId: eventIdFor(104), schemaVersion: 1),
       ];
       final bundle = LedgerExportBundle.fromJson(<String, Object?>{
         'manifest': <String, Object?>{
@@ -158,11 +159,11 @@ void main() {
       final target = SimulatedLedger();
       final report = LedgerImporter(target: target).import(bundle);
 
-      expect(report.totalEvents, 4);
+      expect(report.totalEvents, 5);
       expect(report.importedEvents, 1);
       expect(report.duplicateEvents, 0);
       expect(report.conflictEvents, 0);
-      expect(report.rejectedEvents, 3);
+      expect(report.rejectedEvents, 4);
       expect(report.complete, isFalse);
       expect(
         report.rejections.map((rejection) => rejection.reason),
@@ -173,7 +174,7 @@ void main() {
         ]),
       );
       expect(target.length, 1);
-      expect(report.toJson()['rejected_events'], 3);
+      expect(report.toJson()['rejected_events'], 4);
       expect(report.toJson()['complete'], isFalse);
     });
 
@@ -306,7 +307,6 @@ LedgerEvent _stockUnitCreatedEvent({
     type: 'stock.unit.created',
     payload: <String, Object?>{
       'stock_unit_id': stockUnitId,
-      'product_id': 'product-9',
       'name': '测试商品',
       'category': '测试分类',
       'barcode': barcode,

@@ -13,7 +13,7 @@ Map<String, Object?> _salePayload({
   'sale_id': saleId,
   'lines': <Object?>[
     <String, Object?>{
-      'product_id': 'p1',
+      'stock_unit_id': 'p1',
       'sku': 'SKU-p1',
       'name': '商品',
       'qty': 1,
@@ -39,7 +39,7 @@ Map<String, Object?> _returnPayload({
   'original_sale_id': saleId,
   'lines': <Object?>[
     <String, Object?>{
-      'product_id': 'p1',
+      'stock_unit_id': 'p1',
       'sku': 'SKU-p1',
       'name': '商品',
       'qty': 1,
@@ -195,7 +195,7 @@ void main() {
         updatedAt: DateTime.utc(2026, 5, 1, 9),
         lines: const <CheckoutLine>[
           CheckoutLine(
-            productId: 'p1',
+            stockUnitId: 'p1',
             sku: 'SKU-1',
             name: '可口可乐',
             qty: 1,

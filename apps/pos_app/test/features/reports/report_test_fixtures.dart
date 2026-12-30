@@ -29,7 +29,7 @@ List<LedgerEvent> buildFixtureEvents() {
   }
 
   Map<String, Object?> line(num unitPrice) => <String, Object?>{
-    'product_id': 'product-1',
+    'stock_unit_id': 'stock-unit-1',
     'sku': 'SKU-1',
     'name': '测试商品',
     'qty': 1,

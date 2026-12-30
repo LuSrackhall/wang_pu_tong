@@ -80,7 +80,6 @@ void main() {
       deviceId: 'device-a',
       type: 'stock.unit.created',
       payload: <String, Object?>{
-        'product_id': 'product-1',
         'barcode': 'SKU-1',
         'stock_unit_id': 'stock-unit-1',
         'name': '可乐',

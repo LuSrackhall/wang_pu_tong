@@ -18,7 +18,6 @@ LedgerEvent _event(String type, Map<String, Object?> payload) {
 
 Map<String, Object?> _created({
   String stockUnitId = 'su-1',
-  String productId = 'p-1',
   String name = '测试商品',
   String category = '测试分类',
   String barcode = '6901234567890',
@@ -27,7 +26,6 @@ Map<String, Object?> _created({
   String operatorId = 'op-1',
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
-  'product_id': productId,
   'name': name,
   'category': category,
   'barcode': barcode,
@@ -68,9 +66,20 @@ Map<String, Object?> _unpacked({
   'note': note,
 };
 
+Map<String, Object?> _joined(
+  String stockUnitId, {
+  String groupId = 'group-1',
+}) => <String, Object?>{
+  'stock_unit_id': stockUnitId,
+  'group_id': groupId,
+  'operator_id': 'op-1',
+};
+
 List<LedgerEvent> _unpackEvents() => <LedgerEvent>[
   _event('stock.unit.created', _created(stockUnitId: 'su-1')),
   _event('stock.unit.created', _created(stockUnitId: 'su-2', unit: '箱')),
+  _event('stock.unit.group.joined', _joined('su-1')),
+  _event('stock.unit.group.joined', _joined('su-2')),
   _event('stock.unit.pair.created', <String, Object?>{
     'pair_id': 'pair-1',
     'source_stock_unit_id': 'su-2',

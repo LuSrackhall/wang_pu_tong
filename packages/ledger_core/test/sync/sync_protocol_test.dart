@@ -230,7 +230,30 @@ void main() {
       );
     });
 
-    test('schema_version 11（当前版本）的快照可正常解析', () {
+    test('schema_version 11（旧版本）的快照同样被拒绝', () {
+      final ledger = MemorySyncLedger(storeId: 'store-1', deviceId: 'device-a');
+      appendSettingsEvents(ledger, 1);
+      final json = SyncSnapshotMessage(
+        sessionId: 'session-1',
+        snapshot: ledger.projection.snapshot(),
+      ).toJson();
+      final snapshotJson = Map<String, Object?>.from(json['snapshot']! as Map);
+      snapshotJson['schema_version'] = 11;
+      json['snapshot'] = snapshotJson;
+
+      expect(
+        () => SyncSnapshotMessage.fromJson(json),
+        throwsA(
+          isA<SyncException>().having(
+            (error) => error.code,
+            'code',
+            SyncErrorCode.snapshotSchemaUnsupported,
+          ),
+        ),
+      );
+    });
+
+    test('schema_version 12（当前版本）的快照可正常解析', () {
       final ledger = MemorySyncLedger(storeId: 'store-1', deviceId: 'device-a');
       appendSettingsEvents(ledger, 1);
       final json = SyncSnapshotMessage(
@@ -242,7 +265,7 @@ void main() {
         snapshotJson['schema_version'],
         LedgerProjectionSnapshot.currentSchemaVersion,
       );
-      expect(LedgerProjectionSnapshot.currentSchemaVersion, 11);
+      expect(LedgerProjectionSnapshot.currentSchemaVersion, 12);
       expect(() => SyncSnapshotMessage.fromJson(json), returnsNormally);
     });
   });

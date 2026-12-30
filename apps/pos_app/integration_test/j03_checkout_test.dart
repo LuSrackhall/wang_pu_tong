@@ -52,22 +52,22 @@ void main() {
       expect(find.text(_productName), findsOneWidget);
     });
 
-    final String productId = checkoutLineProductId(tester);
+    final String stockUnitId = checkoutLineStockUnitId(tester);
 
     await driver.step('改数量', () async {
       expect(
         tester
             .widget<Text>(
-              find.byKey(ValueKey<String>('checkout-qty-$productId')),
+              find.byKey(ValueKey<String>('checkout-qty-$stockUnitId')),
             )
             .data,
         '1',
       );
-      await tapByKey(tester, 'checkout-qty-plus-$productId');
+      await tapByKey(tester, 'checkout-qty-plus-$stockUnitId');
       expect(
         tester
             .widget<Text>(
-              find.byKey(ValueKey<String>('checkout-qty-$productId')),
+              find.byKey(ValueKey<String>('checkout-qty-$stockUnitId')),
             )
             .data,
         '2',
@@ -76,7 +76,7 @@ void main() {
     });
 
     await driver.step('改价', () async {
-      await tapByKey(tester, 'checkout-price-$productId');
+      await tapByKey(tester, 'checkout-price-$stockUnitId');
       await pumpUntilVisible(tester, find.text('本单优惠价（需管理授权）'));
       await enterTextByKey(tester, 'checkout-price-field', '3.00');
       await enterTextByKey(tester, 'checkout-price-operator-field', '店长');

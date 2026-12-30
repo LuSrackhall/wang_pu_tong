@@ -31,14 +31,13 @@ String _eventId(int ordinal) {
 }
 
 Map<String, Object?> _productCreated({
-  required String productId,
+  required String stockUnitId,
   required String sku,
   required String name,
   required String category,
   required num initialPrice,
 }) => <String, Object?>{
-  'stock_unit_id': productId,
-  'product_id': productId,
+  'stock_unit_id': stockUnitId,
   'barcode': sku,
   'name': name,
   'category': category,
@@ -49,13 +48,13 @@ Map<String, Object?> _productCreated({
 
 Map<String, Object?> _stockMoved({
   required String movementId,
-  required String productId,
+  required String stockUnitId,
   required String direction,
   required num qty,
   required String reason,
 }) => <String, Object?>{
   'movement_id': movementId,
-  'stock_unit_id': productId,
+  'stock_unit_id': stockUnitId,
   'direction': direction,
   'qty': qty,
   'reason': reason,
@@ -63,14 +62,14 @@ Map<String, Object?> _stockMoved({
 };
 
 Map<String, Object?> _line({
-  required String productId,
+  required String stockUnitId,
   required String sku,
   required String name,
   required num qty,
   required num unitPrice,
   required num discount,
 }) => <String, Object?>{
-  'product_id': productId,
+  'stock_unit_id': stockUnitId,
   'sku': sku,
   'name': name,
   'qty': qty,
@@ -150,7 +149,7 @@ List<LedgerEvent> _buildGoldenDay() {
     deviceId: cashier1,
     type: 'stock.unit.created',
     payload: _productCreated(
-      productId: 'p1',
+      stockUnitId: 'p1',
       sku: 'SKU-COLA',
       name: '可口可乐 330ml',
       category: '饮料',
@@ -162,7 +161,7 @@ List<LedgerEvent> _buildGoldenDay() {
     deviceId: cashier1,
     type: 'stock.unit.created',
     payload: _productCreated(
-      productId: 'p2',
+      stockUnitId: 'p2',
       sku: 'SKU-CHIPS',
       name: '薯片 原味',
       category: '零食',
@@ -174,7 +173,7 @@ List<LedgerEvent> _buildGoldenDay() {
     deviceId: cashier1,
     type: 'stock.unit.created',
     payload: _productCreated(
-      productId: 'p3',
+      stockUnitId: 'p3',
       sku: 'SKU-MILK',
       name: '纯牛奶 1L',
       category: '乳品',
@@ -197,7 +196,7 @@ List<LedgerEvent> _buildGoldenDay() {
     type: 'stock.moved',
     payload: _stockMoved(
       movementId: 'm1',
-      productId: 'p1',
+      stockUnitId: 'p1',
       direction: 'in',
       qty: 20,
       reason: 'purchase',
@@ -209,7 +208,7 @@ List<LedgerEvent> _buildGoldenDay() {
     type: 'stock.moved',
     payload: _stockMoved(
       movementId: 'm2',
-      productId: 'p1',
+      stockUnitId: 'p1',
       direction: 'out',
       qty: 2,
       reason: 'damage',
@@ -223,7 +222,7 @@ List<LedgerEvent> _buildGoldenDay() {
       saleId: 'sale-1',
       lines: <Map<String, Object?>>[
         _line(
-          productId: 'p1',
+          stockUnitId: 'p1',
           sku: 'SKU-COLA',
           name: '可口可乐 330ml',
           qty: 2,
@@ -231,7 +230,7 @@ List<LedgerEvent> _buildGoldenDay() {
           discount: 0,
         ),
         _line(
-          productId: 'p2',
+          stockUnitId: 'p2',
           sku: 'SKU-CHIPS',
           name: '薯片 原味',
           qty: 1,
@@ -253,7 +252,7 @@ List<LedgerEvent> _buildGoldenDay() {
       originalSaleId: 'sale-1',
       lines: <Map<String, Object?>>[
         _line(
-          productId: 'p1',
+          stockUnitId: 'p1',
           sku: 'SKU-COLA',
           name: '可口可乐 330ml',
           qty: 1,
@@ -272,7 +271,7 @@ List<LedgerEvent> _buildGoldenDay() {
       saleId: 'sale-2',
       lines: <Map<String, Object?>>[
         _line(
-          productId: 'p3',
+          stockUnitId: 'p3',
           sku: 'SKU-MILK',
           name: '纯牛奶 1L',
           qty: 2,
@@ -293,7 +292,7 @@ List<LedgerEvent> _buildGoldenDay() {
       saleId: 'sale-5',
       lines: <Map<String, Object?>>[
         _line(
-          productId: 'p3',
+          stockUnitId: 'p3',
           sku: 'SKU-MILK',
           name: '纯牛奶 1L',
           qty: 1,
@@ -338,7 +337,7 @@ List<LedgerEvent> _buildGoldenDay() {
     type: 'stock.moved',
     payload: _stockMoved(
       movementId: 'm3',
-      productId: 'p2',
+      stockUnitId: 'p2',
       direction: 'in',
       qty: 10,
       reason: 'purchase',
@@ -362,7 +361,7 @@ List<LedgerEvent> _buildGoldenDay() {
       saleId: 'sale-3',
       lines: <Map<String, Object?>>[
         _line(
-          productId: 'p1',
+          stockUnitId: 'p1',
           sku: 'SKU-COLA',
           name: '可口可乐 330ml',
           qty: 1,
@@ -394,7 +393,7 @@ List<LedgerEvent> _buildGoldenDay() {
       saleId: 'sale-4',
       lines: <Map<String, Object?>>[
         _line(
-          productId: 'p2',
+          stockUnitId: 'p2',
           sku: 'SKU-CHIPS',
           name: '薯片 原味',
           qty: 3,
@@ -414,7 +413,7 @@ List<LedgerEvent> _buildGoldenDay() {
     type: 'stock.moved',
     payload: _stockMoved(
       movementId: 'm4',
-      productId: 'p3',
+      stockUnitId: 'p3',
       direction: 'adjust',
       qty: 24,
       reason: 'stocktake',
@@ -429,7 +428,7 @@ List<LedgerEvent> _buildGoldenDay() {
       originalSaleId: 'sale-4',
       lines: <Map<String, Object?>>[
         _line(
-          productId: 'p2',
+          stockUnitId: 'p2',
           sku: 'SKU-CHIPS',
           name: '薯片 原味',
           qty: 1,
@@ -446,7 +445,7 @@ List<LedgerEvent> _buildGoldenDay() {
     type: 'stock.moved',
     payload: _stockMoved(
       movementId: 'm5',
-      productId: 'p2',
+      stockUnitId: 'p2',
       direction: 'out',
       qty: 1,
       reason: 'damage',

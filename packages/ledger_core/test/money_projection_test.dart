@@ -13,7 +13,7 @@ void main() {
         'lines': <Object?>[
           <String, Object?>{
             'line_id': 'line-1',
-            'product_id': 'product-1',
+            'stock_unit_id': 'stock-unit-1',
             'sku': 'SKU-1',
             'name': '商品',
             'qty': 1,

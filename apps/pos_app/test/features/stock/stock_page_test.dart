@@ -316,7 +316,7 @@ void main() {
     expect(find.byType(ProductEditorPage), findsNothing);
     final StockUnitRecord product = products.listStockUnits().single;
     final StockUnitRecord stockUnit = stock
-        .listStockUnits(productId: product.productId)
+        .listStockUnits(stockUnitId: product.stockUnitId)
         .single;
     expect(
       find.byKey(ValueKey<String>('stock-tile-${stockUnit.stockUnitId}')),

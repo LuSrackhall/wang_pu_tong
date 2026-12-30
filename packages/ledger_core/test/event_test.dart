@@ -176,7 +176,7 @@ void main() {
         ..._validPayloads['sale.committed']!,
         'lines': <Object?>[
           <String, Object?>{
-            'product_id': 'p1',
+            'stock_unit_id': 'su-1',
             'sku': 'SKU-1',
             'name': '牛奶',
             'qty': 1,
@@ -299,7 +299,8 @@ void main() {
         payload: _validPayloads['shift.opened']!,
         now: now,
       );
-      final json = event.toJson()..['schema_version'] = 2;
+      final json = event.toJson()
+        ..['schema_version'] = supportedEventSchemaVersion + 1;
 
       expect(
         () => LedgerEvent.fromJson(json),
@@ -312,8 +313,82 @@ void main() {
           seq: 1,
           type: 'shift.opened',
           payload: _validPayloads['shift.opened']!,
-          schemaVersion: 2,
+          schemaVersion: supportedEventSchemaVersion + 1,
         ),
+        throwsA(isA<UnsupportedEventSchemaVersionException>()),
+      );
+    });
+
+    test('事件 schema 版本策略：三类变更事件升 2、其余保持 1', () {
+      expect(supportedEventSchemaVersion, 2);
+      const changedTypes = <LedgerEventType>{
+        LedgerEventType.saleCommitted,
+        LedgerEventType.returnCommitted,
+        LedgerEventType.stockUnitCreated,
+      };
+      for (final type in LedgerEventType.values) {
+        expect(
+          type.schemaVersion,
+          changedTypes.contains(type) ? 2 : 1,
+          reason: type.wireName,
+        );
+      }
+      expect(LedgerEventType.saleCommitted.schemaVersion, 2);
+      expect(LedgerEventType.returnCommitted.schemaVersion, 2);
+      expect(LedgerEventType.stockUnitCreated.schemaVersion, 2);
+    });
+
+    test('schemaVersion=1 的变更事件被拒绝解码且不兼容读取', () {
+      for (final type in <String>[
+        'sale.committed',
+        'return.committed',
+        'stock.unit.created',
+      ]) {
+        final event = LedgerEvent.create(
+          storeId: 'store-1',
+          deviceId: 'device-a',
+          seq: 1,
+          type: type,
+          payload: _validPayloads[type]!,
+          now: now,
+        );
+        expect(event.schemaVersion, 2, reason: type);
+        final legacyJson = event.toJson()..['schema_version'] = 1;
+
+        expect(
+          () => LedgerEvent.fromJson(legacyJson),
+          throwsA(isA<UnsupportedEventSchemaVersionException>()),
+          reason: '$type v1',
+        );
+        expect(
+          () => LedgerEvent.create(
+            storeId: 'store-1',
+            deviceId: 'device-a',
+            seq: 1,
+            type: type,
+            payload: _validPayloads[type]!,
+            schemaVersion: 1,
+            now: now,
+          ),
+          throwsA(isA<UnsupportedEventSchemaVersionException>()),
+          reason: '$type create v1',
+        );
+      }
+    });
+
+    test('未变更事件类型不接受 schemaVersion=2', () {
+      final event = LedgerEvent.create(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        seq: 1,
+        type: 'stock.unpacked',
+        payload: _validPayloads['stock.unpacked']!,
+        now: now,
+      );
+      final json = event.toJson()..['schema_version'] = 2;
+
+      expect(
+        () => LedgerEvent.fromJson(json),
         throwsA(isA<UnsupportedEventSchemaVersionException>()),
       );
     });
@@ -424,7 +499,7 @@ const Map<String, Map<String, Object?>> _validPayloads =
         'sale_id': 'sale-1',
         'lines': <Object?>[
           <String, Object?>{
-            'product_id': 'product-1',
+            'stock_unit_id': 'stock-unit-1',
             'sku': 'SKU-1',
             'name': '牛奶',
             'qty': 2,
@@ -449,7 +524,7 @@ const Map<String, Map<String, Object?>> _validPayloads =
         'original_sale_id': 'sale-1',
         'lines': <Object?>[
           <String, Object?>{
-            'product_id': 'product-1',
+            'stock_unit_id': 'stock-unit-1',
             'sku': 'SKU-1',
             'name': '牛奶',
             'qty': 1,
@@ -489,7 +564,6 @@ const Map<String, Map<String, Object?>> _validPayloads =
       },
       'stock.unit.created': <String, Object?>{
         'stock_unit_id': 'stock-unit-1',
-        'product_id': 'product-1',
         'name': '牛奶',
         'category': '乳制品',
         'barcode': '6901234567890',

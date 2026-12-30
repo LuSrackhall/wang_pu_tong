@@ -115,8 +115,7 @@ void main() {
       deviceId: 'hub-1',
       type: 'stock.unit.created',
       payload: <String, Object?>{
-        'stock_unit_id': 'su-p1',
-        'product_id': 'p1',
+        'stock_unit_id': 'p1',
         'barcode': 'SKU-p1',
         'name': '商品一',
         'category': '食品',
@@ -180,7 +179,7 @@ void main() {
 void _appendStockWithDelta(
   SqliteEventStore store,
   String movementId,
-  String productId,
+  String stockUnitId,
   String direction,
   num qty,
   num delta, {
@@ -192,7 +191,7 @@ void _appendStockWithDelta(
     type: 'stock.moved',
     payload: <String, Object?>{
       'movement_id': movementId,
-      'stock_unit_id': productId,
+      'stock_unit_id': stockUnitId,
       'direction': direction,
       'qty': qty,
       'delta': delta,

@@ -231,7 +231,6 @@ LedgerEvent buildStockUnitCreatedEvent({
   required int seq,
   required int order,
   required String stockUnitId,
-  String productId = 'product-1',
   String name = '测试商品',
   String category = '测试分类',
   String barcode = '6901234567890',
@@ -248,7 +247,6 @@ LedgerEvent buildStockUnitCreatedEvent({
     type: 'stock.unit.created',
     payload: <String, Object?>{
       'stock_unit_id': stockUnitId,
-      'product_id': productId,
       'name': name,
       'category': category,
       'barcode': barcode,
