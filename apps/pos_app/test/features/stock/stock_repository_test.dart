@@ -606,11 +606,13 @@ void main() {
       final product = createProduct();
       final box = stock.createStockUnit(
         barcode: 'BC-BOX',
+        name: '可口可乐',
         unit: '箱',
         priceCents: 3500,
       );
       final bottle = stock.createStockUnit(
         barcode: 'BC-BOTTLE',
+        name: '可口可乐',
         unit: '瓶',
         priceCents: 350,
       );

@@ -246,11 +246,15 @@ class StockRepository {
     final LedgerProjection ledger = _ledger();
     final normalizedBarcode = barcode.trim();
     final normalizedUnit = unit.trim();
+    final normalizedName = (name ?? '').trim();
     if (normalizedBarcode.isEmpty) {
       throw ArgumentError('条码不能为空');
     }
     if (normalizedUnit.isEmpty) {
       throw ArgumentError('单位不能为空');
+    }
+    if (normalizedName.isEmpty) {
+      throw ArgumentError('名称不能为空');
     }
     if (priceCents < 0) {
       throw ArgumentError('售价不能为负数');
@@ -271,7 +275,7 @@ class StockRepository {
       type: LedgerEventType.stockUnitCreated.wireName,
       payload: <String, Object?>{
         'stock_unit_id': stockUnitId,
-        'name': (name ?? '').trim(),
+        'name': normalizedName,
         'category': (category ?? '').trim(),
         'barcode': normalizedBarcode,
         'unit': normalizedUnit,

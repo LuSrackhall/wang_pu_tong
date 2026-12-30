@@ -104,11 +104,13 @@ void main() {
     );
     final source = stock.createStockUnit(
       barcode: 'BC-BOX-CLERK',
+      name: '可口可乐',
       unit: '箱',
       priceCents: 3500,
     );
     final target = stock.createStockUnit(
       barcode: 'BC-BOTTLE-CLERK',
+      name: '可口可乐',
       unit: '瓶',
       priceCents: 350,
     );

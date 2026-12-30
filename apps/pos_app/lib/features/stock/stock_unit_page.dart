@@ -20,14 +20,14 @@ class StockUnitPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final StockItem? anchor = ref
-        .watch(stockItemProvider(stockUnitId))
-        .asData
-        ?.value;
-    final String identity = anchor?.stockUnit.groupId ?? stockUnitId;
     final AsyncValue<List<StockUnitRecord>> units = ref.watch(
-      stockUnitsProvider(identity),
+      stockUnitsProvider(stockUnitId),
     );
+    final List<StockUnitRecord> loadedUnits =
+        units.asData?.value ?? const <StockUnitRecord>[];
+    final String identity = loadedUnits.isEmpty
+        ? stockUnitId
+        : (loadedUnits.first.groupId ?? stockUnitId);
     final AsyncValue<List<StockUnitPairRecord>> pairs = ref.watch(
       stockUnitPairsProvider(identity),
     );

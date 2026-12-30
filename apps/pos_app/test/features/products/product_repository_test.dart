@@ -186,6 +186,7 @@ void main() {
         );
         stock.createStockUnit(
           barcode: '6900000000012',
+          name: '可口可乐',
           unit: '瓶',
           priceCents: 350,
         );
