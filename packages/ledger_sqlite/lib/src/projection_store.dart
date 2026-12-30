@@ -358,14 +358,13 @@ class SqliteProjectionStore {
     _db.execute(
       '''
 INSERT INTO projection_stock_units (
-  stock_unit_id, product_id, name, category, group_id, barcode, unit,
+  stock_unit_id, name, category, group_id, barcode, unit,
   price_cents, active, created_event_id, created_at_ms, field_versions_json,
   last_hlc_physical, last_hlc_logical, last_hlc_device_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ''',
       <Object?>[
         record.stockUnitId,
-        record.productId,
         record.name,
         record.category,
         record.groupId,
@@ -710,7 +709,7 @@ FROM projection_stock_unpacks
   /// 全部库存单位投影行。
   List<Map<String, Object?>> stockUnitRows() {
     final rows = _db.select(
-      'SELECT * FROM projection_stock_units ORDER BY product_id, stock_unit_id',
+      'SELECT * FROM projection_stock_units ORDER BY stock_unit_id',
     );
     return rows
         .map((row) => Map<String, Object?>.from(row))
@@ -721,20 +720,6 @@ FROM projection_stock_unpacks
   List<Map<String, Object?>> stockUnitDeletedRows() {
     final rows = _db.select(
       'SELECT * FROM projection_stock_unit_deleted ORDER BY stock_unit_id ASC',
-    );
-    return rows
-        .map((row) => Map<String, Object?>.from(row))
-        .toList(growable: false);
-  }
-
-  /// 指定商品下的全部库存单位投影行。
-  List<Map<String, Object?>> stockUnitsForProduct(String productId) {
-    final rows = _db.select(
-      '''
-SELECT * FROM projection_stock_units WHERE product_id = ?
-ORDER BY stock_unit_id ASC
-''',
-      <Object?>[productId],
     );
     return rows
         .map((row) => Map<String, Object?>.from(row))
@@ -942,7 +927,6 @@ CREATE TABLE IF NOT EXISTS projection_meta (
     '''
 CREATE TABLE IF NOT EXISTS projection_stock_units (
   stock_unit_id TEXT NOT NULL PRIMARY KEY,
-  product_id TEXT NOT NULL,
   name TEXT NOT NULL,
   category TEXT NOT NULL,
   group_id TEXT,
@@ -959,7 +943,6 @@ CREATE TABLE IF NOT EXISTS projection_stock_units (
   UNIQUE (barcode, unit)
 ) WITHOUT ROWID
 ''',
-    'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_product ON projection_stock_units (product_id)',
     'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_barcode ON projection_stock_units (barcode)',
     'CREATE INDEX IF NOT EXISTS idx_projection_stock_units_group ON projection_stock_units (group_id)',
     '''
