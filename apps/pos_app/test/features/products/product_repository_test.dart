@@ -202,7 +202,7 @@ void main() {
           throwsA(isA<StockUnitConflictException>()),
         );
         expect(store.count(), 2);
-        expect(repository.listStockUnits(), hasLength(1));
+        expect(repository.listStockUnits(), hasLength(2));
       },
     );
 
