@@ -33,8 +33,8 @@ enum DraftStatus {
 final class CheckoutLine {
   const CheckoutLine({
     this.lineId,
-    required this.productId,
-    this.stockUnitId = '',
+    required this.stockUnitId,
+    this.groupId,
     required this.sku,
     required this.name,
     required this.qty,
@@ -47,8 +47,8 @@ final class CheckoutLine {
   factory CheckoutLine.fromStockUnit(StockUnitRecord stockUnit, {num qty = 1}) {
     return CheckoutLine(
       lineId: newEventId(),
-      productId: stockUnit.productId,
       stockUnitId: stockUnit.stockUnitId,
+      groupId: stockUnit.groupId,
       sku: stockUnit.barcode,
       name: stockUnit.name,
       qty: qty,
@@ -60,11 +60,13 @@ final class CheckoutLine {
     final originalPrice = json['original_price'];
     final overriddenBy = json['price_overridden_by'];
     final rawLineId = json['line_id'];
-    final rawStockUnitId = json['stock_unit_id'];
+    final rawGroupId = json['group_id'];
     return CheckoutLine(
       lineId: rawLineId is String && rawLineId.isNotEmpty ? rawLineId : null,
-      productId: _requireString(json, 'product_id'),
-      stockUnitId: rawStockUnitId is String ? rawStockUnitId : '',
+      stockUnitId: _requireString(json, 'stock_unit_id'),
+      groupId: rawGroupId is String && rawGroupId.isNotEmpty
+          ? rawGroupId
+          : null,
       sku: _requireString(json, 'sku'),
       name: _requireString(json, 'name'),
       qty: _requireNumber(json, 'qty'),
@@ -84,10 +86,11 @@ final class CheckoutLine {
   /// 行标识；进入 `sale.committed` 事件后保持稳定，供按行退货使用。
   final String? lineId;
 
-  final String productId;
-
-  /// 库存单位 ID：收银按条码扫描命中 stock_unit 后记录。
+  /// 行级身份：收银按条码扫描命中库存单位后记录。
   final String stockUnitId;
+
+  /// 同款组关系；未入组时为 null。
+  final String? groupId;
   final String sku;
   final String name;
   final num qty;
@@ -108,8 +111,8 @@ final class CheckoutLine {
   CheckoutLine withQty(num value) {
     return CheckoutLine(
       lineId: lineId,
-      productId: productId,
       stockUnitId: stockUnitId,
+      groupId: groupId,
       sku: sku,
       name: name,
       qty: value,
@@ -126,8 +129,8 @@ final class CheckoutLine {
   }) {
     return CheckoutLine(
       lineId: lineId,
-      productId: productId,
       stockUnitId: stockUnitId,
+      groupId: groupId,
       sku: sku,
       name: name,
       qty: qty,
@@ -140,8 +143,8 @@ final class CheckoutLine {
 
   Map<String, Object?> toJson() => <String, Object?>{
     if (lineId != null) 'line_id': lineId,
-    'product_id': productId,
-    if (stockUnitId.isNotEmpty) 'stock_unit_id': stockUnitId,
+    'stock_unit_id': stockUnitId,
+    if (groupId != null) 'group_id': groupId,
     'sku': sku,
     'name': name,
     'qty': qty,
@@ -203,9 +206,9 @@ final class CartDraft {
 
   bool get isEmpty => lines.isEmpty;
 
-  CheckoutLine? lineFor(String productId) {
+  CheckoutLine? lineFor(String stockUnitId) {
     for (final line in lines) {
-      if (line.productId == productId) {
+      if (line.stockUnitId == stockUnitId) {
         return line;
       }
     }
