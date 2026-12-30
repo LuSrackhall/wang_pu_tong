@@ -183,6 +183,15 @@ final class LedgerImporter {
       final LedgerEvent event;
       try {
         event = decodeEvent(raw);
+      } on UnsupportedEventSchemaVersionException catch (error) {
+        rejections.add(
+          ImportRejection(
+            eventId: eventId,
+            reason: ImportRejectionReason.unsupportedSchemaVersion,
+            message: error.message,
+          ),
+        );
+        continue;
       } on FormatException catch (error) {
         rejections.add(
           ImportRejection(

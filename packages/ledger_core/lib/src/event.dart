@@ -5,7 +5,7 @@ import 'hlc.dart';
 /// 本构建支持的最高事件 schema 版本。
 ///
 /// 收到高于该版本的事件时应拒绝解码，避免以旧代码误读新字段语义。
-const int supportedEventSchemaVersion = 1;
+const int supportedEventSchemaVersion = 2;
 
 const Uuid _uuid = Uuid();
 
@@ -14,15 +14,15 @@ const Uuid _uuid = Uuid();
 /// UUIDv7 包含时间前缀，全局唯一且按时间基本有序，适合作为事件主键。
 String newEventId() => _uuid.v7();
 
-/// 第一版支持的事件类型及其 payload schema 版本。
+/// 支持的事件类型及其 payload schema 版本。
 enum LedgerEventType {
-  saleCommitted('sale.committed', 1),
+  saleCommitted('sale.committed', 2),
   saleVoided('sale.voided', 1),
-  returnCommitted('return.committed', 1),
+  returnCommitted('return.committed', 2),
   stockMoved('stock.moved', 1),
   stockUnpacked('stock.unpacked', 1),
   purchaseReceived('purchase.received', 1),
-  stockUnitCreated('stock.unit.created', 1),
+  stockUnitCreated('stock.unit.created', 2),
   stockUnitUpdated('stock.unit.updated', 1),
   stockUnitDeactivated('stock.unit.deactivated', 1),
   stockUnitReactivated('stock.unit.reactivated', 1),
@@ -73,15 +73,26 @@ final class UnknownEventTypeException extends FormatException {
   final String type;
 }
 
-/// 事件的 schema 版本高于本构建支持的版本。
+/// 事件的 schema 版本不受支持：超出本构建支持范围，或不是该事件类型的
+/// 当前版本。
 final class UnsupportedEventSchemaVersionException extends FormatException {
-  UnsupportedEventSchemaVersionException(this.version, this.supported)
-    : super(
-        'unsupported event schema_version $version (supported: 1..$supported)',
-      );
+  UnsupportedEventSchemaVersionException(
+    this.version,
+    this.supported, {
+    this.expected,
+  }) : super(
+         expected == null
+             ? 'unsupported event schema_version $version '
+                   '(supported: 1..$supported)'
+             : 'unsupported event schema_version $version for this event type '
+                   '(expected: $expected)',
+       );
 
   final int version;
   final int supported;
+
+  /// 该事件类型当前发布的 schema 版本；类型与版本不一致时非 null。
+  final int? expected;
 }
 
 /// payload 字段的期望类型。
@@ -259,7 +270,8 @@ abstract final class EventSchemaRegistry {
           PayloadFieldKind.list,
           listElementFields: <String, PayloadFieldKind>{
             'line_id': PayloadFieldKind.string,
-            'product_id': PayloadFieldKind.string,
+            'stock_unit_id': PayloadFieldKind.string,
+            'group_id': PayloadFieldKind.string,
             'sku': PayloadFieldKind.string,
             'name': PayloadFieldKind.string,
             'qty': PayloadFieldKind.number,
@@ -270,6 +282,7 @@ abstract final class EventSchemaRegistry {
           },
           listElementOptionalFields: <String>{
             'line_id',
+            'group_id',
             'unit_price_cents',
             'discount_cents',
           },
@@ -306,7 +319,8 @@ abstract final class EventSchemaRegistry {
           PayloadFieldKind.list,
           listElementFields: <String, PayloadFieldKind>{
             'line_id': PayloadFieldKind.string,
-            'product_id': PayloadFieldKind.string,
+            'stock_unit_id': PayloadFieldKind.string,
+            'group_id': PayloadFieldKind.string,
             'sku': PayloadFieldKind.string,
             'name': PayloadFieldKind.string,
             'qty': PayloadFieldKind.number,
@@ -317,6 +331,7 @@ abstract final class EventSchemaRegistry {
           },
           listElementOptionalFields: <String>{
             'line_id',
+            'group_id',
             'unit_price_cents',
             'discount_cents',
           },
@@ -378,7 +393,6 @@ abstract final class EventSchemaRegistry {
       eventType: LedgerEventType.stockUnitCreated,
       fields: <String, PayloadField>{
         'stock_unit_id': PayloadField(PayloadFieldKind.string),
-        'product_id': PayloadField(PayloadFieldKind.string),
         'name': PayloadField(PayloadFieldKind.string),
         'category': PayloadField(PayloadFieldKind.string),
         'barcode': PayloadField(PayloadFieldKind.string),
@@ -562,12 +576,7 @@ final class LedgerEvent extends DomainEvent {
     _validateIdentity(storeId, deviceId, seq);
     final eventType = LedgerEventType.parse(type);
     final resolvedSchemaVersion = schemaVersion ?? eventType.schemaVersion;
-    if (!EventSchemaRegistry.isSupportedSchemaVersion(resolvedSchemaVersion)) {
-      throw UnsupportedEventSchemaVersionException(
-        resolvedSchemaVersion,
-        supportedEventSchemaVersion,
-      );
-    }
+    _validateEventSchemaVersion(eventType, resolvedSchemaVersion);
     EventSchemaRegistry.validatePayload(eventType, payload);
 
     final timestamp = (now ?? DateTime.now()).toUtc();
@@ -600,12 +609,7 @@ final class LedgerEvent extends DomainEvent {
 
     final type = LedgerEventType.parse(_requireString(json, 'type'));
     final schemaVersion = _requireInt(json, 'schema_version');
-    if (!EventSchemaRegistry.isSupportedSchemaVersion(schemaVersion)) {
-      throw UnsupportedEventSchemaVersionException(
-        schemaVersion,
-        supportedEventSchemaVersion,
-      );
-    }
+    _validateEventSchemaVersion(type, schemaVersion);
 
     final hlcJson = json['hlc'];
     if (hlcJson is! Map) {
@@ -734,6 +738,22 @@ bool isValidEventId(String value) => _uuidV7Pattern.hasMatch(value);
 void validateEventId(String value) {
   if (!isValidEventId(value)) {
     throw FormatException('event_id must be a UUIDv7 string, got "$value"');
+  }
+}
+
+void _validateEventSchemaVersion(LedgerEventType eventType, int version) {
+  if (!EventSchemaRegistry.isSupportedSchemaVersion(version)) {
+    throw UnsupportedEventSchemaVersionException(
+      version,
+      supportedEventSchemaVersion,
+    );
+  }
+  if (version != eventType.schemaVersion) {
+    throw UnsupportedEventSchemaVersionException(
+      version,
+      supportedEventSchemaVersion,
+      expected: eventType.schemaVersion,
+    );
   }
 }
 

@@ -109,6 +109,10 @@ String? eventRejectionCode(LedgerEvent event, {required String storeId}) {
   if (!EventSchemaRegistry.isSupportedSchemaVersion(event.schemaVersion)) {
     return 'unsupported_schema_version';
   }
+  final eventType = LedgerEventType.tryParse(event.type);
+  if (eventType != null && event.schemaVersion != eventType.schemaVersion) {
+    return 'unsupported_schema_version';
+  }
   return null;
 }
 
@@ -123,6 +127,13 @@ String? eventRejectionCodeForJson(
   final schemaVersion = json['schema_version'];
   if (schemaVersion is! int ||
       !EventSchemaRegistry.isSupportedSchemaVersion(schemaVersion)) {
+    return 'unsupported_schema_version';
+  }
+  final rawType = json['type'];
+  final eventType = rawType is String
+      ? LedgerEventType.tryParse(rawType)
+      : null;
+  if (eventType != null && schemaVersion != eventType.schemaVersion) {
     return 'unsupported_schema_version';
   }
   return null;

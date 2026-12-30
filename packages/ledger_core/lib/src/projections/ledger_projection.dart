@@ -2,7 +2,6 @@ import '../event.dart';
 import '../hlc.dart';
 import '../money.dart';
 import 'inventory_projection.dart';
-import 'product_projection.dart';
 import 'projection_snapshot.dart';
 import 'projection_support.dart';
 import 'purchase_projection.dart';
@@ -28,7 +27,7 @@ final class ShiftReport {
 
 /// 账本投影聚合。
 ///
-/// 按 HLC 全序重放事件，得到商品/价格历史、库存流水与当前库存、销售汇总
+/// 按 HLC 全序重放事件，得到库存单位、库存流水与当前库存、销售汇总
 /// （收银/退货/冲正）、班次与日结视图。投影是纯函数式重建结果：相同事件
 /// 集合无论输入顺序如何，重建结果都确定一致。
 final class LedgerProjection {
@@ -38,7 +37,6 @@ final class LedgerProjection {
     final stockUnits = StockUnitProjection();
     return LedgerProjection._(
       stockUnits: stockUnits,
-      products: ProductProjection(stockUnits),
       inventory: InventoryProjection(initialStock: initialStock),
       sales: SalesProjection(),
       shifts: ShiftProjection(),
@@ -49,7 +47,6 @@ final class LedgerProjection {
 
   LedgerProjection._({
     required this.stockUnits,
-    required this.products,
     required this.inventory,
     required this.sales,
     required this.shifts,
@@ -63,7 +60,6 @@ final class LedgerProjection {
     inventory.isStockUnitUnpackSuppressed = stockUnits.isConflictEvent;
   }
 
-  final ProductProjection products;
   final StockUnitProjection stockUnits;
   final InventoryProjection inventory;
   final SalesProjection sales;
@@ -184,7 +180,6 @@ final class LedgerProjection {
 
     final stockUnits = StockUnitProjection.fromJson(section('stock_units'));
     final projection = LedgerProjection._(
-      products: ProductProjection(stockUnits),
       stockUnits: stockUnits,
       inventory: InventoryProjection.fromJson(section('inventory')),
       sales: SalesProjection.fromJson(section('sales')),
