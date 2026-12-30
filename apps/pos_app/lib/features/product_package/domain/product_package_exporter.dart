@@ -21,7 +21,7 @@ enum ProductPackageExportScope {
   /// 当前商品页筛选结果（由调用方传入 [ProductPackageExporter] 的过滤谓词）。
   currentFilter,
 
-  /// 当前选中商品（按 productId 过滤）。
+  /// 当前选中商品（按 groupId / stockUnitId 过滤）。
   selected,
 }
 

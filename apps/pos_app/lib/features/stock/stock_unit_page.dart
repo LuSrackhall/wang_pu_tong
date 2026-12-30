@@ -14,17 +14,22 @@ const String stockUnitProductDeletedRouteResult = 'stock-unit-product-deleted';
 
 /// 规格与拆箱搭配页：条码、单位、售价、启停与关联规格。
 class StockUnitPage extends ConsumerWidget {
-  const StockUnitPage({super.key, required this.productId});
+  const StockUnitPage({super.key, required this.stockUnitId});
 
-  final String productId;
+  final String stockUnitId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final StockItem? anchor = ref
+        .watch(stockItemProvider(stockUnitId))
+        .asData
+        ?.value;
+    final String identity = anchor?.stockUnit.groupId ?? stockUnitId;
     final AsyncValue<List<StockUnitRecord>> units = ref.watch(
-      stockUnitsProvider(productId),
+      stockUnitsProvider(identity),
     );
     final AsyncValue<List<StockUnitPairRecord>> pairs = ref.watch(
-      stockUnitPairsProvider(productId),
+      stockUnitPairsProvider(identity),
     );
     final List<StockUnitPairRecord> loadedPairs =
         pairs.asData?.value ?? const <StockUnitPairRecord>[];
@@ -68,6 +73,7 @@ class StockUnitPage extends ConsumerWidget {
               for (final StockUnitRecord unit in list)
                 _StockUnitCard(
                   unit: unit,
+                  pageIdentity: identity,
                   hasActivePair: loadedPairs.any(
                     (StockUnitPairRecord pair) =>
                         pair.active &&
@@ -78,14 +84,14 @@ class StockUnitPage extends ConsumerWidget {
               const Divider(height: 32),
               _buildGroupSection(context, ref, list),
               const Divider(height: 32),
-              _buildPairSection(context, ref, list, pairs),
+              _buildPairSection(context, ref, identity, list, pairs),
             ],
           );
         },
       ),
       floatingActionButton: FloatingActionButton.extended(
         key: const ValueKey<String>('stock-unit-add-button'),
-        onPressed: () => _openEditor(context, ref),
+        onPressed: () => _openEditor(context, ref, identity: identity),
         icon: const Icon(Icons.add),
         label: const Text('添加规格'),
       ),
@@ -161,6 +167,7 @@ class StockUnitPage extends ConsumerWidget {
   Widget _buildPairSection(
     BuildContext context,
     WidgetRef ref,
+    String identity,
     List<StockUnitRecord> units,
     AsyncValue<List<StockUnitPairRecord>> pairs,
   ) {
@@ -173,8 +180,9 @@ class StockUnitPage extends ConsumerWidget {
               '${pair.sourceStockUnitId}>${pair.targetStockUnitId}',
         )
         .toSet();
+    final String? groupId = units.isEmpty ? null : units.first.groupId;
     final List<StockUnitPairSuggestion> suggestions = suggestStockUnitPairs(
-      productId,
+      groupId,
       units,
       excludedPairs: excludedPairs,
     );
@@ -205,7 +213,8 @@ class StockUnitPage extends ConsumerWidget {
             if (hasMultipleSpecs)
               TextButton(
                 key: const ValueKey<String>('stock-unit-pair-add-button'),
-                onPressed: () => _openPairEditor(context, ref, activeUnits),
+                onPressed: () =>
+                    _openPairEditor(context, ref, identity, activeUnits),
                 child: const Text('添加拆箱搭配'),
               ),
           ],
@@ -220,7 +229,8 @@ class StockUnitPage extends ConsumerWidget {
                   key: const ValueKey<String>(
                     'stock-unit-pair-add-spec-button',
                   ),
-                  onPressed: () => _openEditor(context, ref),
+                  onPressed: () =>
+                      _openEditor(context, ref, identity: identity),
                   child: const Text('添加规格'),
                 ),
               ],
@@ -296,6 +306,7 @@ class StockUnitPage extends ConsumerWidget {
   Future<void> _openPairEditor(
     BuildContext context,
     WidgetRef ref,
+    String identity,
     List<StockUnitRecord> units,
   ) async {
     final result = await showDialog<_StockUnitPairFormResult>(
@@ -303,7 +314,7 @@ class StockUnitPage extends ConsumerWidget {
       builder: (_) => _StockUnitPairDialog(
         units: units,
         existingDirections:
-            (ref.read(stockUnitPairsProvider(productId)).asData?.value ??
+            (ref.read(stockUnitPairsProvider(identity)).asData?.value ??
                     const <StockUnitPairRecord>[])
                 .map(
                   (StockUnitPairRecord pair) =>
@@ -334,6 +345,7 @@ class StockUnitPage extends ConsumerWidget {
   Future<void> _openEditor(
     BuildContext context,
     WidgetRef ref, {
+    required String identity,
     StockUnitRecord? unit,
   }) async {
     final result = await showDialog<_StockUnitFormResult>(
@@ -345,13 +357,25 @@ class StockUnitPage extends ConsumerWidget {
     }
     try {
       if (unit == null) {
+        final List<StockUnitRecord> loaded =
+            ref.read(stockUnitsProvider(identity)).asData?.value ??
+            const <StockUnitRecord>[];
+        StockUnitRecord? anchor;
+        for (final StockUnitRecord record in loaded) {
+          if (record.stockUnitId == stockUnitId) {
+            anchor = record;
+            break;
+          }
+        }
+        anchor ??= loaded.isEmpty ? null : loaded.first;
         await ref
             .read(stockProvider.notifier)
             .createStockUnit(
-              productId: productId,
               barcode: result.barcode,
               unit: result.unit,
               priceCents: result.priceCents,
+              name: anchor?.name,
+              category: anchor?.category,
             );
       } else {
         await ref
@@ -374,9 +398,14 @@ class StockUnitPage extends ConsumerWidget {
 }
 
 class _StockUnitCard extends ConsumerWidget {
-  const _StockUnitCard({required this.unit, required this.hasActivePair});
+  const _StockUnitCard({
+    required this.unit,
+    required this.pageIdentity,
+    required this.hasActivePair,
+  });
 
   final StockUnitRecord unit;
+  final String pageIdentity;
   final bool hasActivePair;
 
   @override
@@ -517,9 +546,9 @@ class _StockUnitCard extends ConsumerWidget {
     }
     ref.invalidate(stockProvider);
     ref.invalidate(productCatalogProvider);
-    ref.invalidate(stockUnitsProvider(unit.productId));
+    ref.invalidate(stockUnitsProvider);
     final List<StockUnitRecord> remaining = await ref.read(
-      stockUnitsProvider(unit.productId).future,
+      stockUnitsProvider(unit.groupId ?? pageIdentity).future,
     );
     if (!context.mounted) {
       return;
