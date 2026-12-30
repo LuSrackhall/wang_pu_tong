@@ -77,7 +77,6 @@ class _Harness {
     final CartDraft populated = draft.copyWith(
       lines: <CheckoutLine>[
         CheckoutLine(
-          productId: product.productId,
           stockUnitId: stockUnitFor(product).stockUnitId,
           sku: product.barcode,
           name: product.name,
@@ -103,7 +102,7 @@ class _Harness {
 ReturnAudit _commit(
   _Harness harness,
   String saleId,
-  String productId, {
+  String stockUnitId, {
   required num qty,
   String reason = '客户退货',
   String operator = '店员小王',
@@ -113,7 +112,7 @@ ReturnAudit _commit(
 }) {
   final SaleReturnView view = harness.returns.saleView(saleId)!;
   final ReturnableLine line = view.lines.firstWhere(
-    (ReturnableLine candidate) => candidate.line.productId == productId,
+    (ReturnableLine candidate) => candidate.line.stockUnitId == stockUnitId,
   );
   return harness.returns.commitReturn(
     saleId: saleId,
@@ -134,7 +133,7 @@ void main() {
       final product = harness.createProduct();
       final sale = harness.sell(product, qty: 3);
 
-      final audit = _commit(harness, sale.saleId, product.productId, qty: 2);
+      final audit = _commit(harness, sale.saleId, product.stockUnitId, qty: 2);
 
       final events = harness.store.eventsForDevice('device-test');
       final returnEvents = events
@@ -151,7 +150,6 @@ void main() {
       expect(payload['authorization_method'], 'manager_pin');
       final lines = payload['lines']! as List<Object?>;
       final line = lines.single! as Map<String, Object?>;
-      expect(line['product_id'], product.productId);
       expect(line['stock_unit_id'], harness.stockUnitFor(product).stockUnitId);
       expect(line['qty'], 2);
       expect(line['unit_price'], 10);
@@ -180,7 +178,7 @@ void main() {
         3,
       );
 
-      final audit = _commit(harness, sale.saleId, product.productId, qty: 2);
+      final audit = _commit(harness, sale.saleId, product.stockUnitId, qty: 2);
 
       final events = harness.store.eventsForDevice('device-test');
       final returnIndex = events.indexWhere(
@@ -217,8 +215,8 @@ void main() {
       final product = harness.createProduct();
       final sale = harness.sell(product, qty: 2);
 
-      final first = _commit(harness, sale.saleId, product.productId, qty: 1);
-      final second = _commit(harness, sale.saleId, product.productId, qty: 1);
+      final first = _commit(harness, sale.saleId, product.stockUnitId, qty: 1);
+      final second = _commit(harness, sale.saleId, product.stockUnitId, qty: 1);
 
       expect(first.returnId, isNot(second.returnId));
       expect(first.eventId, isNot(second.eventId));
@@ -237,7 +235,7 @@ void main() {
       expect(view.returnedTotal, Money.fromYuan(20));
 
       expect(
-        () => _commit(harness, sale.saleId, product.productId, qty: 1),
+        () => _commit(harness, sale.saleId, product.stockUnitId, qty: 1),
         throwsA(isA<ReturnsException>()),
       );
       expect(
@@ -254,7 +252,7 @@ void main() {
       final product = harness.createProduct();
       final sale = harness.sell(product, qty: 3, discount: Money.fromYuan(3));
 
-      final audit = _commit(harness, sale.saleId, product.productId, qty: 1);
+      final audit = _commit(harness, sale.saleId, product.stockUnitId, qty: 1);
 
       expect(audit.lines.single.discount, Money.fromYuan(1));
       expect(audit.total, Money.fromYuan(9));
@@ -274,7 +272,7 @@ void main() {
         () => _commit(
           harness,
           sale.saleId,
-          product.productId,
+          product.stockUnitId,
           qty: 1,
           pin: '0000',
         ),
@@ -288,7 +286,7 @@ void main() {
         () => _commit(
           harness,
           sale.saleId,
-          product.productId,
+          product.stockUnitId,
           qty: 1,
           reason: '  ',
         ),
@@ -317,7 +315,7 @@ void main() {
       );
 
       expect(
-        () => _commit(harness, sale.saleId, product.productId, qty: 1),
+        () => _commit(harness, sale.saleId, product.stockUnitId, qty: 1),
         throwsA(isA<ReturnsException>()),
       );
     });
@@ -392,7 +390,7 @@ void main() {
             .lines
             .single
             .line
-            .productId,
+            .stockUnitId,
         qty: 1,
       );
       expect(
@@ -417,7 +415,6 @@ void main() {
       final CartDraft populated = draft.copyWith(
         lines: <CheckoutLine>[
           CheckoutLine(
-            productId: product.productId,
             stockUnitId: harness.stockUnitFor(product).stockUnitId,
             sku: product.barcode,
             name: product.name,
@@ -425,7 +422,6 @@ void main() {
             unitPrice: Money.fromYuan(10),
           ),
           CheckoutLine(
-            productId: product.productId,
             stockUnitId: harness.stockUnitFor(product).stockUnitId,
             sku: product.barcode,
             name: product.name,
@@ -505,7 +501,7 @@ void main() {
           'sale_id': 'legacy-sale-1',
           'lines': <Object?>[
             <String, Object?>{
-              'product_id': product.productId,
+              'stock_unit_id': product.stockUnitId,
               'sku': product.barcode,
               'name': product.name,
               'qty': 1,
@@ -513,7 +509,7 @@ void main() {
               'discount': 0,
             },
             <String, Object?>{
-              'product_id': product.productId,
+              'stock_unit_id': product.stockUnitId,
               'sku': product.barcode,
               'name': product.name,
               'qty': 1,
@@ -538,7 +534,7 @@ void main() {
           'original_sale_id': 'legacy-sale-1',
           'lines': <Object?>[
             <String, Object?>{
-              'product_id': product.productId,
+              'stock_unit_id': product.stockUnitId,
               'sku': product.barcode,
               'name': product.name,
               'qty': 1,
@@ -668,7 +664,7 @@ void main() {
       expect(before.lines.single.line.name, product.name);
       expect(before.lines.single.remainingQty, 2);
 
-      final audit = _commit(harness, sale.saleId, product.productId, qty: 1);
+      final audit = _commit(harness, sale.saleId, product.stockUnitId, qty: 1);
 
       expect(audit.total, Money.fromYuan(10));
       final SaleReturnView after = harness.returns.saleView(sale.saleId)!;

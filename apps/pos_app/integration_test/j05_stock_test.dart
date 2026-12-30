@@ -61,7 +61,7 @@ void main() {
         tester
             .widget<Text>(
               find.byKey(
-                ValueKey<String>('stock-quantity-${_productIdOf(tester)}'),
+                ValueKey<String>('stock-quantity-${_stockUnitIdOf(tester)}'),
               ),
             )
             .data,
@@ -114,8 +114,8 @@ void main() {
   });
 }
 
-/// 从库存列表的 tile key 中读出当前商品的 productId。
-String _productIdOf(WidgetTester tester) {
+/// 从库存列表的 tile key 中读出当前规格的 stockUnitId。
+String _stockUnitIdOf(WidgetTester tester) {
   final Finder tiles = find.byWidgetPredicate((Widget widget) {
     final Key? key = widget.key;
     return key is ValueKey<String> && key.value.startsWith('stock-tile-');

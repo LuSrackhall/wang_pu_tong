@@ -99,7 +99,7 @@ void main() {
 
       final lines = payload['lines']! as List<Object?>;
       final line = lines.single! as Map<String, Object?>;
-      expect(line['product_id'], product.productId);
+      expect(line['stock_unit_id'], product.stockUnitId);
       expect(line['sku'], product.barcode);
       expect(line['qty'], 2);
       expect(line['unit_price'], 3.5);
@@ -678,7 +678,7 @@ void main() {
       expect(restored.draftId, draft.draftId);
       expect(restored.saleId, draft.saleId);
       expect(restored.lines, hasLength(1));
-      expect(restored.lines.single.productId, product.productId);
+      expect(restored.lines.single.stockUnitId, product.stockUnitId);
       expect(restored.lines.single.qty, 3);
       expect(restored.total, Money.fromYuan(10.5));
     });

@@ -260,7 +260,7 @@ void main() {
     expect(find.text('可口可乐'), findsOneWidget);
 
     final CartDraft before = checkoutRepository.loadOrCreateActiveDraft();
-    final String? originalLineId = before.lineFor(existing.productId)?.lineId;
+    final String? originalLineId = before.lineFor(existing.stockUnitId)?.lineId;
 
     await openQuickAddFromManual(tester, '6900000000002');
     await tester.enterText(
@@ -285,11 +285,11 @@ void main() {
 
     final CartDraft after = checkoutRepository.loadOrCreateActiveDraft();
     expect(after.lines, hasLength(2));
-    expect(after.lineFor(existing.productId)?.lineId, originalLineId);
-    expect(after.lineFor(existing.productId)?.qty, 1);
-    expect(after.lineFor(existing.productId)?.unitPrice, Money.fromYuan(3.5));
-    expect(after.lineFor(created.productId)?.qty, 1);
-    expect(after.lineFor(created.productId)?.unitPrice, Money.fromYuan(12.5));
+    expect(after.lineFor(existing.stockUnitId)?.lineId, originalLineId);
+    expect(after.lineFor(existing.stockUnitId)?.qty, 1);
+    expect(after.lineFor(existing.stockUnitId)?.unitPrice, Money.fromYuan(3.5));
+    expect(after.lineFor(created.stockUnitId)?.qty, 1);
+    expect(after.lineFor(created.stockUnitId)?.unitPrice, Money.fromYuan(12.5));
     expect(after.total, Money.fromYuan(16.0));
     expect(
       tester
@@ -300,7 +300,7 @@ void main() {
     expect(
       tester
           .widget<Text>(
-            find.byKey(ValueKey<String>('checkout-qty-${created.productId}')),
+            find.byKey(ValueKey<String>('checkout-qty-${created.stockUnitId}')),
           )
           .data,
       '1',
@@ -324,7 +324,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ProductEditorPage), findsNothing);
-    expect(productRepository.listProducts(), hasLength(1));
+    expect(productRepository.listStockUnits(), hasLength(1));
     final CartDraft after = checkoutRepository.loadOrCreateActiveDraft();
     expect(
       after.lines
@@ -333,7 +333,7 @@ void main() {
       beforeLineIds,
     );
     expect(after.total, before.total);
-    expect(after.lineFor(existing.productId)?.qty, 1);
+    expect(after.lineFor(existing.stockUnitId)?.qty, 1);
   });
 
   testWidgets('快捷添加重复条码显示「条码已存在：<sku>」并留在表单', (WidgetTester tester) async {
@@ -363,7 +363,7 @@ void main() {
     expect(find.text('条码已存在：SKU-EXIST'), findsOneWidget);
     expect(find.byType(ProductEditorPage), findsOneWidget);
     expect(fieldText(tester, 'product-name-field'), '新商品');
-    expect(productRepository.listProducts(), hasLength(1));
+    expect(productRepository.listStockUnits(), hasLength(1));
     expect(checkoutRepository.loadOrCreateActiveDraft().lines, isEmpty);
   });
 
@@ -396,7 +396,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('售价不能为负数'), findsOneWidget);
     expect(find.byType(ProductEditorPage), findsOneWidget);
-    expect(productRepository.listProducts(), isEmpty);
+    expect(productRepository.listStockUnits(), isEmpty);
   });
 
   testWidgets('Android 摄像头扫码未入库条码也能触发同一快捷添加流程', (WidgetTester tester) async {
@@ -493,7 +493,7 @@ void main() {
     await tester.tap(saveButton, warnIfMissed: false);
     await tester.pumpAndSettle();
 
-    expect(productRepository.listProducts(), hasLength(1));
+    expect(productRepository.listStockUnits(), hasLength(1));
     expect(checkoutRepository.loadOrCreateActiveDraft().lines, hasLength(1));
     expect(checkoutRepository.loadOrCreateActiveDraft().lines.single.qty, 1);
     expect(

@@ -13,7 +13,7 @@ final class StockUnitConflictException implements Exception {
   String toString() => message;
 }
 
-/// 可拆配对不合法：跨商品、不存在的库存单位或重复配对等。
+/// 可拆配对不合法：跨同款组、不存在的库存单位或重复配对等。
 final class StockUnitPairException implements Exception {
   const StockUnitPairException(this.message);
 
@@ -37,7 +37,6 @@ final class StockUnitGroupException implements Exception {
 final class StockUnitRecord {
   StockUnitRecord._({
     required this.stockUnitId,
-    required String productId,
     required String name,
     required String category,
     required String barcode,
@@ -50,8 +49,7 @@ final class StockUnitRecord {
     required Map<String, Hlc> fieldVersions,
     required Hlc? lastHlc,
     String? groupId,
-  }) : _productId = productId,
-       _name = name,
+  }) : _name = name,
        _category = category,
        _barcode = barcode,
        _unit = unit,
@@ -65,7 +63,6 @@ final class StockUnitRecord {
        _lastHlc = lastHlc;
 
   final String stockUnitId;
-  String _productId;
   String _name;
   String _category;
   String _barcode;
@@ -79,7 +76,6 @@ final class StockUnitRecord {
   final Map<String, Hlc> _fieldVersions;
   Hlc? _lastHlc;
 
-  String get productId => _productId;
   String get name => _name;
   String get category => _category;
   String get barcode => _barcode;
@@ -97,7 +93,6 @@ final class StockUnitRecord {
 
   Map<String, Object?> toJson() => <String, Object?>{
     'stock_unit_id': stockUnitId,
-    'product_id': _productId,
     'name': _name,
     'category': _category,
     'barcode': _barcode,
@@ -132,7 +127,6 @@ final class StockUnitRecord {
     final rawGroupId = json['group_id'];
     return StockUnitRecord._(
       stockUnitId: projectionString(json, 'stock_unit_id'),
-      productId: projectionString(json, 'product_id'),
       name: projectionString(json, 'name'),
       category: projectionString(json, 'category'),
       barcode: projectionString(json, 'barcode'),
@@ -166,8 +160,6 @@ final class StockUnitRecord {
       return;
     }
     switch (field) {
-      case 'product_id':
-        _productId = value;
       case 'name':
         _name = value;
       case 'category':
@@ -503,12 +495,13 @@ final class StockUnitProjection {
     return List<StockUnpackRecord>.unmodifiable(matches);
   }
 
-  /// 指定商品下的全部可拆配对（同 product 约束下按源库存单位归属）。
-  List<StockUnitPairRecord> pairsForProduct(String productId) {
+  /// 指定同款组下的全部 active 可拆配对（按源库存单位所在 groupId 过滤）。
+  List<StockUnitPairRecord> activePairsForGroup(String groupId) {
     final matches = _pairs.values
         .where(
           (StockUnitPairRecord record) =>
-              _stockUnits[record.sourceStockUnitId]?.productId == productId,
+              record.active &&
+              _stockUnits[record.sourceStockUnitId]?.groupId == groupId,
         )
         .toList(growable: false);
     return List<StockUnitPairRecord>.unmodifiable(matches);
@@ -561,14 +554,6 @@ final class StockUnitProjection {
     _unpacks.removeWhere(
       (_, record) => conflictEventIds.contains(record.eventId),
     );
-  }
-
-  /// 指定商品下的全部库存单位（一货多码：同一商品可有多条库存单位）。
-  List<StockUnitRecord> unitsForProduct(String productId) {
-    final matches = _stockUnits.values
-        .where((StockUnitRecord record) => record.productId == productId)
-        .toList(growable: false);
-    return List<StockUnitRecord>.unmodifiable(matches);
   }
 
   /// 条码命中的全部库存单位（可能多个候选项）。
@@ -643,7 +628,6 @@ final class StockUnitProjection {
     if (_deletedStockUnits.containsKey(stockUnitId)) {
       return;
     }
-    final productId = projectionString(payload, 'product_id');
     final name = projectionString(payload, 'name').trim();
     final category = projectionString(payload, 'category').trim();
     final barcode = projectionString(payload, 'barcode').trim();
@@ -671,7 +655,6 @@ final class StockUnitProjection {
     }
     final record = StockUnitRecord._(
       stockUnitId: stockUnitId,
-      productId: productId,
       name: name,
       category: category,
       barcode: barcode,
@@ -685,7 +668,6 @@ final class StockUnitProjection {
       lastHlc: null,
     );
     record._markCreated(event.eventId, event.occurredAt);
-    record._setStringField('product_id', productId, event.hlc);
     record._setStringField('name', name, event.hlc);
     record._setStringField('category', category, event.hlc);
     record._setStringField('barcode', barcode, event.hlc);
@@ -731,7 +713,7 @@ final class StockUnitProjection {
     for (final entry in newValues.entries) {
       final value = entry.value;
       switch (entry.key) {
-        case 'barcode' || 'unit' || 'product_id' || 'name' || 'category':
+        case 'barcode' || 'unit' || 'name' || 'category':
           if (value is String) {
             record._setStringField(entry.key, value, event.hlc);
           }
@@ -846,8 +828,8 @@ final class StockUnitProjection {
     if (source == null || target == null) {
       return;
     }
-    if (source.productId != target.productId) {
-      throw const StockUnitPairException('可拆配对仅限同一商品，跨商品不允许');
+    if (source.groupId == null || source.groupId != target.groupId) {
+      throw const StockUnitPairException('可拆配对仅限同一同款组，跨商品不允许');
     }
     if (!source.active || !target.active) {
       return;

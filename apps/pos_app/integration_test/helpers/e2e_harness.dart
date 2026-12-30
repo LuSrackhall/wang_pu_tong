@@ -336,7 +336,7 @@ Future<void> enterTextByKey(WidgetTester tester, String key, String text) {
   return enterText(tester, find.byKey(ValueKey<String>(key)), text);
 }
 
-/// 匹配 key 以 [prefix] 开头的控件（用于带动态 productId 的 key）。
+/// 匹配 key 以 [prefix] 开头的控件（用于带动态 stockUnitId 的 key）。
 Finder findKeyStartingWith(String prefix) {
   return find.byWidgetPredicate((Widget widget) {
     final Key? key = widget.key;

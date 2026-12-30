@@ -155,7 +155,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ProductEditorPage), findsNothing);
-    expect(productRepository.listProducts(), isEmpty);
+    expect(productRepository.listStockUnits(), isEmpty);
     expect(
       tester
           .widget<TextField>(

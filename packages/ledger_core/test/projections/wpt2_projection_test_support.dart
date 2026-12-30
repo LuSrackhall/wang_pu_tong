@@ -36,12 +36,10 @@ LedgerEvent wpt2Event(
 
 Map<String, Object?> wpt2Created({
   required String stockUnitId,
-  String productId = 'p-1',
   String barcode = '6900000000001',
   String unit = '瓶',
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
-  'product_id': productId,
   'name': '测试商品',
   'category': '测试分类',
   'barcode': barcode,

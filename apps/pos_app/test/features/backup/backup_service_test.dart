@@ -44,24 +44,12 @@ class _FakeBackupFileService implements BackupFileService {
 
 Map<String, Object?> _movementPayload(int index) => <String, Object?>{
   'movement_id': 'movement-$index',
-  'stock_unit_id': 'product-1',
+  'stock_unit_id': 'stock-unit-1',
   'direction': 'in',
   'qty': index + 1,
   'reason': 'test',
   'reference': 'ref-$index',
 };
-
-Map<String, Object?> _productPayload({String productId = 'product-1'}) =>
-    <String, Object?>{
-      'product_id': productId,
-      'stock_unit_id': 'stock-unit-$productId',
-      'barcode': 'SKU-$productId',
-      'name': '可乐',
-      'category': '饮料',
-      'unit': '瓶',
-      'price_cents': 350,
-      'operator_id': 'operator-1',
-    };
 
 Map<String, Object?> _shiftPayload({String shiftId = 'shift-1'}) =>
     <String, Object?>{
@@ -75,8 +63,8 @@ Map<String, Object?> _salePayload({String saleId = 'sale-1'}) =>
       'sale_id': saleId,
       'lines': <Object?>[
         <String, Object?>{
-          'product_id': 'product-1',
-          'sku': 'SKU-product-1',
+          'stock_unit_id': 'su-1',
+          'sku': 'SKU-1',
           'name': '可乐',
           'qty': 1,
           'unit_price': 3.5,
@@ -93,7 +81,6 @@ Map<String, Object?> _salePayload({String saleId = 'sale-1'}) =>
 
 Map<String, Object?> _stockUnitCreatedPayload({
   String stockUnitId = 'su-1',
-  String productId = 'product-1',
   String name = '测试商品',
   String category = '饮料',
   String barcode = '6901234567890',
@@ -102,12 +89,21 @@ Map<String, Object?> _stockUnitCreatedPayload({
   String operatorId = 'operator-1',
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
-  'product_id': productId,
   'name': name,
   'category': category,
   'barcode': barcode,
   'unit': unit,
   'price_cents': priceCents,
+  'operator_id': operatorId,
+};
+
+Map<String, Object?> _stockUnitGroupJoinedPayload({
+  required String stockUnitId,
+  String groupId = 'group-1',
+  String operatorId = 'operator-1',
+}) => <String, Object?>{
+  'stock_unit_id': stockUnitId,
+  'group_id': groupId,
   'operator_id': operatorId,
 };
 
@@ -150,7 +146,7 @@ Future<String> _exportStoreOneBackup(_FakeBackupFileService fileService) async {
     storeId: 'store-1',
     deviceId: 'device-a',
     type: 'stock.unit.created',
-    payload: _productPayload(),
+    payload: _stockUnitCreatedPayload(),
   );
   final exported = await BackupService(
     eventStore: sourceStore,
@@ -178,7 +174,6 @@ void main() {
       deviceId: 'device-a',
       type: 'stock.unit.created',
       payload: <String, Object?>{
-        'product_id': 'product-1',
         'barcode': 'SKU-1',
         'stock_unit_id': 'stock-unit-1',
         'name': '可乐',
@@ -349,7 +344,10 @@ void main() {
       storeId: BackupService.placeholderStoreId,
       deviceId: 'device-b',
       type: 'stock.unit.created',
-      payload: _productPayload(productId: 'local-product'),
+      payload: _stockUnitCreatedPayload(
+        stockUnitId: 'local-su-1',
+        barcode: 'SKU-local',
+      ),
     );
 
     final service = BackupService(
@@ -411,7 +409,10 @@ void main() {
       storeId: 'store-1',
       deviceId: 'device-b',
       type: 'stock.unit.created',
-      payload: _productPayload(productId: 'local-product'),
+      payload: _stockUnitCreatedPayload(
+        stockUnitId: 'local-su-1',
+        barcode: 'SKU-local',
+      ),
     );
 
     final service = BackupService(
@@ -436,7 +437,7 @@ void main() {
       storeId: 'store-1',
       deviceId: 'device-a',
       type: 'stock.unit.created',
-      payload: _productPayload(),
+      payload: _stockUnitCreatedPayload(),
     );
     final exported = await BackupService(
       eventStore: sourceStore,
@@ -447,7 +448,7 @@ void main() {
     final String content = fileService.files[exported.filePath]!;
     expect(isEncryptedBackupContent(content), isTrue);
     expect(content, isNot(contains('store-1')));
-    expect(content, isNot(contains('product-1')));
+    expect(content, isNot(contains('"stock_unit_id"')));
 
     final targetStore = SqliteEventStore(openInMemoryLedgerDatabase());
     addTearDown(targetStore.database.dispose);
@@ -476,7 +477,7 @@ void main() {
       storeId: 'store-1',
       deviceId: 'device-a',
       type: 'stock.unit.created',
-      payload: _productPayload(),
+      payload: _stockUnitCreatedPayload(),
     );
     final exported = await BackupService(
       eventStore: sourceStore,
@@ -521,13 +522,13 @@ void main() {
       storeId: 'store-1',
       deviceId: 'device-a',
       type: 'stock.unit.created',
-      payload: _productPayload(productId: 'product-1'),
+      payload: _stockUnitCreatedPayload(stockUnitId: 'su-1', barcode: 'SKU-1'),
     );
     store.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
       type: 'stock.unit.created',
-      payload: _productPayload(productId: 'product-2'),
+      payload: _stockUnitCreatedPayload(stockUnitId: 'su-2', barcode: 'SKU-2'),
     );
     store.appendNew(
       storeId: 'store-1',
@@ -568,7 +569,6 @@ void main() {
       type: 'stock.unit.created',
       payload: _stockUnitCreatedPayload(
         stockUnitId: 'su-1',
-        productId: 'product-1',
         barcode: '6901234567890',
         unit: '瓶',
         priceCents: 350,
@@ -582,12 +582,25 @@ void main() {
       type: 'stock.unit.created',
       payload: _stockUnitCreatedPayload(
         stockUnitId: 'su-2',
-        productId: 'product-1',
         barcode: '6901234567890',
         unit: '箱',
         priceCents: 3500,
         operatorId: 'operator-1',
       ),
+      now: early,
+    );
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unit.group.joined',
+      payload: _stockUnitGroupJoinedPayload(stockUnitId: 'su-1'),
+      now: early,
+    );
+    store.appendNew(
+      storeId: 'store-1',
+      deviceId: 'device-a',
+      type: 'stock.unit.group.joined',
+      payload: _stockUnitGroupJoinedPayload(stockUnitId: 'su-2'),
       now: early,
     );
     store.appendNew(
@@ -643,8 +656,8 @@ void main() {
     expect(rangeManifest['range_to'], isNotNull);
 
     final fullResult = await service.export();
-    expect(fullResult.eventCount, 4);
-    expect(fullResult.productCount, 1);
+    expect(fullResult.eventCount, 6);
+    expect(fullResult.productCount, 2);
     expect(fullResult.orderCount, 0);
     expect(fullResult.shiftCount, 0);
   });
@@ -661,7 +674,6 @@ void main() {
       type: 'stock.unit.created',
       payload: _stockUnitCreatedPayload(
         stockUnitId: 'su-1',
-        productId: 'product-1',
         barcode: '6901234567890',
         unit: '瓶',
       ),
@@ -673,7 +685,6 @@ void main() {
       type: 'stock.unit.created',
       payload: _stockUnitCreatedPayload(
         stockUnitId: 'su-2',
-        productId: 'product-2',
         barcode: '6901234567891',
         unit: '箱',
       ),

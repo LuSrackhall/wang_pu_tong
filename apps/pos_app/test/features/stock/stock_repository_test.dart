@@ -265,10 +265,10 @@ void main() {
       final items = stock.listStockItems();
       expect(items, hasLength(2));
       final colaItem = items.singleWhere(
-        (item) => item.product.productId == cola.productId,
+        (item) => item.stockUnit.stockUnitId == cola.stockUnitId,
       );
       final spriteItem = items.singleWhere(
-        (item) => item.product.productId == sprite.productId,
+        (item) => item.stockUnit.stockUnitId == sprite.stockUnitId,
       );
       expect(colaItem.quantity, 5);
       expect(spriteItem.quantity, 0);
@@ -479,22 +479,30 @@ void main() {
   });
 
   group('StockRepository 一货多码与可拆配对', () {
-    test('同 product 多条 StockUnitRecord + StockUnitPairRecord 可用', () {
+    test('同款组多条 StockUnitRecord + StockUnitPairRecord 可用', () {
       final product = createProduct();
       final box = stock.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-BOX',
         unit: '箱',
         priceCents: 3500,
+        name: '可口可乐',
       );
       final bottle = stock.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-BOTTLE',
         unit: '瓶',
         priceCents: 350,
+        name: '可口可乐',
       );
+      stock.createStockUnitGroup(<String>[
+        product.stockUnitId,
+        box.stockUnitId,
+        bottle.stockUnitId,
+      ]);
 
-      expect(stock.listStockUnits(productId: product.productId), hasLength(3));
+      expect(
+        stock.listStockUnits(stockUnitId: product.stockUnitId),
+        hasLength(3),
+      );
       expect(
         stock.findStockUnitsByBarcode('BC-BOX').single.stockUnitId,
         box.stockUnitId,
@@ -513,7 +521,7 @@ void main() {
       expect(pair.sourceStockUnitId, box.stockUnitId);
       expect(pair.targetStockUnitId, bottle.stockUnitId);
       expect(
-        stock.listStockUnitPairs(productId: product.productId),
+        stock.listStockUnitPairs(stockUnitId: product.stockUnitId),
         hasLength(1),
       );
       expect(
@@ -536,28 +544,55 @@ void main() {
       );
     });
 
-    test('跨商品配对不允许', () {
+    test('未入组与跨同款组配对不允许', () {
       final first = createProduct(sku: 'SKU-001', name: '可口可乐');
       final second = createProduct(sku: 'SKU-002', name: '雪碧');
-      final firstUnit = stock.createStockUnit(
-        productId: first.productId,
-        barcode: 'BC-1',
-        unit: '瓶',
-        priceCents: 350,
-      );
-      final secondUnit = stock.createStockUnit(
-        productId: second.productId,
-        barcode: 'BC-2',
-        unit: '瓶',
-        priceCents: 350,
-      );
-
       expect(
         () => stock.createStockUnitPair(
-          sourceStockUnitId: firstUnit.stockUnitId,
-          targetStockUnitId: secondUnit.stockUnitId,
+          sourceStockUnitId: first.stockUnitId,
+          targetStockUnitId: second.stockUnitId,
         ),
-        throwsA(isA<StockUnitPairException>()),
+        throwsA(
+          isA<StockUnitPairException>().having(
+            (error) => error.message,
+            'message',
+            contains('同一同款组'),
+          ),
+        ),
+      );
+
+      final firstBox = stock.createStockUnit(
+        barcode: 'BC-1',
+        unit: '箱',
+        priceCents: 3500,
+        name: '可口可乐',
+      );
+      final secondBox = stock.createStockUnit(
+        barcode: 'BC-2',
+        unit: '箱',
+        priceCents: 3500,
+        name: '雪碧',
+      );
+      stock.createStockUnitGroup(<String>[
+        first.stockUnitId,
+        firstBox.stockUnitId,
+      ]);
+      stock.createStockUnitGroup(<String>[
+        second.stockUnitId,
+        secondBox.stockUnitId,
+      ]);
+      expect(
+        () => stock.createStockUnitPair(
+          sourceStockUnitId: firstBox.stockUnitId,
+          targetStockUnitId: secondBox.stockUnitId,
+        ),
+        throwsA(
+          isA<StockUnitPairException>().having(
+            (error) => error.message,
+            'message',
+            contains('同一同款组'),
+          ),
+        ),
       );
       expect(
         store
@@ -570,17 +605,22 @@ void main() {
     test('同源与重复配对不允许', () {
       final product = createProduct();
       final box = stock.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-BOX',
+        name: '可口可乐',
         unit: '箱',
         priceCents: 3500,
       );
       final bottle = stock.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-BOTTLE',
+        name: '可口可乐',
         unit: '瓶',
         priceCents: 350,
       );
+      stock.createStockUnitGroup(<String>[
+        product.stockUnitId,
+        box.stockUnitId,
+        bottle.stockUnitId,
+      ]);
 
       expect(
         () => stock.createStockUnitPair(
@@ -636,10 +676,7 @@ void main() {
         storeId: 'store-test',
         deviceId: 'device-test',
       );
-      final firstStockUnit = firstProducts
-          .listStockUnits()
-          .where((StockUnitRecord unit) => unit.productId == product.productId)
-          .single;
+      final firstStockUnit = firstProducts.stockUnit(product.stockUnitId)!;
       firstStock.recordMovement(
         stockUnitId: firstStockUnit.stockUnitId,
         direction: StockDirection.inbound,
@@ -679,17 +716,22 @@ void main() {
     ({StockUnitRecord source, StockUnitRecord target}) createPair() {
       final product = createProduct(sku: 'SKU-BOX', name: '可口可乐');
       final source = stock.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-BOX',
         unit: '箱',
         priceCents: 3500,
+        name: '可口可乐',
       );
       final target = stock.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-BOTTLE',
         unit: '瓶',
         priceCents: 350,
+        name: '可口可乐',
       );
+      stock.createStockUnitGroup(<String>[
+        product.stockUnitId,
+        source.stockUnitId,
+        target.stockUnitId,
+      ]);
       stock.createStockUnitPair(
         sourceStockUnitId: source.stockUnitId,
         targetStockUnitId: target.stockUnitId,
@@ -857,17 +899,22 @@ void main() {
         initialPrice: Money.fromYuan(3.5),
       );
       final source = stockA.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-BOX',
         unit: '箱',
         priceCents: 3500,
+        name: '可口可乐',
       );
       final target = stockA.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-BOTTLE',
         unit: '瓶',
         priceCents: 350,
+        name: '可口可乐',
       );
+      stockA.createStockUnitGroup(<String>[
+        product.stockUnitId,
+        source.stockUnitId,
+        target.stockUnitId,
+      ]);
       stockA.createStockUnitPair(
         sourceStockUnitId: source.stockUnitId,
         targetStockUnitId: target.stockUnitId,
@@ -1051,7 +1098,6 @@ void main() {
           'lines': <Object?>[
             <String, Object?>{
               'line_id': 'line-${unit.stockUnitId}',
-              'product_id': unit.productId,
               'stock_unit_id': unit.stockUnitId,
               'sku': unit.barcode,
               'name': unit.name,
@@ -1079,17 +1125,22 @@ void main() {
     ({StockUnitRecord source, StockUnitRecord target}) createUnpackedPair() {
       final product = createProduct(sku: 'SKU-UNPACK', name: '可口可乐');
       final source = stock.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-UNPACK-BOX',
         unit: '箱',
         priceCents: 3500,
+        name: '可口可乐',
       );
       final target = stock.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-UNPACK-BOTTLE',
         unit: '瓶',
         priceCents: 350,
+        name: '可口可乐',
       );
+      stock.createStockUnitGroup(<String>[
+        product.stockUnitId,
+        source.stockUnitId,
+        target.stockUnitId,
+      ]);
       stock.createStockUnitPair(
         sourceStockUnitId: source.stockUnitId,
         targetStockUnitId: target.stockUnitId,
@@ -1117,11 +1168,18 @@ void main() {
       () {
         final product = createProduct();
         final box = stock.createStockUnit(
-          productId: product.productId,
           barcode: 'BC-BOX',
           unit: '箱',
           priceCents: 3500,
+          name: '可口可乐',
         );
+        stock.createStockUnitGroup(<String>[
+          product.stockUnitId,
+          box.stockUnitId,
+        ]);
+        final String groupId = products
+            .stockUnit(product.stockUnitId)!
+            .groupId!;
         final pair = stock.createStockUnitPair(
           sourceStockUnitId: box.stockUnitId,
           targetStockUnitId: product.stockUnitId,
@@ -1154,7 +1212,7 @@ void main() {
         expect(stock.listStockUnitPairs(), isEmpty);
         expect(
           stock
-              .listStockUnits(productId: product.productId)
+              .listStockUnits(groupId: groupId)
               .map((StockUnitRecord unit) => unit.stockUnitId),
           <String>[product.stockUnitId],
         );
@@ -1171,15 +1229,16 @@ void main() {
       },
     );
 
-    test('删除最后一条规格后 ProductProjection.products 空商品壳消除', () {
+    test('删除最后一条规格后投影无空壳残留', () {
       final product = createProduct();
-      expect(products.listProducts(), hasLength(1));
+      expect(products.listStockUnits(), hasLength(1));
 
       stock.deleteStockUnit(product.stockUnitId);
 
-      expect(products.listProducts(), isEmpty);
-      expect(products.productDetail(product.productId), isNull);
-      expect(stock.listStockUnits(productId: product.productId), isEmpty);
+      expect(products.listStockUnits(), isEmpty);
+      expect(products.productDetail(product.stockUnitId), isNull);
+      expect(stock.listStockUnits(stockUnitId: product.stockUnitId), isEmpty);
+      expect(stock.listStockUnits(), isEmpty);
     });
 
     test('前置拒绝：库存余额不为 0', () {
@@ -1253,11 +1312,16 @@ void main() {
     test('删除 target 侧规格同批关闭启用的拆箱配对', () {
       final product = createProduct();
       final box = stock.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-PAIR-BOX',
         unit: '箱',
         priceCents: 3500,
+        name: '可口可乐',
       );
+      stock.createStockUnitGroup(<String>[
+        product.stockUnitId,
+        box.stockUnitId,
+      ]);
+      final String groupId = products.stockUnit(product.stockUnitId)!.groupId!;
       final pair = stock.createStockUnitPair(
         sourceStockUnitId: box.stockUnitId,
         targetStockUnitId: product.stockUnitId,
@@ -1279,7 +1343,7 @@ void main() {
       expect(stock.listStockUnitPairs(), isEmpty);
       expect(
         stock
-            .listStockUnits(productId: product.productId)
+            .listStockUnits(groupId: groupId)
             .map((StockUnitRecord unit) => unit.stockUnitId),
         <String>[box.stockUnitId],
       );
@@ -1288,11 +1352,15 @@ void main() {
     test('已移除的配对不阻塞删除', () {
       final product = createProduct();
       final box = stock.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-PAIR-REMOVED',
         unit: '箱',
         priceCents: 3500,
+        name: '可口可乐',
       );
+      stock.createStockUnitGroup(<String>[
+        product.stockUnitId,
+        box.stockUnitId,
+      ]);
       final pair = stock.createStockUnitPair(
         sourceStockUnitId: box.stockUnitId,
         targetStockUnitId: product.stockUnitId,
@@ -1332,7 +1400,7 @@ void main() {
       final product = createProduct();
       stock.deactivateStockUnit(product.stockUnitId, reason: '手动停用');
       expect(
-        stock.listStockUnits(productId: product.productId).single.active,
+        stock.listStockUnits(stockUnitId: product.stockUnitId).single.active,
         isFalse,
       );
 
@@ -1357,13 +1425,16 @@ void main() {
       );
 
       expect(rebuilt.stockUnitId, isNot(oldId));
-      expect(rebuilt.productId, isNot(product.productId));
+      expect(rebuilt.stockUnitId, isNot(product.stockUnitId));
       expect(
         stock.findStockUnitsByBarcode('SKU-REUSE').single.stockUnitId,
         rebuilt.stockUnitId,
       );
       expect(
-        stock.listStockUnits(productId: rebuilt.productId).single.stockUnitId,
+        stock
+            .listStockUnits(stockUnitId: rebuilt.stockUnitId)
+            .single
+            .stockUnitId,
         rebuilt.stockUnitId,
       );
       final ledger = SqliteProjectionStore(store).restore();
@@ -1412,17 +1483,22 @@ void main() {
     ({StockUnitRecord source, StockUnitRecord target}) createPair() {
       final StockUnitRecord product = createProduct();
       final StockUnitRecord source = stock.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-BOX',
         unit: '箱',
         priceCents: 3500,
+        name: '可口可乐',
       );
       final StockUnitRecord target = stock.createStockUnit(
-        productId: product.productId,
         barcode: 'BC-BOTTLE',
         unit: '瓶',
         priceCents: 350,
+        name: '可口可乐',
       );
+      stock.createStockUnitGroup(<String>[
+        product.stockUnitId,
+        source.stockUnitId,
+        target.stockUnitId,
+      ]);
       return (source: source, target: target);
     }
 

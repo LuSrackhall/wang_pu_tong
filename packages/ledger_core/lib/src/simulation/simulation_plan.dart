@@ -289,7 +289,6 @@ abstract final class SimulationPlanGenerator {
           SimulationActionKind.stockUnitCreated,
           <String, Object?>{
             'stock_unit_id': 'stock-unit-$deviceIndex-$productIndex',
-            'product_id': 'product-$deviceIndex-$productIndex',
             'barcode': 'SKU-$deviceIndex-$productIndex',
             'name': '模拟商品 $deviceIndex-$productIndex',
             'category': 'sim',
@@ -505,7 +504,6 @@ Map<String, Object?> _salePayload(
     'sale_id': saleId,
     'lines': <Map<String, Object?>>[
       <String, Object?>{
-        'product_id': 'product-$deviceIndex-0',
         'stock_unit_id': 'stock-unit-$deviceIndex-0',
         'sku': 'SKU-$deviceIndex-0',
         'name': '模拟商品 $deviceIndex-0',
@@ -536,7 +534,6 @@ Map<String, Object?> _returnPayload(
     'original_sale_id': originalSaleId,
     'lines': <Map<String, Object?>>[
       <String, Object?>{
-        'product_id': 'product-$deviceIndex-0',
         'stock_unit_id': 'stock-unit-$deviceIndex-0',
         'sku': 'SKU-$deviceIndex-0',
         'name': '模拟商品 $deviceIndex-0',

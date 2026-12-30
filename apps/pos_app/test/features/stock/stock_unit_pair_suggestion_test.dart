@@ -4,13 +4,13 @@ import 'package:pos_app/features/stock/application/stock_unit_pair_suggestion.da
 
 StockUnitRecord _unit({
   required String id,
-  required String productId,
+  required String? groupId,
   required String unit,
   bool active = true,
 }) {
   return StockUnitRecord.fromJson(<String, Object?>{
     'stock_unit_id': id,
-    'product_id': productId,
+    'group_id': groupId,
     'name': '测试商品',
     'category': '测试分类',
     'barcode': 'BC-$id',
@@ -26,9 +26,9 @@ StockUnitRecord _unit({
 void main() {
   group('suggestStockUnitPairs', () {
     test('整箱/单瓶 → 建议「整箱 可拆成单瓶」', () {
-      final suggestions = suggestStockUnitPairs('p1', <StockUnitRecord>[
-        _unit(id: 'box', productId: 'p1', unit: '整箱'),
-        _unit(id: 'bottle', productId: 'p1', unit: '单瓶'),
+      final suggestions = suggestStockUnitPairs('g1', <StockUnitRecord>[
+        _unit(id: 'box', groupId: 'g1', unit: '整箱'),
+        _unit(id: 'bottle', groupId: 'g1', unit: '单瓶'),
       ]);
 
       expect(suggestions, hasLength(1));
@@ -37,21 +37,30 @@ void main() {
       expect(suggestions.single.label, '整箱 可拆成单瓶');
     });
 
-    test('无匹配 → 无建议', () {
-      final suggestions = suggestStockUnitPairs('p1', <StockUnitRecord>[
-        _unit(id: 'a', productId: 'p1', unit: '大号'),
-        _unit(id: 'b', productId: 'p1', unit: '小号'),
+    test('未入组（groupId 为 null）→ 无建议', () {
+      final suggestions = suggestStockUnitPairs(null, <StockUnitRecord>[
+        _unit(id: 'box', groupId: null, unit: '整箱'),
+        _unit(id: 'bottle', groupId: null, unit: '单瓶'),
       ]);
 
       expect(suggestions, isEmpty);
     });
 
-    test('只匹配同商品 active 规格', () {
-      final suggestions = suggestStockUnitPairs('p1', <StockUnitRecord>[
-        _unit(id: 'box', productId: 'p1', unit: '整箱'),
-        _unit(id: 'bottle', productId: 'p1', unit: '单瓶'),
-        _unit(id: 'other', productId: 'p2', unit: '单瓶'),
-        _unit(id: 'inactive', productId: 'p1', unit: '单瓶', active: false),
+    test('无匹配 → 无建议', () {
+      final suggestions = suggestStockUnitPairs('g1', <StockUnitRecord>[
+        _unit(id: 'a', groupId: 'g1', unit: '大号'),
+        _unit(id: 'b', groupId: 'g1', unit: '小号'),
+      ]);
+
+      expect(suggestions, isEmpty);
+    });
+
+    test('只匹配同款组 active 规格', () {
+      final suggestions = suggestStockUnitPairs('g1', <StockUnitRecord>[
+        _unit(id: 'box', groupId: 'g1', unit: '整箱'),
+        _unit(id: 'bottle', groupId: 'g1', unit: '单瓶'),
+        _unit(id: 'other', groupId: 'g2', unit: '单瓶'),
+        _unit(id: 'inactive', groupId: 'g1', unit: '单瓶', active: false),
       ]);
 
       expect(suggestions, hasLength(1));
@@ -61,13 +70,13 @@ void main() {
 
     test('移除 A→B 后不再产出建议，但不抑制 A→C 建议', () {
       final List<StockUnitRecord> units = <StockUnitRecord>[
-        _unit(id: 'box', productId: 'p1', unit: '整箱'),
-        _unit(id: 'bottle', productId: 'p1', unit: '单瓶'),
-        _unit(id: 'can', productId: 'p1', unit: '罐'),
+        _unit(id: 'box', groupId: 'g1', unit: '整箱'),
+        _unit(id: 'bottle', groupId: 'g1', unit: '单瓶'),
+        _unit(id: 'can', groupId: 'g1', unit: '罐'),
       ];
 
       final List<StockUnitPairSuggestion> suggestions = suggestStockUnitPairs(
-        'p1',
+        'g1',
         units,
         excludedPairs: <String>{'box>bottle'},
       );
@@ -80,13 +89,13 @@ void main() {
 
     test('excludedPairs 仅按方向排除，不影响反向建议', () {
       final List<StockUnitRecord> units = <StockUnitRecord>[
-        _unit(id: 'box', productId: 'p1', unit: '整箱'),
-        _unit(id: 'bottle', productId: 'p1', unit: '单瓶'),
+        _unit(id: 'box', groupId: 'g1', unit: '整箱'),
+        _unit(id: 'bottle', groupId: 'g1', unit: '单瓶'),
       ];
 
       expect(
         suggestStockUnitPairs(
-          'p1',
+          'g1',
           units,
           excludedPairs: <String>{'box>bottle'},
         ),
@@ -94,7 +103,7 @@ void main() {
       );
       expect(
         suggestStockUnitPairs(
-          'p1',
+          'g1',
           units,
           excludedPairs: <String>{'bottle>box'},
         ),

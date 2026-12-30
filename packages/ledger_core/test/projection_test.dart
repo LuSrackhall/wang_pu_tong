@@ -42,7 +42,6 @@ Map<String, Object?> _productPayload(
   String name = '测试商品',
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
-  'product_id': 'p-$stockUnitId',
   'barcode': 'SKU-$stockUnitId',
   'name': name,
   'category': '食品',
@@ -58,7 +57,6 @@ Map<String, Object?> _stockUnitCreated(
   String name = '测试商品',
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
-  'product_id': 'p-$stockUnitId',
   'barcode': barcode,
   'name': name,
   'category': '食品',
@@ -83,12 +81,12 @@ Map<String, Object?> _stockUnitPriceUpdated(
 
 Map<String, Object?> _stockPayload(
   String movementId,
-  String productId,
+  String stockUnitId,
   String direction,
   num qty,
 ) => <String, Object?>{
   'movement_id': movementId,
-  'stock_unit_id': productId,
+  'stock_unit_id': stockUnitId,
   'direction': direction,
   'qty': qty,
   'reason': 'test',
@@ -100,13 +98,13 @@ Map<String, Object?> _salePayload(
   required num total,
   String shiftId = 'shift-1',
   String method = 'cash',
-  String productId = 'p1',
+  String stockUnitId = 'p1',
 }) => <String, Object?>{
   'sale_id': saleId,
   'lines': <Object?>[
     <String, Object?>{
-      'product_id': productId,
-      'sku': 'SKU-$productId',
+      'stock_unit_id': stockUnitId,
+      'sku': 'SKU-$stockUnitId',
       'name': '商品',
       'qty': 1,
       'unit_price': total,
@@ -126,14 +124,14 @@ Map<String, Object?> _returnPayload(
   String originalSaleId, {
   required num amount,
   String method = 'cash',
-  String productId = 'p1',
+  String stockUnitId = 'p1',
 }) => <String, Object?>{
   'return_id': returnId,
   'original_sale_id': originalSaleId,
   'lines': <Object?>[
     <String, Object?>{
-      'product_id': productId,
-      'sku': 'SKU-$productId',
+      'stock_unit_id': stockUnitId,
+      'sku': 'SKU-$stockUnitId',
       'name': '商品',
       'qty': 1,
       'unit_price': amount,
@@ -234,10 +232,6 @@ void main() {
       expect(unit.name, '新名称');
       expect(unit.category, '饮料');
       expect(unit.active, isTrue);
-      final product = projection.products.product('p-p1')!;
-      expect(product.name, '新名称');
-      expect(product.category, '饮料');
-      expect(product.active, isTrue);
     });
 
     test('allPriceChanges 按全局 HLC 排序', () {
@@ -706,25 +700,40 @@ void main() {
       'note': '',
     };
 
+    Map<String, Object?> groupJoinedPayload(
+      String stockUnitId,
+      String groupId,
+    ) => <String, Object?>{
+      'stock_unit_id': stockUnitId,
+      'group_id': groupId,
+      'operator_id': 'op-1',
+    };
+
     List<LedgerEvent> lateUnpackEvents({required bool deleteSource}) =>
         <LedgerEvent>[
           _event(
             type: 'stock.unit.created',
-            payload: <String, Object?>{
-              ..._stockUnitCreated('A', barcode: 'SKU-A'),
-              'product_id': 'p-1',
-            },
+            payload: _stockUnitCreated('A', barcode: 'SKU-A'),
             seq: 1,
             at: _base,
           ),
           _event(
             type: 'stock.unit.created',
-            payload: <String, Object?>{
-              ..._stockUnitCreated('B', barcode: 'SKU-B'),
-              'product_id': 'p-1',
-            },
+            payload: _stockUnitCreated('B', barcode: 'SKU-B'),
             seq: 2,
             at: _base.add(const Duration(seconds: 1)),
+          ),
+          _event(
+            type: 'stock.unit.group.joined',
+            payload: groupJoinedPayload('A', 'g-1'),
+            seq: 3,
+            at: _base.add(const Duration(seconds: 2)),
+          ),
+          _event(
+            type: 'stock.unit.group.joined',
+            payload: groupJoinedPayload('B', 'g-1'),
+            seq: 4,
+            at: _base.add(const Duration(seconds: 3)),
           ),
           _event(
             type: 'stock.unit.pair.created',
@@ -734,25 +743,25 @@ void main() {
               'target_stock_unit_id': 'B',
               'operator_id': 'op-1',
             },
-            seq: 3,
-            at: _base.add(const Duration(seconds: 2)),
+            seq: 5,
+            at: _base.add(const Duration(seconds: 4)),
           ),
           _event(
             type: 'stock.moved',
             payload: _stockPayload('m1', 'A', 'in', 10),
-            seq: 4,
-            at: _base.add(const Duration(seconds: 3)),
+            seq: 6,
+            at: _base.add(const Duration(seconds: 5)),
           ),
           _event(
             type: 'stock.unit.deleted',
             payload: deletedPayload(deleteSource ? 'A' : 'B'),
-            seq: 5,
+            seq: 7,
             at: _base.add(const Duration(seconds: 100)),
           ),
           _event(
             type: 'stock.unpacked',
             payload: unpackedPayload('unpack-late', 'A', 'B'),
-            seq: 6,
+            seq: 8,
             at: _base.add(const Duration(seconds: 200)),
           ),
         ];
@@ -785,21 +794,27 @@ void main() {
       final events = <LedgerEvent>[
         _event(
           type: 'stock.unit.created',
-          payload: <String, Object?>{
-            ..._stockUnitCreated('A', barcode: 'SKU-A'),
-            'product_id': 'p-1',
-          },
+          payload: _stockUnitCreated('A', barcode: 'SKU-A'),
           seq: 1,
           at: _base,
         ),
         _event(
           type: 'stock.unit.created',
-          payload: <String, Object?>{
-            ..._stockUnitCreated('B', barcode: 'SKU-B'),
-            'product_id': 'p-1',
-          },
+          payload: _stockUnitCreated('B', barcode: 'SKU-B'),
           seq: 2,
           at: _base.add(const Duration(seconds: 1)),
+        ),
+        _event(
+          type: 'stock.unit.group.joined',
+          payload: groupJoinedPayload('A', 'g-1'),
+          seq: 3,
+          at: _base.add(const Duration(seconds: 2)),
+        ),
+        _event(
+          type: 'stock.unit.group.joined',
+          payload: groupJoinedPayload('B', 'g-1'),
+          seq: 4,
+          at: _base.add(const Duration(seconds: 3)),
         ),
         _event(
           type: 'stock.unit.pair.created',
@@ -809,25 +824,25 @@ void main() {
             'target_stock_unit_id': 'B',
             'operator_id': 'op-1',
           },
-          seq: 3,
-          at: _base.add(const Duration(seconds: 2)),
-        ),
-        _event(
-          type: 'stock.moved',
-          payload: _stockPayload('m1', 'A', 'in', 10),
-          seq: 4,
-          at: _base.add(const Duration(seconds: 3)),
-        ),
-        _event(
-          type: 'stock.unpacked',
-          payload: unpackedPayload('unpack-early', 'A', 'B'),
           seq: 5,
           at: _base.add(const Duration(seconds: 4)),
         ),
         _event(
+          type: 'stock.moved',
+          payload: _stockPayload('m1', 'A', 'in', 10),
+          seq: 6,
+          at: _base.add(const Duration(seconds: 5)),
+        ),
+        _event(
+          type: 'stock.unpacked',
+          payload: unpackedPayload('unpack-early', 'A', 'B'),
+          seq: 7,
+          at: _base.add(const Duration(seconds: 6)),
+        ),
+        _event(
           type: 'stock.unit.deleted',
           payload: deletedPayload('A'),
-          seq: 6,
+          seq: 8,
           at: _base.add(const Duration(seconds: 100)),
         ),
       ];

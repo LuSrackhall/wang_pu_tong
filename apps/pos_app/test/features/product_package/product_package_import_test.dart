@@ -177,7 +177,7 @@ void main() {
       service.confirmImport(preview);
 
       final product = repository.listStockUnits().single;
-      expect(product.productId, existing.productId);
+      expect(product.stockUnitId, existing.stockUnitId);
       expect(product.priceCents, 1000);
       expect(product.name, '可口可乐 500ml');
 
@@ -256,7 +256,7 @@ void main() {
         throwsA(isA<ArgumentError>()),
       );
       expect(store.count(), beforeCount);
-      expect(repository.listProducts(), isEmpty);
+      expect(repository.listStockUnits(), isEmpty);
     });
 
     test('重复导入同一内容幂等返回新增 0、全重复', () {
@@ -325,8 +325,8 @@ void main() {
       final result = service.confirmImport(preview);
       expect(result.createdCount, 0);
       expect(result.duplicateSkipCount, 1);
-      expect(repository.listProducts(), hasLength(1));
-      expect(repository.listProducts().single.name, '并发建档');
+      expect(repository.listStockUnits(), hasLength(1));
+      expect(repository.listStockUnits().single.name, '并发建档');
     });
 
     test('错误行不阻断其它行导入并计入错误 W', () {
@@ -344,7 +344,7 @@ void main() {
       expect(result.errorCount, 1);
       expect(result.errorLines, hasLength(1));
       expect(result.errorLines.single.lineNumber, 3);
-      expect(repository.listProducts(), hasLength(1));
+      expect(repository.listStockUnits(), hasLength(1));
     });
 
     test('import_batches 全字段落库并可 importBatches() 查询', () {

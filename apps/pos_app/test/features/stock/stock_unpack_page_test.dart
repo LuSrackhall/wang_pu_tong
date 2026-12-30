@@ -50,25 +50,24 @@ void main() {
     String sourceUnit = '箱',
     String targetUnit = '瓶',
   }) {
-    final product = products.createProduct(
-      sku: 'SKU-001',
-      name: productName,
-      category: '饮料',
-      unit: '瓶',
-      initialPrice: Money.fromYuan(3.5),
-    );
     final source = stock.createStockUnit(
-      productId: product.productId,
       barcode: sourceBarcode,
       unit: sourceUnit,
       priceCents: 3500,
+      name: productName,
+      category: '饮料',
     );
     final target = stock.createStockUnit(
-      productId: product.productId,
       barcode: targetBarcode,
       unit: targetUnit,
       priceCents: 350,
+      name: productName,
+      category: '饮料',
     );
+    stock.createStockUnitGroup(<String>[
+      source.stockUnitId,
+      target.stockUnitId,
+    ]);
     stock.createStockUnitPair(
       sourceStockUnitId: source.stockUnitId,
       targetStockUnitId: target.stockUnitId,
@@ -275,8 +274,45 @@ void main() {
   testWidgets('源/目标双归一化：移除目标配对及停用选中源均无 DropdownButton 断言', (
     WidgetTester tester,
   ) async {
-    final pair = createPair();
-    await pumpPage(tester, pair.source.stockUnitId);
+    final source = stock.createStockUnit(
+      barcode: 'BC-BOX',
+      unit: '箱',
+      priceCents: 3500,
+      name: '可口可乐',
+      category: '饮料',
+    );
+    final target = stock.createStockUnit(
+      barcode: 'BC-BOTTLE',
+      unit: '瓶',
+      priceCents: 350,
+      name: '可口可乐',
+      category: '饮料',
+    );
+    final second = stock.createStockUnit(
+      barcode: 'BC-CAN',
+      unit: '罐',
+      priceCents: 350,
+      name: '可口可乐',
+      category: '饮料',
+    );
+    stock.createStockUnitGroup(<String>[
+      source.stockUnitId,
+      target.stockUnitId,
+      second.stockUnitId,
+    ]);
+    stock.createStockUnitPair(
+      sourceStockUnitId: source.stockUnitId,
+      targetStockUnitId: target.stockUnitId,
+    );
+    stock.recordMovement(
+      stockUnitId: source.stockUnitId,
+      direction: StockDirection.inbound,
+      qty: 2,
+      operatorId: '店员',
+      authorizedBy: '店长',
+      authorizationCode: '8888',
+    );
+    await pumpPage(tester, source.stockUnitId);
     await tester.tap(
       find.byKey(const ValueKey<String>('stock-unpack-target-field')),
     );
@@ -286,7 +322,7 @@ void main() {
 
     stock.removeStockUnitPair(pairId: stock.listStockUnitPairs().single.pairId);
     await tester.pumpWidget(const SizedBox.shrink());
-    await pumpPage(tester, pair.source.stockUnitId);
+    await pumpPage(tester, source.stockUnitId);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(
@@ -307,18 +343,12 @@ void main() {
     );
 
     stock.createStockUnitPair(
-      sourceStockUnitId: pair.source.stockUnitId,
-      targetStockUnitId: pair.target.stockUnitId,
-    );
-    final second = stock.createStockUnit(
-      productId: pair.source.productId,
-      barcode: 'BC-CAN',
-      unit: '罐',
-      priceCents: 350,
+      sourceStockUnitId: source.stockUnitId,
+      targetStockUnitId: target.stockUnitId,
     );
     stock.createStockUnitPair(
       sourceStockUnitId: second.stockUnitId,
-      targetStockUnitId: pair.target.stockUnitId,
+      targetStockUnitId: target.stockUnitId,
     );
     await tester.pumpWidget(const SizedBox.shrink());
     await pumpPage(tester, second.stockUnitId);
@@ -331,7 +361,7 @@ void main() {
     await tester.pumpAndSettle();
 
     stock.deactivateStockUnit(second.stockUnitId);
-    await pumpPage(tester, pair.source.stockUnitId);
+    await pumpPage(tester, source.stockUnitId);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
@@ -348,23 +378,32 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final otherBox = stock.createStockUnit(
-      productId: otherProduct.productId,
       barcode: 'BC-SPRITE-BOX',
       unit: '条',
       priceCents: 3500,
+      name: '雪碧',
+      category: '饮料',
     );
     final otherTarget = stock.createStockUnit(
-      productId: otherProduct.productId,
       barcode: 'BC-SPRITE-CAN',
       unit: '罐',
       priceCents: 350,
+      name: '雪碧',
+      category: '饮料',
     );
     final unpaired = stock.createStockUnit(
-      productId: otherProduct.productId,
       barcode: 'BC-SPRITE-BAG',
       unit: '袋',
       priceCents: 350,
+      name: '雪碧',
+      category: '饮料',
     );
+    stock.createStockUnitGroup(<String>[
+      otherProduct.stockUnitId,
+      otherBox.stockUnitId,
+      otherTarget.stockUnitId,
+      unpaired.stockUnitId,
+    ]);
     stock.createStockUnitPair(
       sourceStockUnitId: otherBox.stockUnitId,
       targetStockUnitId: otherTarget.stockUnitId,

@@ -33,7 +33,7 @@ class ProductEditorPage extends ConsumerStatefulWidget {
     this.initialSku,
   });
 
-  final ProductRecord? product;
+  final StockUnitRecord? product;
   final StockUnitRecord? stockUnit;
   final BarcodeScanWidgetBuilder? barcodeScanBuilder;
   final String? initialSku;
@@ -58,8 +58,8 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
 
   bool get _isEditing => widget.stockUnit != null || widget.product != null;
 
-  String get _productIdForEdit =>
-      widget.stockUnit?.productId ?? widget.product!.productId;
+  String get _identityForEdit =>
+      widget.stockUnit?.stockUnitId ?? widget.product!.stockUnitId;
 
   @override
   void initState() {
@@ -297,7 +297,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                           .push<Object?>(
                             MaterialPageRoute<Object?>(
                               builder: (_) =>
-                                  StockUnitPage(productId: _productIdForEdit),
+                                  StockUnitPage(stockUnitId: _identityForEdit),
                             ),
                           );
                       if (!context.mounted) {
@@ -321,7 +321,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                   ),
                 ],
               ),
-              _EditorStockUnitList(productId: _productIdForEdit),
+              _EditorStockUnitList(groupIdOrStockUnitId: _identityForEdit),
             ],
             const SizedBox(height: 24),
             FilledButton(
@@ -336,11 +336,18 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
   }
 
   Future<void> _openLinkExistingSpecs(BuildContext context) async {
-    final List<StockUnitRecord> units =
-        (await ref.read(productRepositoryProvider.future))
-            .listStockUnits()
-            .where((StockUnitRecord u) => u.productId == _productIdForEdit)
-            .toList(growable: false);
+    final ProductRepository repository = await ref.read(
+      productRepositoryProvider.future,
+    );
+    final String? groupId = repository.stockUnit(_identityForEdit)?.groupId;
+    final List<StockUnitRecord> units = repository
+        .listStockUnits()
+        .where(
+          (StockUnitRecord unit) => groupId != null
+              ? unit.groupId == groupId
+              : unit.stockUnitId == _identityForEdit,
+        )
+        .toList(growable: false);
     if (!context.mounted) {
       return;
     }
@@ -508,17 +515,7 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
       if (_isEditing) {
         final String newBarcode = _skuController.text.trim();
         final String newUnit = _unitController.text.trim();
-        StockUnitRecord? currentUnit = widget.stockUnit;
-        if (currentUnit == null) {
-          final units = (await ref.read(productRepositoryProvider.future))
-              .listStockUnits()
-              .where((StockUnitRecord u) => u.productId == _productIdForEdit)
-              .toList(growable: false);
-          currentUnit = units.isEmpty ? null : units.first;
-          if (!mounted) {
-            return;
-          }
-        }
+        final StockUnitRecord? currentUnit = widget.stockUnit ?? widget.product;
         if (currentUnit != null &&
             (newBarcode != currentUnit.barcode ||
                 newUnit != currentUnit.unit ||
@@ -536,8 +533,8 @@ class _ProductEditorPageState extends ConsumerState<ProductEditorPage> {
                 )?.cents,
               );
         }
-        await controller.updateProduct(
-          productId: _productIdForEdit,
+        await controller.updateStockUnit(
+          stockUnitId: _identityForEdit,
           name: _nameController.text,
           category: _categoryController.text,
         );
@@ -704,14 +701,14 @@ class _JoinGroupCandidates extends ConsumerWidget {
 }
 
 class _EditorStockUnitList extends ConsumerWidget {
-  const _EditorStockUnitList({required this.productId});
+  const _EditorStockUnitList({required this.groupIdOrStockUnitId});
 
-  final String productId;
+  final String groupIdOrStockUnitId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AsyncValue<List<StockUnitRecord>> units = ref.watch(
-      stockUnitsProvider(productId),
+      stockUnitsProvider(groupIdOrStockUnitId),
     );
     return units.when(
       loading: () => const Padding(

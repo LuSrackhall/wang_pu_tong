@@ -101,13 +101,12 @@ void main() {
     expect(find.text('在售'), findsOneWidget);
     expect(find.text('¥3.50'), findsOneWidget);
 
-    final productId = repository.listProducts().single.productId;
+    final String productStockUnitId = repository
+        .listStockUnits()
+        .single
+        .stockUnitId;
     await tester.tap(
-      find.byKey(
-        ValueKey<String>(
-          'product-tile-${repository.listStockUnits().single.stockUnitId}',
-        ),
-      ),
+      find.byKey(ValueKey<String>('product-tile-$productStockUnitId')),
     );
     await tester.pumpAndSettle();
 
@@ -194,7 +193,7 @@ void main() {
     expect(eventTypes, contains('stock.unit.deactivated'));
     expect(eventTypes, contains('stock.unit.updated'));
     expect(eventTypes, isNot(contains('price.changed')));
-    expect(repository.priceHistory(productId).single.operatorId, '王五');
+    expect(repository.priceHistory(productStockUnitId).single.operatorId, '王五');
   });
 
   testWidgets('新建商品表单校验必填项', (WidgetTester tester) async {
@@ -294,11 +293,15 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final box = stockRepository.createStockUnit(
-      productId: primary.productId,
       barcode: 'SKU-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
+    stockRepository.createStockUnitGroup(<String>[
+      primary.stockUnitId,
+      box.stockUnitId,
+    ]);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -310,10 +313,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          home: ProductDetailPage(
-            productId: primary.productId,
-            stockUnitId: box.stockUnitId,
-          ),
+          home: ProductDetailPage(stockUnitId: box.stockUnitId),
         ),
       ),
     );
@@ -352,11 +352,15 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final box = stockRepository.createStockUnit(
-      productId: primary.productId,
       barcode: 'SKU-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
+    stockRepository.createStockUnitGroup(<String>[
+      primary.stockUnitId,
+      box.stockUnitId,
+    ]);
 
     await pumpProductsPage(tester);
     await tester.tap(
@@ -397,11 +401,15 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final box = stockRepository.createStockUnit(
-      productId: primary.productId,
       barcode: 'SKU-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
+    stockRepository.createStockUnitGroup(<String>[
+      primary.stockUnitId,
+      box.stockUnitId,
+    ]);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -413,10 +421,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          home: ProductDetailPage(
-            productId: primary.productId,
-            stockUnitId: box.stockUnitId,
-          ),
+          home: ProductDetailPage(stockUnitId: box.stockUnitId),
         ),
       ),
     );

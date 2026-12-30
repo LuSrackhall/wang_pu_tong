@@ -12,21 +12,16 @@ import 'product_editor_page.dart';
 import 'product_formatters.dart';
 import 'widgets/price_change_dialog.dart';
 
-/// 商品详情页：资料、启停、改价与价格历史。
+/// 可售商品详情页：资料、启停、改价与价格历史。
 class ProductDetailPage extends ConsumerWidget {
-  const ProductDetailPage({
-    super.key,
-    required this.productId,
-    required this.stockUnitId,
-  });
+  const ProductDetailPage({super.key, required this.stockUnitId});
 
-  final String productId;
   final String stockUnitId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AsyncValue<ProductDetail?> detail = ref.watch(
-      productDetailProvider(productId),
+      productDetailProvider(stockUnitId),
     );
 
     return Scaffold(
@@ -55,9 +50,10 @@ class _ProductDetailBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ProductRecord product = detail.product;
+    final StockUnitRecord product = detail.product;
+    final String memberKey = product.groupId ?? stockUnitId;
     final List<StockUnitRecord> stockUnits =
-        ref.watch(stockUnitsProvider(product.productId)).value ??
+        ref.watch(stockUnitsProvider(memberKey)).value ??
         const <StockUnitRecord>[];
     StockUnitRecord? currentUnit;
     for (final StockUnitRecord unit in stockUnits) {
@@ -124,8 +120,7 @@ class _ProductDetailBody extends ConsumerWidget {
                 final Object? result = await Navigator.of(context)
                     .push<Object?>(
                       MaterialPageRoute<Object?>(
-                        builder: (_) =>
-                            StockUnitPage(productId: product.productId),
+                        builder: (_) => StockUnitPage(stockUnitId: stockUnitId),
                       ),
                     );
                 if (!context.mounted) {
@@ -142,7 +137,7 @@ class _ProductDetailBody extends ConsumerWidget {
           ],
         ),
         _StockUnitSummary(
-          productId: product.productId,
+          groupIdOrStockUnitId: memberKey,
           currentStockUnitId: stockUnitId,
         ),
         const SizedBox(height: 24),
@@ -208,8 +203,10 @@ class _ProductDetailBody extends ConsumerWidget {
       );
       ref.invalidate(stockProvider);
       ref.invalidate(productCatalogProvider);
-      ref.invalidate(stockUnitsProvider(currentUnit.productId));
-      ref.invalidate(productDetailProvider(currentUnit.productId));
+      ref.invalidate(
+        stockUnitsProvider(currentUnit.groupId ?? currentUnit.stockUnitId),
+      );
+      ref.invalidate(productDetailProvider(currentUnit.stockUnitId));
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
@@ -236,8 +233,10 @@ class _ProductDetailBody extends ConsumerWidget {
     );
     ref.invalidate(productCatalogProvider);
     ref.invalidate(stockProvider);
-    ref.invalidate(stockUnitsProvider(detail.product.productId));
-    ref.invalidate(productDetailProvider(detail.product.productId));
+    ref.invalidate(
+      stockUnitsProvider(detail.product.groupId ?? detail.product.stockUnitId),
+    );
+    ref.invalidate(productDetailProvider(detail.product.stockUnitId));
     if (result == stockUnitProductDeletedRouteResult &&
         context.mounted &&
         Navigator.of(context).canPop()) {
@@ -274,17 +273,17 @@ class _InfoRow extends StatelessWidget {
 
 class _StockUnitSummary extends ConsumerWidget {
   const _StockUnitSummary({
-    required this.productId,
+    required this.groupIdOrStockUnitId,
     required this.currentStockUnitId,
   });
 
-  final String productId;
-  final String? currentStockUnitId;
+  final String groupIdOrStockUnitId;
+  final String currentStockUnitId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AsyncValue<List<StockUnitRecord>> units = ref.watch(
-      stockUnitsProvider(productId),
+      stockUnitsProvider(groupIdOrStockUnitId),
     );
     final ColorScheme colors = Theme.of(context).colorScheme;
     return units.when(
@@ -372,7 +371,7 @@ class _StockUnitSummary extends ConsumerWidget {
         await controller.deactivateStockUnit(unit.stockUnitId, reason: '手动停用');
       }
       ref.invalidate(productCatalogProvider);
-      ref.invalidate(productDetailProvider(productId));
+      ref.invalidate(productDetailProvider(currentStockUnitId));
     } on Object catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(

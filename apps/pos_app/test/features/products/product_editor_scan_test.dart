@@ -28,7 +28,6 @@ void _appendHistoricalDuplicate(SqliteEventStore store, String sku) {
     deviceId: 'device-test',
     type: 'stock.unit.created',
     payload: <String, Object?>{
-      'product_id': newEventId(),
       'barcode': sku,
       'stock_unit_id': newEventId(),
       'name': '历史重复商品',

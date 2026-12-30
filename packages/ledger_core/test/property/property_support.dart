@@ -67,7 +67,6 @@ GeneratedEventSet generateEventSet(int seed) {
       final initialPrice = 100 + random.nextInt(1901);
       add('stock.unit.created', <String, Object?>{
         'stock_unit_id': stockUnitId,
-        'product_id': 'prod-$deviceIndex-$productIndex',
         'barcode': 'SKU-$deviceIndex-$productIndex',
         'name': '属性商品 $deviceIndex-$productIndex',
         'category': 'property',
@@ -96,16 +95,15 @@ GeneratedEventSet generateEventSet(int seed) {
         final lines = <Map<String, Object?>>[];
         var total = 0;
         for (var lineIndex = 0; lineIndex < lineCount; lineIndex++) {
-          final productId = random.pick(stockUnitIds);
+          final stockUnitId = random.pick(stockUnitIds);
           final qty = 1 + random.nextInt(3);
           final unitPrice = 100 + random.nextInt(1901);
           final discount = random.nextInt(50);
           total += qty * unitPrice - discount;
           lines.add(<String, Object?>{
-            'product_id': 'prod-$productId',
-            'stock_unit_id': productId,
-            'sku': 'SKU-$productId',
-            'name': '属性商品 $productId',
+            'stock_unit_id': stockUnitId,
+            'sku': 'SKU-$stockUnitId',
+            'name': '属性商品 $stockUnitId',
             'qty': qty,
             'unit_price': unitPrice,
             'discount': discount,
@@ -140,7 +138,7 @@ GeneratedEventSet generateEventSet(int seed) {
         });
       } else if (roll < 80 && saleIds.isNotEmpty) {
         final originalSaleId = random.pick(saleIds);
-        final productId = random.pick(stockUnitIds);
+        final stockUnitId = random.pick(stockUnitIds);
         final qty = 1 + random.nextInt(2);
         final unitPrice = 100 + random.nextInt(1901);
         add('return.committed', <String, Object?>{
@@ -148,10 +146,9 @@ GeneratedEventSet generateEventSet(int seed) {
           'original_sale_id': originalSaleId,
           'lines': <Map<String, Object?>>[
             <String, Object?>{
-              'product_id': 'prod-$productId',
-              'stock_unit_id': productId,
-              'sku': 'SKU-$productId',
-              'name': '属性商品 $productId',
+              'stock_unit_id': stockUnitId,
+              'sku': 'SKU-$stockUnitId',
+              'name': '属性商品 $stockUnitId',
               'qty': qty,
               'unit_price': unitPrice,
               'discount': 0,

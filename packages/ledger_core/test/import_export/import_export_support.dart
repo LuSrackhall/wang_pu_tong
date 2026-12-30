@@ -49,7 +49,6 @@ List<LedgerEvent> buildDemoEvents() {
       type: 'stock.unit.created',
       payload: <String, Object?>{
         'stock_unit_id': 'stock-unit-1',
-        'product_id': 'product-1',
         'barcode': 'SKU-1',
         'name': '测试商品',
         'category': 'test',
@@ -78,7 +77,7 @@ List<LedgerEvent> buildDemoEvents() {
         'sale_id': 'sale-1',
         'lines': <Map<String, Object?>>[
           <String, Object?>{
-            'product_id': 'product-1',
+            'stock_unit_id': 'stock-unit-1',
             'sku': 'SKU-1',
             'name': '测试商品',
             'qty': 2,

@@ -21,7 +21,7 @@ final class CheckoutState {
   final CartDraft cart;
   final List<CartDraft> heldOrders;
 
-  /// 商品 ID → 当前投影库存；用于收银时提示库存不足。
+  /// 库存单位 ID → 当前投影库存；用于收银时提示库存不足。
   final Map<String, num> stockByStockUnit;
 
   /// 该行数量超过当前库存：结账会被拒绝（库存不足，请先拆箱），界面提示。
@@ -133,21 +133,18 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     );
   }
 
-  /// 把商品加入当前购物车：只认该商品名下的库存单位，无库存单位不加入。
-  Future<void> addProduct(ProductRecord product) async {
+  /// 把可售商品加入当前购物车：以 stockUnitId 为行级身份合行，同款关系只记 groupId。
+  Future<void> addProduct(String stockUnitId) async {
     final repository = await _repository();
-    final List<StockUnitRecord> units = repository
-        .listStockUnits()
-        .where((StockUnitRecord unit) => unit.productId == product.productId)
-        .toList(growable: false);
-    if (units.isEmpty) {
+    final StockUnitRecord? unit = repository.stockUnit(stockUnitId);
+    if (unit == null) {
       return;
     }
-    await addStockUnit(units.first);
+    await addStockUnit(unit);
   }
 
   /// 修改某行数量；数量不大于 0 时删除该行。
-  Future<void> setQty(String productId, num qty) async {
+  Future<void> setQty(String stockUnitId, num qty) async {
     final repository = await _repository();
     final current = _current;
     if (current == null) {
@@ -155,7 +152,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     }
     final lines = <CheckoutLine>[
       for (final line in current.cart.lines)
-        if (line.productId != productId)
+        if (line.stockUnitId != stockUnitId)
           line
         else if (qty > 0)
           line.withQty(qty),
@@ -173,14 +170,14 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     );
   }
 
-  Future<void> removeLine(String productId) => setQty(productId, 0);
+  Future<void> removeLine(String stockUnitId) => setQty(stockUnitId, 0);
 
   /// 本单优惠价：仅老板角色可发起，且必须通过管理授权码校验并记录授权人。
   ///
   /// 只改本单当前行的成交价（随 sale.committed 的 price_override 留痕），
   /// 不修改可售商品售价，也不产生改价事件。
   Future<void> overridePrice({
-    required String productId,
+    required String stockUnitId,
     required Money newPrice,
     required String operatorId,
     required String authorizationCode,
@@ -199,7 +196,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     if (current == null) {
       return;
     }
-    final line = current.cart.lineFor(productId);
+    final line = current.cart.lineFor(stockUnitId);
     if (line == null) {
       throw CheckoutException('商品不在购物车中');
     }
@@ -212,7 +209,7 @@ class CheckoutController extends AsyncNotifier<CheckoutState> {
     }
     final lines = <CheckoutLine>[
       for (final item in current.cart.lines)
-        if (item.productId == productId)
+        if (item.stockUnitId == stockUnitId)
           item.withPrice(newPrice: newPrice, authorizedBy: operator)
         else
           item,

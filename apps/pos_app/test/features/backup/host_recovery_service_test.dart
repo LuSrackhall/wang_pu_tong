@@ -52,7 +52,7 @@ class _FakeBackupFileService implements BackupFileService {
 
 Map<String, Object?> _movementPayload(int index) => <String, Object?>{
   'movement_id': 'movement-$index',
-  'stock_unit_id': 'product-1',
+  'stock_unit_id': 'stock-unit-1',
   'direction': 'in',
   'qty': index + 1,
   'reason': 'test',
@@ -60,7 +60,6 @@ Map<String, Object?> _movementPayload(int index) => <String, Object?>{
 };
 
 Map<String, Object?> _productPayload() => <String, Object?>{
-  'product_id': 'product-1',
   'barcode': 'SKU-1',
   'stock_unit_id': 'stock-unit-1',
   'name': '可乐',

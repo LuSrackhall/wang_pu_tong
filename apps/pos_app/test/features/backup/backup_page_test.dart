@@ -51,24 +51,24 @@ class _FakeBackupFileService implements BackupFileService {
 
 Map<String, Object?> _movementPayload(int index) => <String, Object?>{
   'movement_id': 'movement-$index',
-  'stock_unit_id': 'product-1',
+  'stock_unit_id': 'su-1',
   'direction': 'in',
   'qty': index + 1,
   'reason': 'test',
   'reference': 'ref-$index',
 };
 
-Map<String, Object?> _productPayload({String productId = 'product-1'}) =>
-    <String, Object?>{
-      'product_id': productId,
-      'stock_unit_id': 'stock-unit-$productId',
-      'barcode': 'SKU-$productId',
-      'name': '可乐',
-      'category': '饮料',
-      'unit': '瓶',
-      'price_cents': 350,
-      'operator_id': 'operator-1',
-    };
+Map<String, Object?> _stockUnitCreatedPayload({
+  String stockUnitId = 'stock-unit-1',
+}) => <String, Object?>{
+  'stock_unit_id': stockUnitId,
+  'barcode': 'SKU-$stockUnitId',
+  'name': '可乐',
+  'category': '饮料',
+  'unit': '瓶',
+  'price_cents': 350,
+  'operator_id': 'operator-1',
+};
 
 Map<String, Object?> _shiftOpenPayload({String shiftId = 'shift-1'}) =>
     <String, Object?>{
@@ -82,8 +82,8 @@ Map<String, Object?> _salePayload({String saleId = 'sale-1'}) =>
       'sale_id': saleId,
       'lines': <Object?>[
         <String, Object?>{
-          'product_id': 'product-1',
-          'sku': 'SKU-product-1',
+          'stock_unit_id': 'stock-unit-1',
+          'sku': 'SKU-stock-unit-1',
           'name': '可乐',
           'qty': 1,
           'unit_price': 3.5,
@@ -2512,7 +2512,7 @@ void main() {
       storeId: 'store-1',
       deviceId: 'device-a',
       type: 'stock.unit.created',
-      payload: _productPayload(),
+      payload: _stockUnitCreatedPayload(),
     );
     store.appendNew(
       storeId: 'store-1',

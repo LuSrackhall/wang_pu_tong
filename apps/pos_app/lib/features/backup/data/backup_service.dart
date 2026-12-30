@@ -121,7 +121,7 @@ class BackupService {
       from: from,
       to: to,
       encrypted: encrypted,
-      productCount: projection?.products.products.length ?? 0,
+      productCount: projection?.stockUnits.stockUnits.length ?? 0,
       orderCount: projection?.sales.sales.length ?? 0,
       shiftCount: projection?.shifts.shifts.length ?? 0,
     );

@@ -179,7 +179,7 @@ void main() {
             'sale_id': 'sale-x',
             'lines': <Object?>[
               <String, Object?>{
-                'product_id': 'product-1',
+                'stock_unit_id': 'stock-unit-1',
                 'sku': 'SKU-1',
                 'name': '测试商品',
                 'qty': 1,
@@ -212,7 +212,7 @@ void main() {
             'original_sale_id': 'missing-sale',
             'lines': <Object?>[
               <String, Object?>{
-                'product_id': 'product-1',
+                'stock_unit_id': 'stock-unit-1',
                 'sku': 'SKU-1',
                 'name': '测试商品',
                 'qty': 1,

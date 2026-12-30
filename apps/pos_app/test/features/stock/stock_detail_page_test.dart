@@ -193,17 +193,24 @@ void main() {
   testWidgets('库存详情显示拆箱单列表', (WidgetTester tester) async {
     final product = createProduct();
     final source = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
+      category: '饮料',
     );
     final target = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOTTLE',
       unit: '瓶',
       priceCents: 350,
+      name: '可口可乐',
+      category: '饮料',
     );
+    stock.createStockUnitGroup(<String>[
+      product.stockUnitId,
+      source.stockUnitId,
+      target.stockUnitId,
+    ]);
     stock.createStockUnitPair(
       sourceStockUnitId: source.stockUnitId,
       targetStockUnitId: target.stockUnitId,
@@ -239,23 +246,32 @@ void main() {
   testWidgets('库存详情仅展示本规格冲突提示且无冲突拆箱单', (WidgetTester tester) async {
     final product = createProduct();
     final source = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
+      category: '饮料',
     );
     final target = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOTTLE',
       unit: '瓶',
       priceCents: 350,
+      name: '可口可乐',
+      category: '饮料',
     );
     final otherTarget = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-CAN',
       unit: '罐',
       priceCents: 350,
+      name: '可口可乐',
+      category: '饮料',
     );
+    stock.createStockUnitGroup(<String>[
+      product.stockUnitId,
+      source.stockUnitId,
+      target.stockUnitId,
+      otherTarget.stockUnitId,
+    ]);
     stock.createStockUnitPair(
       sourceStockUnitId: source.stockUnitId,
       targetStockUnitId: target.stockUnitId,

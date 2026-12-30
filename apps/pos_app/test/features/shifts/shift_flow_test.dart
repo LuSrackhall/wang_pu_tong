@@ -58,10 +58,7 @@ void main() {
     );
 
     final draft = checkout.createDraft();
-    final stockUnit = products
-        .listStockUnits()
-        .where((StockUnitRecord unit) => unit.productId == product.productId)
-        .single;
+    final stockUnit = products.stockUnit(product.stockUnitId)!;
     final populated = draft.copyWith(
       lines: <CheckoutLine>[CheckoutLine.fromStockUnit(stockUnit, qty: 2)],
     );
@@ -111,7 +108,7 @@ void main() {
         'sale_id': 'legacy-sale',
         'lines': <Object?>[
           <String, Object?>{
-            'product_id': 'p1',
+            'stock_unit_id': 'p1',
             'sku': 'SKU-1',
             'name': '商品',
             'qty': 1,

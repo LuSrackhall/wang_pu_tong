@@ -141,7 +141,7 @@ void main() {
     final draft = checkoutRepository.createDraft().copyWith(
       lines: <CheckoutLine>[
         const CheckoutLine(
-          productId: 'p1',
+          stockUnitId: 'p1',
           sku: 'SKU-1',
           name: '可口可乐',
           qty: 1,

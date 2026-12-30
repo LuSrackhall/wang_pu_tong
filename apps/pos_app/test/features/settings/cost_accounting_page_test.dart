@@ -3,25 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sqlite/ledger_sqlite.dart';
-import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/settings/cost_accounting_page.dart';
 import 'package:pos_app/features/stock/data/stock_repository.dart';
 import 'package:pos_app/features/stock/data/stock_repository_provider.dart';
 
 void main() {
   late SqliteEventStore store;
-  late ProductRepository products;
   late StockRepository stock;
 
   setUp(() {
     store = SqliteEventStore(openInMemoryLedgerDatabase());
-    products = ProductRepository(
-      eventStore: store,
-      projectionStore: SqliteProjectionStore(store),
-      storeId: 'store-test',
-      deviceId: 'device-test',
-      clock: () => DateTime.utc(2026, 1, 2, 3, 4),
-    );
     stock = StockRepository(
       eventStore: store,
       projectionStore: SqliteProjectionStore(store),
@@ -62,18 +53,12 @@ void main() {
   testWidgets('开启后显示 total_paid_cents 汇总与按库存单位简单平均', (
     WidgetTester tester,
   ) async {
-    final product = products.createProduct(
-      sku: 'SKU-001',
-      name: '可口可乐',
-      category: '饮料',
-      unit: '瓶',
-      initialPrice: Money.fromYuan(3.5),
-    );
     final unit = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-001',
       unit: '瓶',
       priceCents: 350,
+      name: '可口可乐',
+      category: '饮料',
     );
     stock.recordPurchase(
       lines: <PurchaseLine>[

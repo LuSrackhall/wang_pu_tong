@@ -198,7 +198,7 @@ void main() {
       }
       final String serialized = export.json;
       for (final String forbidden in <String>[
-        'product_id',
+        'stock_unit_id',
         'event_id',
         'hlc',
         'created_at',

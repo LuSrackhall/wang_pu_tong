@@ -34,7 +34,7 @@ class StockDetailPage extends ConsumerWidget {
         ref.watch(stockProvider).value ?? const <StockItem>[];
 
     return Scaffold(
-      appBar: AppBar(title: Text(item.value?.product.name ?? '库存详情')),
+      appBar: AppBar(title: Text(item.value?.stockUnit.name ?? '库存详情')),
       body: item.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (Object error, StackTrace stackTrace) => Center(
@@ -159,7 +159,7 @@ class StockDetailPage extends ConsumerWidget {
                                   in records.reversed)
                                 _StockUnpackCard(
                                   record: record,
-                                  productName: value.product.name,
+                                  productName: value.stockUnit.name,
                                   sourceLabel: _stockUnitLabel(
                                     stockItems,
                                     record.sourceStockUnitId,
@@ -200,7 +200,6 @@ class _StockSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ProductRecord product = item.product;
     final StockUnitRecord stockUnit = item.stockUnit;
     return Card(
       child: Padding(
@@ -209,7 +208,7 @@ class _StockSummaryCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
-              product.name.isEmpty ? '未命名商品' : product.name,
+              stockUnit.name.isEmpty ? '未命名商品' : stockUnit.name,
               style: Theme.of(context).textTheme.headlineSmall,
             ),
             const SizedBox(height: 8),

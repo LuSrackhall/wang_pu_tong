@@ -155,7 +155,7 @@ void main() {
     clientLedger.restoreSnapshot(wiring.snapshot());
     clientLedger.appendBatch(wiring.tailEvents());
 
-    expect(clientLedger.currentVector()[wiring.remoteDeviceId], 6);
+    expect(clientLedger.currentVector()[wiring.remoteDeviceId], 7);
 
     final items = await container.read(stockProvider.future);
     expect(
@@ -201,7 +201,7 @@ class _WiringFixture {
 
   final SqliteEventStore eventStore;
   final String remoteDeviceId = 'remote-device';
-  final String productId = 'prod-water';
+  final String groupId = 'group-water';
   final String sourceId = 'su-case';
   final String bottleId = 'su-bottle';
   final String pairId = 'pair-case-bottle';
@@ -217,7 +217,6 @@ class _WiringFixture {
       type: LedgerEventType.stockUnitCreated.wireName,
       payload: <String, Object?>{
         'stock_unit_id': sourceId,
-        'product_id': productId,
         'name': '矿泉水',
         'category': '饮品',
         'barcode': 'barcode-case',
@@ -226,6 +225,17 @@ class _WiringFixture {
         'operator_id': 'tester',
       },
       now: _origin,
+    );
+    eventStore.appendNew(
+      storeId: 'store-wiring',
+      deviceId: 'client-device',
+      type: LedgerEventType.stockUnitGroupJoined.wireName,
+      payload: <String, Object?>{
+        'stock_unit_id': sourceId,
+        'group_id': groupId,
+        'operator_id': 'tester',
+      },
+      now: _origin.add(const Duration(milliseconds: 500)),
     );
   }
 
@@ -239,37 +249,43 @@ class _WiringFixture {
         unit: '单瓶',
         now: _origin.add(const Duration(seconds: 1)),
       ),
-      _pairEvent(
+      _groupEvent(
         seq: 2,
         eventId: '01940000-0000-7000-8000-000000000002',
+        stockUnitId: bottleId,
         now: _origin.add(const Duration(seconds: 2)),
       ),
-      _moveEvent(
+      _pairEvent(
         seq: 3,
         eventId: '01940000-0000-7000-8000-000000000003',
+        now: _origin.add(const Duration(seconds: 3)),
+      ),
+      _moveEvent(
+        seq: 4,
+        eventId: '01940000-0000-7000-8000-000000000004',
         qty: 1,
         delta: 1,
         reason: '入库',
-        now: _origin.add(const Duration(seconds: 3)),
-      ),
-      _unpackEvent(
-        seq: 4,
-        eventId: '01940000-0000-7000-8000-000000000004',
         now: _origin.add(const Duration(seconds: 4)),
       ),
       _unpackEvent(
         seq: 5,
-        eventId: conflictEventId,
-        unpackId: 'unpack-conflict',
+        eventId: '01940000-0000-7000-8000-000000000005',
         now: _origin.add(const Duration(seconds: 5)),
       ),
-      _moveEvent(
+      _unpackEvent(
         seq: 6,
+        eventId: conflictEventId,
+        unpackId: 'unpack-conflict',
+        now: _origin.add(const Duration(seconds: 6)),
+      ),
+      _moveEvent(
+        seq: 7,
         eventId: tailEventId,
         qty: 5,
         delta: 5,
         reason: '补拉入库',
-        now: _origin.add(const Duration(seconds: 6)),
+        now: _origin.add(const Duration(seconds: 7)),
       ),
     ];
   }
@@ -280,11 +296,11 @@ class _WiringFixture {
       ..setMeta('device_id', remoteDeviceId);
     addTearDown(serverStore.close);
     serverStore.appendBatch(eventStore.eventsAfter(const <String, int>{}));
-    serverStore.appendBatch(remoteEvents().take(5));
+    serverStore.appendBatch(remoteEvents().take(6));
     return SqliteProjectionStore(serverStore).restore().snapshot();
   }
 
-  List<LedgerEvent> tailEvents() => remoteEvents().skip(5).toList();
+  List<LedgerEvent> tailEvents() => remoteEvents().skip(6).toList();
 
   LedgerEvent _unitEvent({
     required int seq,
@@ -302,12 +318,32 @@ class _WiringFixture {
       type: LedgerEventType.stockUnitCreated.wireName,
       payload: <String, Object?>{
         'stock_unit_id': stockUnitId,
-        'product_id': productId,
         'name': '矿泉水',
         'category': '饮品',
         'barcode': barcode,
         'unit': unit,
         'price_cents': 200,
+        'operator_id': 'tester',
+      },
+      now: now,
+    );
+  }
+
+  LedgerEvent _groupEvent({
+    required int seq,
+    required String eventId,
+    required String stockUnitId,
+    required DateTime now,
+  }) {
+    return LedgerEvent.create(
+      storeId: 'store-wiring',
+      deviceId: remoteDeviceId,
+      seq: seq,
+      eventId: eventId,
+      type: LedgerEventType.stockUnitGroupJoined.wireName,
+      payload: <String, Object?>{
+        'stock_unit_id': stockUnitId,
+        'group_id': groupId,
         'operator_id': 'tester',
       },
       now: now,

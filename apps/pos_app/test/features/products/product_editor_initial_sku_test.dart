@@ -91,7 +91,7 @@ void main() {
     expect(find.text('编辑商品'), findsOneWidget);
   });
 
-  testWidgets('新建保存成功经 Navigator.pop 回传 ProductRecord', (
+  testWidgets('新建保存成功经 Navigator.pop 回传 StockUnitRecord', (
     WidgetTester tester,
   ) async {
     StockUnitRecord? popped;
@@ -188,7 +188,7 @@ void main() {
 
     expect(returned, isTrue);
     expect(popped, isNull);
-    expect(repository.listProducts(), isEmpty);
+    expect(repository.listStockUnits(), isEmpty);
   });
 
   testWidgets('编辑保存分支返回 null', (WidgetTester tester) async {
@@ -255,6 +255,6 @@ void main() {
 
     expect(returned, isTrue);
     expect(popped, isNull);
-    expect(repository.listProducts().single.name, '已有商品改名');
+    expect(repository.listStockUnits().single.name, '已有商品改名');
   });
 }

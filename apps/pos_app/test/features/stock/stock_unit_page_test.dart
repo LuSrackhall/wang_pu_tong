@@ -43,7 +43,10 @@ void main() {
     store.database.dispose();
   });
 
-  Future<void> pumpStockUnitPage(WidgetTester tester, String productId) async {
+  Future<void> pumpStockUnitPage(
+    WidgetTester tester,
+    String stockUnitId,
+  ) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -51,7 +54,7 @@ void main() {
           productRepositoryProvider.overrideWith((Ref ref) async => products),
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
         ],
-        child: MaterialApp(home: StockUnitPage(productId: productId)),
+        child: MaterialApp(home: StockUnitPage(stockUnitId: stockUnitId)),
       ),
     );
     await tester.pumpAndSettle();
@@ -83,17 +86,22 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final box = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
     final bottle = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOTTLE',
       unit: '瓶',
       priceCents: 350,
+      name: '可口可乐',
     );
+    stock.createStockUnitGroup(<String>[
+      product.stockUnitId,
+      box.stockUnitId,
+      bottle.stockUnitId,
+    ]);
     final pair = stock.createStockUnitPair(
       sourceStockUnitId: box.stockUnitId,
       targetStockUnitId: bottle.stockUnitId,
@@ -105,7 +113,9 @@ void main() {
         overrides: [
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
         ],
-        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+        child: MaterialApp(
+          home: StockUnitPage(stockUnitId: product.stockUnitId),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -169,17 +179,22 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final box = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
     final bottle = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOTTLE',
       unit: '瓶',
       priceCents: 350,
+      name: '可口可乐',
     );
+    stock.createStockUnitGroup(<String>[
+      product.stockUnitId,
+      box.stockUnitId,
+      bottle.stockUnitId,
+    ]);
     final pair = stock.createStockUnitPair(
       sourceStockUnitId: box.stockUnitId,
       targetStockUnitId: bottle.stockUnitId,
@@ -190,7 +205,9 @@ void main() {
         overrides: [
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
         ],
-        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+        child: MaterialApp(
+          home: StockUnitPage(stockUnitId: product.stockUnitId),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -222,20 +239,22 @@ void main() {
       initialPrice: Money.fromYuan(35),
     );
     final bottle = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOTTLE',
       unit: '单瓶',
       priceCents: 350,
+      name: '箱装可乐',
     );
-    final box = stock
-        .listStockUnits(productId: product.productId)
-        .firstWhere((unit) => unit.unit == '整箱');
+    stock.createStockUnitGroup(<String>[
+      product.stockUnitId,
+      bottle.stockUnitId,
+    ]);
+    final box = product;
     final pair = stock.createStockUnitPair(
       sourceStockUnitId: box.stockUnitId,
       targetStockUnitId: bottle.stockUnitId,
     );
 
-    await pumpStockUnitPage(tester, product.productId);
+    await pumpStockUnitPage(tester, product.stockUnitId);
     expect(find.text('整箱 可拆成单瓶'), findsNothing);
     expect(
       find.byKey(ValueKey<String>('stock-unit-pair-card-${pair.pairId}')),
@@ -298,17 +317,18 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final box = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
+    stock.createStockUnitGroup(<String>[product.stockUnitId, box.stockUnitId]);
     stock.createStockUnitPair(
       sourceStockUnitId: box.stockUnitId,
       targetStockUnitId: product.stockUnitId,
     );
 
-    await pumpStockUnitPage(tester, product.productId);
+    await pumpStockUnitPage(tester, product.stockUnitId);
     await tester.ensureVisible(
       find.byKey(ValueKey<String>('stock-unit-toggle-${box.stockUnitId}')),
     );
@@ -350,13 +370,14 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final box = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
+    stock.createStockUnitGroup(<String>[product.stockUnitId, box.stockUnitId]);
 
-    await pumpStockUnitPage(tester, product.productId);
+    await pumpStockUnitPage(tester, product.stockUnitId);
     await tester.ensureVisible(
       find.byKey(ValueKey<String>('stock-unit-toggle-${box.stockUnitId}')),
     );
@@ -379,27 +400,30 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final box = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
     final can = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-CAN',
       unit: '罐',
       priceCents: 350,
+      name: '可口可乐',
     );
-    final bottle = stock
-        .listStockUnits(productId: product.productId)
-        .firstWhere((unit) => unit.stockUnitId == product.stockUnitId);
+    stock.createStockUnitGroup(<String>[
+      product.stockUnitId,
+      box.stockUnitId,
+      can.stockUnitId,
+    ]);
+    final bottle = product;
     stock.createStockUnitPair(
       sourceStockUnitId: box.stockUnitId,
       targetStockUnitId: bottle.stockUnitId,
     );
     stock.deactivateStockUnit(can.stockUnitId);
 
-    await pumpStockUnitPage(tester, product.productId);
+    await pumpStockUnitPage(tester, product.stockUnitId);
     await tester.ensureVisible(
       find.byKey(const ValueKey<String>('stock-unit-pair-add-button')),
     );
@@ -439,21 +463,25 @@ void main() {
       initialPrice: Money.fromYuan(35),
     );
     final bottle = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOTTLE',
       unit: '单瓶',
       priceCents: 350,
+      name: '箱装可乐',
     );
-    final box = stock
-        .listStockUnits(productId: product.productId)
-        .firstWhere((unit) => unit.unit == '整箱');
+    stock.createStockUnitGroup(<String>[
+      product.stockUnitId,
+      bottle.stockUnitId,
+    ]);
+    final box = product;
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
         ],
-        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+        child: MaterialApp(
+          home: StockUnitPage(stockUnitId: product.stockUnitId),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -492,19 +520,25 @@ void main() {
       unit: '大号',
       initialPrice: Money.fromYuan(20),
     );
-    stock.createStockUnit(
-      productId: product.productId,
+    final small = stock.createStockUnit(
       barcode: 'BC-SMALL',
       unit: '小号',
       priceCents: 1500,
+      name: '拖把',
     );
+    stock.createStockUnitGroup(<String>[
+      product.stockUnitId,
+      small.stockUnitId,
+    ]);
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
         ],
-        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+        child: MaterialApp(
+          home: StockUnitPage(stockUnitId: product.stockUnitId),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -530,7 +564,9 @@ void main() {
         overrides: [
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
         ],
-        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+        child: MaterialApp(
+          home: StockUnitPage(stockUnitId: product.stockUnitId),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -551,7 +587,7 @@ void main() {
     );
   });
 
-  testWidgets('关联规格只列其他成员，当前商品规格不重复出现', (WidgetTester tester) async {
+  testWidgets('同组规格全部作为卡片展示，不在关联规格区重复列出', (WidgetTester tester) async {
     final product = products.createProduct(
       sku: 'SKU-GROUP',
       name: '可口可乐',
@@ -560,10 +596,10 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final box = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
     final other = products.createProduct(
       sku: 'SKU-OTHER',
@@ -598,34 +634,40 @@ void main() {
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
           productRepositoryProvider.overrideWith((Ref ref) async => products),
         ],
-        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+        child: MaterialApp(
+          home: StockUnitPage(stockUnitId: product.stockUnitId),
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('关联规格'), findsOneWidget);
     expect(
-      find.byKey(
-        ValueKey<String>('stock-unit-group-member-${other.stockUnitId}'),
-      ),
+      find.byKey(ValueKey<String>('stock-unit-card-${product.stockUnitId}')),
       findsOneWidget,
     );
     expect(
-      find.byKey(
-        ValueKey<String>('stock-unit-group-member-${box.stockUnitId}'),
-      ),
-      findsNothing,
+      find.byKey(ValueKey<String>('stock-unit-card-${box.stockUnitId}')),
+      findsOneWidget,
     );
     expect(
-      find.byKey(
-        ValueKey<String>('stock-unit-group-member-${product.stockUnitId}'),
-      ),
-      findsNothing,
+      find.byKey(ValueKey<String>('stock-unit-card-${other.stockUnitId}')),
+      findsOneWidget,
     );
+    expect(find.text('关联规格'), findsOneWidget);
+    for (final StockUnitRecord unit in <StockUnitRecord>[product, box, other]) {
+      expect(
+        find.byKey(
+          ValueKey<String>('stock-unit-group-member-${unit.stockUnitId}'),
+        ),
+        findsNothing,
+      );
+    }
     expect(find.text('条码 BC-BOX · 箱'), findsOneWidget);
   });
 
-  testWidgets('关联已有规格：多选两条未入组规格一次成组，并过滤自身与已关联规格', (WidgetTester tester) async {
+  testWidgets('关联已有规格：多选未入组规格一次成组，自身不重复出现且已关联规格不可选', (
+    WidgetTester tester,
+  ) async {
     final target = products.createProduct(
       sku: 'SKU-TARGET',
       name: '可口可乐',
@@ -634,10 +676,10 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final targetBox = stock.createStockUnit(
-      productId: target.productId,
       barcode: 'SKU-TARGET-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
     final otherA = products.createProduct(
       sku: 'SKU-A',
@@ -678,7 +720,9 @@ void main() {
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
           productRepositoryProvider.overrideWith((Ref ref) async => products),
         ],
-        child: MaterialApp(home: StockUnitPage(productId: target.productId)),
+        child: MaterialApp(
+          home: StockUnitPage(stockUnitId: target.stockUnitId),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -698,7 +742,7 @@ void main() {
       find.byKey(
         ValueKey<String>('stock-unit-group-candidate-${targetBox.stockUnitId}'),
       ),
-      findsNothing,
+      findsOneWidget,
     );
     expect(
       find.byKey(
@@ -721,7 +765,7 @@ void main() {
       ),
       findsNothing,
     );
-    for (final candidate in <StockUnitRecord>[otherB, otherC]) {
+    for (final candidate in <StockUnitRecord>[targetBox, otherB, otherC]) {
       expect(
         find.byKey(
           ValueKey<String>(
@@ -777,18 +821,21 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final box = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'BC-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
+    stock.createStockUnitGroup(<String>[product.stockUnitId, box.stockUnitId]);
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           stockRepositoryProvider.overrideWith((Ref ref) async => stock),
         ],
-        child: MaterialApp(home: StockUnitPage(productId: product.productId)),
+        child: MaterialApp(
+          home: StockUnitPage(stockUnitId: product.stockUnitId),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -801,14 +848,14 @@ void main() {
 
     expect(
       stock
-          .listStockUnits(productId: product.productId)
+          .listStockUnits(stockUnitId: product.stockUnitId)
           .firstWhere((unit) => unit.stockUnitId == box.stockUnitId)
           .active,
       isFalse,
     );
     expect(
       stock
-          .listStockUnits(productId: product.productId)
+          .listStockUnits(stockUnitId: product.stockUnitId)
           .firstWhere((unit) => unit.stockUnitId == product.stockUnitId)
           .active,
       isTrue,
@@ -821,7 +868,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       stock
-          .listStockUnits(productId: product.productId)
+          .listStockUnits(stockUnitId: product.stockUnitId)
           .firstWhere((unit) => unit.stockUnitId == box.stockUnitId)
           .active,
       isTrue,
@@ -838,7 +885,7 @@ void main() {
       unit: '瓶',
       initialPrice: Money.fromYuan(3.5),
     );
-    await pumpStockUnitPage(tester, product.productId);
+    await pumpStockUnitPage(tester, product.stockUnitId);
 
     final Finder deleteButton = find.byKey(
       ValueKey<String>('stock-unit-delete-${product.stockUnitId}'),
@@ -906,7 +953,7 @@ void main() {
       unit: '瓶',
       initialPrice: Money.fromYuan(3.5),
     );
-    await pumpStockUnitPage(tester, product.productId);
+    await pumpStockUnitPage(tester, product.stockUnitId);
 
     await tester.tap(
       find.byKey(ValueKey<String>('stock-unit-delete-${product.stockUnitId}')),
@@ -941,7 +988,7 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
       initialStock: 5,
     );
-    await pumpStockUnitPage(tester, product.productId);
+    await pumpStockUnitPage(tester, product.stockUnitId);
     final int before = store.eventsForDevice('device-test').length;
 
     await tester.tap(
@@ -1099,12 +1146,13 @@ void main() {
       initialPrice: Money.fromYuan(3.5),
     );
     final box = stock.createStockUnit(
-      productId: product.productId,
       barcode: 'SKU-DELETE-MULTI-BOX',
       unit: '箱',
       priceCents: 3500,
+      name: '可口可乐',
     );
-    await pumpStockUnitPage(tester, product.productId);
+    stock.createStockUnitGroup(<String>[product.stockUnitId, box.stockUnitId]);
+    await pumpStockUnitPage(tester, product.stockUnitId);
 
     await tester.tap(
       find.byKey(ValueKey<String>('stock-unit-delete-${box.stockUnitId}')),

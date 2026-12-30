@@ -4,7 +4,6 @@ import 'package:test/test.dart';
 
 Map<String, Object?> _created({
   String stockUnitId = 'su-1',
-  String productId = 'p-1',
   String name = '测试商品',
   String category = '测试分类',
   String barcode = '6901234567890',
@@ -12,7 +11,6 @@ Map<String, Object?> _created({
   int priceCents = 350,
 }) => <String, Object?>{
   'stock_unit_id': stockUnitId,
-  'product_id': productId,
   'name': name,
   'category': category,
   'barcode': barcode,
@@ -68,7 +66,13 @@ void main() {
     expect(projectionStore.stockUnitRow('su-1')!['barcode'], '6901234567890');
     expect(projectionStore.stockUnitRow('su-1')!['price_cents'], 350);
     expect(projectionStore.stockUnitRows(), hasLength(2));
-    expect(projectionStore.stockUnitsForProduct('p-1'), hasLength(2));
+    expect(
+      projectionStore
+          .stockUnitRows()
+          .map((row) => row['stock_unit_id'])
+          .toList(),
+      <String>['su-1', 'su-2'],
+    );
     expect(projectionStore.stockUnitsByBarcode('6901234567890'), hasLength(2));
   });
 
@@ -150,6 +154,19 @@ void main() {
       payload: _created(stockUnitId: 'su-2', unit: '箱'),
       now: DateTime.utc(2026, 4, 1, 9, 1),
     );
+    for (final String stockUnitId in <String>['su-1', 'su-2']) {
+      eventStore.appendNew(
+        storeId: 'store-1',
+        deviceId: 'device-a',
+        type: 'stock.unit.group.joined',
+        payload: <String, Object?>{
+          'stock_unit_id': stockUnitId,
+          'group_id': 'group-1',
+          'operator_id': 'op-1',
+        },
+        now: DateTime.utc(2026, 4, 1, 9, 2),
+      );
+    }
     eventStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
@@ -160,14 +177,14 @@ void main() {
         'target_stock_unit_id': 'su-1',
         'operator_id': 'op-1',
       },
-      now: DateTime.utc(2026, 4, 1, 9, 2),
+      now: DateTime.utc(2026, 4, 1, 9, 3),
     );
     eventStore.appendNew(
       storeId: 'store-1',
       deviceId: 'device-a',
       type: 'stock.moved',
       payload: _moved('m1', 'su-2', 'in', 1),
-      now: DateTime.utc(2026, 4, 1, 9, 3),
+      now: DateTime.utc(2026, 4, 1, 9, 4),
     );
     eventStore.appendNew(
       storeId: 'store-1',

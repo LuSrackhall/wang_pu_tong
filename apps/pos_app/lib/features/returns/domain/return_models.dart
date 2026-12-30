@@ -174,10 +174,10 @@ final class SaleReturnView {
       for (var index = 0; index < lineIds.length; index++)
         lineIds[index]: index,
     };
-    final Map<String, List<int>> indexesByProduct = <String, List<int>>{};
+    final Map<String, List<int>> indexesByStockUnit = <String, List<int>>{};
     for (var index = 0; index < sale.lines.length; index++) {
-      indexesByProduct
-          .putIfAbsent(sale.lines[index].productId, () => <int>[])
+      indexesByStockUnit
+          .putIfAbsent(sale.lines[index].stockUnitId, () => <int>[])
           .add(index);
     }
     final List<num> returnedQty = List<num>.filled(sale.lines.length, 0);
@@ -197,10 +197,10 @@ final class SaleReturnView {
           returnedDiscount[exactIndex] += line.discount;
           continue;
         }
-        // 旧事件没有行标识：按原单同商品行顺序回退匹配剩余数量。
+        // 旧事件没有行标识：按原单同 stockUnitId 行顺序回退匹配剩余数量。
         final List<int> candidates =
-            indexesByProduct[line.productId] ?? const <int>[];
-        var cursor = legacyCursor[line.productId] ?? 0;
+            indexesByStockUnit[line.stockUnitId] ?? const <int>[];
+        var cursor = legacyCursor[line.stockUnitId] ?? 0;
         var qtyLeft = line.qty;
         var discountLeft = line.discount;
         while (qtyLeft > 0 && cursor < candidates.length) {
@@ -226,7 +226,7 @@ final class SaleReturnView {
           returnedQty[candidates.first] += qtyLeft;
           returnedDiscount[candidates.first] += discountLeft;
         }
-        legacyCursor[line.productId] = cursor;
+        legacyCursor[line.stockUnitId] = cursor;
       }
     }
     return SaleReturnView(
