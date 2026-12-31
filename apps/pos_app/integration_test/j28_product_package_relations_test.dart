@@ -281,9 +281,13 @@ Future<void> _linkGroupAndPair(
   final String targetId = stockUnitIdByBarcode(events, targetBarcode);
   await tapByKey(tester, 'stock-unit-group-checkbox-$targetId');
   await tapByKey(tester, 'stock-unit-group-link-confirm');
+  await pumpUntilGone(
+    tester,
+    find.byKey(const ValueKey<String>('stock-unit-group-link-confirm')),
+  );
   await pumpUntilVisible(
     tester,
-    find.byKey(ValueKey<String>('stock-unit-group-member-$targetId')),
+    find.byKey(ValueKey<String>('stock-unit-card-$targetId')),
   );
   if (addPair) {
     await addStockUnitPairViaUi(
