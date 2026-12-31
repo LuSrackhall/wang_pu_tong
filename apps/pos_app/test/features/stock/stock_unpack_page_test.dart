@@ -562,6 +562,12 @@ void main() {
       find.byKey(const ValueKey<String>('stock-unpack-actual-qty-field')),
       '1',
     );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey<String>('stock-unpack-operator-field')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey<String>('stock-unpack-operator-field')),
       '',
