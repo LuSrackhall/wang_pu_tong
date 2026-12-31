@@ -47,7 +47,7 @@ void main() {
       expect(lines.first, productPackageCsvHeader);
       expect(
         lines.first,
-        '条码(sku),商品名称(name),分类(category),单位(unit),初始售价(initial_price),状态(active)',
+        '条码(sku),商品名称(name),分类(category),单位(unit),初始售价(initial_price),状态(active),同款组(group_key),拆箱搭配(pair_targets)',
       );
       for (final ProductPackageColumn column in ProductPackageColumn.values) {
         expect(lines.first, contains(column.header));
@@ -62,7 +62,10 @@ void main() {
           .split('\n');
       for (int i = 0; i < productPackageTemplateExampleRows.length; i++) {
         final List<String> expected = productPackageTemplateExampleRows[i];
+        expect(expected.length, 8);
         expect(expected.length, ProductPackageColumn.values.length);
+        expect(expected[6], '');
+        expect(expected[7], '');
         expect(lines[1 + i], expected.join(','));
         expect(RegExp(r'^\d+\.\d{2}$').hasMatch(expected[4]), isTrue);
       }
@@ -94,6 +97,26 @@ void main() {
           );
       expect(priceGuide.formatRule, contains('两位小数'));
       expect(priceGuide.example, '3.50');
+
+      expect(
+        productPackageTemplateColumnGuides.map((g) => g.column).toList(),
+        ProductPackageColumn.values,
+      );
+      final ProductPackageTemplateColumnGuide groupGuide =
+          productPackageTemplateColumnGuides.firstWhere(
+            (ProductPackageTemplateColumnGuide guide) =>
+                guide.column == ProductPackageColumn.groupKey,
+          );
+      expect(groupGuide.formatRule, contains('g:<16 位 hex>'));
+      expect(groupGuide.requiredRule, '选填');
+      final ProductPackageTemplateColumnGuide pairGuide =
+          productPackageTemplateColumnGuides.firstWhere(
+            (ProductPackageTemplateColumnGuide guide) =>
+                guide.column == ProductPackageColumn.pairTargets,
+          );
+      expect(pairGuide.formatRule, contains('|'));
+      expect(pairGuide.requiredRule, '选填');
+      expect(template, contains('4. 同款组(group_key) 与 拆箱搭配(pair_targets) 为选填'));
     });
 
     test(

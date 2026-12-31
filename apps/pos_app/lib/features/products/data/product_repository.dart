@@ -1,6 +1,7 @@
 import 'package:ledger_sqlite/ledger_sqlite.dart';
 
 import '../../product_package/domain/product_package_models.dart';
+import '../../product_package/domain/product_package_spec.dart';
 import '../../store_identity/data/store_identity_service.dart';
 
 /// 商品资料业务校验错误。
@@ -13,6 +14,37 @@ final class ProductValidationException implements Exception {
   String toString() => message;
 }
 
+/// 商品档案包导入中因目标侧组结构冲突或端点歧义而整批拒绝的错误。
+///
+/// 与「预检后数据变化」的 [ProductValidationException] 区分：本错误由文件声明与
+/// 目标侧现有组结构（或同 `(条码, 单位)` 多条规格）的确定性矛盾触发，重试不会成功，
+/// 必须在 `appendBatch` 前整批拒绝，由调用方直接展示冲突原因。
+final class ProductPackageRelationConflictException implements Exception {
+  ProductPackageRelationConflictException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// v2 商品档案包关联导入声明（同款组与显式拆箱搭配方向）。
+class ProductPackageRelationImport {
+  const ProductPackageRelationImport({
+    required this.formatVersion,
+    this.groups = const <ProductPackageGroup>[],
+    this.pairs = const <ProductPackagePair>[],
+    this.rowUnits = const <(String sku, String unit)>[],
+  });
+
+  final int formatVersion;
+  final List<ProductPackageGroup> groups;
+  final List<ProductPackagePair> pairs;
+
+  /// 文件内全部有效商品行的 `(sku, unit)` 复合键（含默认 skip 的已存在行）。
+  final List<(String sku, String unit)> rowUnits;
+}
+
 /// 可售商品详情：当前资料与价格历史。
 class ProductDetail {
   const ProductDetail({required this.product, required this.priceHistory});
@@ -23,18 +55,35 @@ class ProductDetail {
 
 /// 商品档案包批量导入的写入结果。
 ///
-/// [eventCount] 为实际插入的事件数（新增行停用时同批补一条 stock.unit.deactivated），
+/// [eventCount] 为实际插入的事件数（新增行停用时同批补一条 stock.unit.deactivated，
+/// v2 关联导入还包含本批追加的组与配对事件），
 /// [createdCount] / [updatedCount] 为实际生效的新增/更新商品数。
 class ProductPackageImportWriteResult {
   const ProductPackageImportWriteResult({
     required this.createdCount,
     required this.updatedCount,
     required this.eventCount,
+    this.groupCount = 0,
+    this.pairCount = 0,
+    this.skippedPairCount = 0,
+    this.warnings = const <String>[],
   });
 
   final int createdCount;
   final int updatedCount;
   final int eventCount;
+
+  /// 本批新建并写入成员关联的同款组数量。
+  final int groupCount;
+
+  /// 实际写入 `stock.unit.pair.created` 的拆箱搭配条数。
+  final int pairCount;
+
+  /// 因端点未映射、停用或两端不同款组等原因跳过的搭配方向条数。
+  final int skippedPairCount;
+
+  /// 跳过搭配的逐条说明（`跳过拆箱搭配 $sourceSku → $targetSku：原因`）。
+  final List<String> warnings;
 }
 
 /// 商品资料与价格仓储。
@@ -279,6 +328,7 @@ class ProductRepository {
     required Iterable<ProductPackageProduct> creates,
     Iterable<ProductPackageProduct> updates = const <ProductPackageProduct>[],
     String? operatorId,
+    ProductPackageRelationImport? relations,
   }) {
     final List<ProductPackageProduct> createList = creates.toList(
       growable: false,
@@ -286,7 +336,8 @@ class ProductRepository {
     final List<ProductPackageProduct> updateList = updates.toList(
       growable: false,
     );
-    if (createList.isEmpty && updateList.isEmpty) {
+    final bool hasRelations = relations != null && relations.formatVersion >= 2;
+    if (createList.isEmpty && updateList.isEmpty && !hasRelations) {
       return const ProductPackageImportWriteResult(
         createdCount: 0,
         updatedCount: 0,
@@ -300,13 +351,29 @@ class ProductRepository {
         .values
         .toList(growable: false);
 
+    final Map<(String, String), List<StockUnitRecord>>
+    existingByBarcodeAndUnit = <(String, String), List<StockUnitRecord>>{};
+    for (final StockUnitRecord record in stockUnits) {
+      existingByBarcodeAndUnit
+          .putIfAbsent((record.barcode, record.unit), () => <StockUnitRecord>[])
+          .add(record);
+    }
+
+    List<StockUnitRecord> matchingByBarcodeAndUnit(
+      String barcode,
+      String unit,
+    ) {
+      return List<StockUnitRecord>.unmodifiable(
+        existingByBarcodeAndUnit[(barcode, unit)] ?? const <StockUnitRecord>[],
+      );
+    }
+
     StockUnitRecord? unitsByBarcodeAndUnit(String barcode, String unit) {
-      for (final StockUnitRecord record in stockUnits) {
-        if (record.barcode == barcode && record.unit == unit) {
-          return record;
-        }
-      }
-      return null;
+      final List<StockUnitRecord> matches = matchingByBarcodeAndUnit(
+        barcode,
+        unit,
+      );
+      return matches.isEmpty ? null : matches.first;
     }
 
     StockUnitRecord? unitByBarcode(String barcode) {
@@ -318,7 +385,21 @@ class ProductRepository {
       return null;
     }
 
+    // 本批内存待提交状态：stockUnitId -> (groupId, active)。
+    final Map<String, String?> pendingGroupIds = <String, String?>{
+      for (final StockUnitRecord record in stockUnits)
+        record.stockUnitId: record.groupId,
+    };
+    final Map<String, bool> pendingActive = <String, bool>{
+      for (final StockUnitRecord record in stockUnits)
+        record.stockUnitId: record.active,
+    };
+
     final List<Map<String, Object?>> payloads = <Map<String, Object?>>[];
+    final Map<(String sku, String unit), String> barcodeToStockUnitId =
+        <(String sku, String unit), String>{};
+    final Set<String> createdKeys = <String>{};
+
     for (final ProductPackageProduct product in createList) {
       final String barcode = _requiredText(product.sku, '条码');
       final String name = _requiredText(product.name, '商品名称');
@@ -330,7 +411,13 @@ class ProductRepository {
       if (unitsByBarcodeAndUnit(barcode, unit) != null) {
         throw ProductValidationException('规格已存在：$barcode / $unit');
       }
+      if (!createdKeys.add('$barcode\u0000$unit')) {
+        throw ProductValidationException('同批新增重复规格：$barcode / $unit');
+      }
       final String stockUnitId = newEventId();
+      barcodeToStockUnitId[(barcode, unit)] = stockUnitId;
+      pendingGroupIds[stockUnitId] = null;
+      pendingActive[stockUnitId] = product.active;
       payloads.add(<String, Object?>{
         'type': LedgerEventType.stockUnitCreated.wireName,
         'payload': <String, Object?>{
@@ -360,6 +447,23 @@ class ProductRepository {
       if (current == null) {
         throw ProductValidationException('规格已不存在：$barcode（请重新预检）');
       }
+      final String unit = product.unit.trim().isEmpty
+          ? current.unit
+          : product.unit.trim();
+      final List<StockUnitRecord> unitMatches = matchingByBarcodeAndUnit(
+        barcode,
+        unit,
+      );
+      if (hasRelations && unitMatches.length > 1) {
+        throw ProductPackageRelationConflictException(
+          '规格 $barcode / $unit 在目标侧匹配到多条记录（含 groupId：'
+          '${unitMatches.map((StockUnitRecord u) => u.groupId ?? u.stockUnitId).join('、')}），'
+          '无法唯一确定关联规格，整批未导入',
+        );
+      }
+      final String effectiveStockUnitId = unitMatches.isNotEmpty
+          ? unitMatches.first.stockUnitId
+          : current.stockUnitId;
       final Map<String, Object?> changes = <String, Object?>{};
       final String name = _requiredText(product.name, '商品名称');
       if (name != current.name) {
@@ -369,10 +473,12 @@ class ProductRepository {
       if (category != current.category) {
         changes['category'] = category;
       }
-      final String unit = product.unit.trim();
       if (unit != current.unit) {
         changes['unit'] = unit;
       }
+      barcodeToStockUnitId[(barcode, unit)] = effectiveStockUnitId;
+      pendingGroupIds[effectiveStockUnitId] = current.groupId;
+      pendingActive[effectiveStockUnitId] = current.active;
       if (changes.isEmpty) {
         continue;
       }
@@ -400,11 +506,270 @@ class ProductRepository {
       });
     }
 
+    // existing/skip 行不进入 creates/updates，按 `(sku, unit)` 复合键补全目标侧映射。
+    if (relations != null) {
+      for (final (String sku, String unit) in relations.rowUnits) {
+        final (String, String) key = (sku.trim(), unit.trim());
+        if (barcodeToStockUnitId.containsKey(key)) {
+          continue;
+        }
+        final List<StockUnitRecord> matches = matchingByBarcodeAndUnit(
+          key.$1,
+          key.$2,
+        );
+        if (matches.length > 1) {
+          throw ProductPackageRelationConflictException(
+            '规格 ${key.$1} / ${key.$2} 在目标侧匹配到多条记录（含 groupId：'
+            '${matches.map((StockUnitRecord u) => u.groupId ?? u.stockUnitId).join('、')}），'
+            '无法唯一确定关联规格，整批未导入',
+          );
+        }
+        if (matches.length == 1) {
+          final StockUnitRecord record = matches.first;
+          barcodeToStockUnitId[key] = record.stockUnitId;
+          pendingGroupIds[record.stockUnitId] = record.groupId;
+          pendingActive[record.stockUnitId] = record.active;
+        }
+      }
+    }
+
+    int groupCount = 0;
+    int pairCount = 0;
+    int skippedPairCount = 0;
+    final List<String> warnings = <String>[];
+
+    if (hasRelations) {
+      // 目标侧现有组：按 groupId 分组后用成员条码集合重算 group_key。
+      final Map<String, List<StockUnitRecord>> existingGroups =
+          <String, List<StockUnitRecord>>{};
+      for (final StockUnitRecord record in stockUnits) {
+        final String? groupId = record.groupId;
+        if (groupId != null && groupId.isNotEmpty) {
+          existingGroups
+              .putIfAbsent(groupId, () => <StockUnitRecord>[])
+              .add(record);
+        }
+      }
+      final Map<String, List<String>> existingGroupIdsByKey =
+          <String, List<String>>{};
+      final Map<String, Set<String>> existingBarcodesByGroupId =
+          <String, Set<String>>{};
+      existingGroups.forEach((String groupId, List<StockUnitRecord> members) {
+        final Set<String> barcodes = <String>{
+          for (final StockUnitRecord member in members) member.barcode,
+        };
+        existingBarcodesByGroupId[groupId] = barcodes;
+        final String key = productPackageGroupKeyFor(barcodes);
+        existingGroupIdsByKey.putIfAbsent(key, () => <String>[]).add(groupId);
+      });
+
+      // 关联端点解析：优先按行 (sku, unit) 映射；同条码在本批映射到多个不同
+      // stockUnitId（多单位规格）时不静默取首条，仅映射唯一时才回退到条码键。
+      final Map<String, Set<String>> stockUnitIdsByBarcode =
+          <String, Set<String>>{};
+      barcodeToStockUnitId.forEach((
+        (String sku, String unit) key,
+        String stockUnitId,
+      ) {
+        stockUnitIdsByBarcode
+            .putIfAbsent(key.$1, () => <String>{})
+            .add(stockUnitId);
+      });
+
+      List<String> resolveGroupStockUnitIds(String sku) {
+        final List<String> ids = <String>{
+          ...?stockUnitIdsByBarcode[sku.trim()],
+        }.toList()..sort();
+        return ids;
+      }
+
+      String? resolvePairStockUnitId(String sku) {
+        final Set<String> candidates =
+            stockUnitIdsByBarcode[sku.trim()] ?? const <String>{};
+        return candidates.length == 1 ? candidates.first : null;
+      }
+
+      final List<ProductPackageGroup> sortedGroups = relations.groups.toList()
+        ..sort(
+          (ProductPackageGroup a, ProductPackageGroup b) =>
+              a.groupKey.compareTo(b.groupKey),
+        );
+      for (final ProductPackageGroup group in sortedGroups) {
+        final List<String> membersSorted = <String>[
+          for (final String sku in group.skus) ...resolveGroupStockUnitIds(sku),
+        ]..sort();
+        final List<String> mappedMembers = <String>[];
+        for (final String id in membersSorted) {
+          if (mappedMembers.isEmpty || mappedMembers.last != id) {
+            mappedMembers.add(id);
+          }
+        }
+        final Set<String> memberBarcodes = <String>{
+          for (final String sku in group.skus) sku.trim(),
+        };
+        final Set<String> pendingGroupIdsForMembers = <String>{
+          for (final String id in mappedMembers)
+            if (pendingGroupIds[id] case final String groupId) groupId,
+        };
+
+        if (existingGroupIdsByKey[group.groupKey] case final List<String> ids
+            when ids.isNotEmpty) {
+          final String targetGroupId = ids.first;
+          final Set<String> existingBarcodes =
+              existingBarcodesByGroupId[targetGroupId] ?? const <String>{};
+          if (pendingGroupIdsForMembers.isNotEmpty &&
+              (pendingGroupIdsForMembers.length != 1 ||
+                  !pendingGroupIdsForMembers.contains(targetGroupId))) {
+            final String conflictId = _firstOtherGroupMember(
+              mappedMembers,
+              pendingGroupIds,
+              targetGroupId,
+            );
+            final String conflictBarcode = _barcodeForStockUnit(
+              stockUnits,
+              conflictId,
+            );
+            throw ProductPackageRelationConflictException(
+              '同款组冲突：条码 $conflictBarcode 已属于其它同款组（目标 groupId：'
+              '$targetGroupId，该条码所在 groupId：'
+              '${pendingGroupIds[conflictId] ?? '无'}），与文件组 $memberBarcodes '
+              '不一致，整批未导入',
+            );
+          }
+          if (!_setEquals(existingBarcodes, memberBarcodes)) {
+            throw ProductPackageRelationConflictException(
+              '同款组冲突：文件同款组成员（$memberBarcodes）与目标侧同标识组 '
+              '（$targetGroupId）成员集合（$existingBarcodes）不一致，整批未导入',
+            );
+          }
+          // 成员集合完全一致：复用目标 groupId；仅已为该组的成员跳过 group.joined。
+          for (final String id in mappedMembers) {
+            if (pendingGroupIds[id] != targetGroupId) {
+              payloads.add(<String, Object?>{
+                'type': LedgerEventType.stockUnitGroupJoined.wireName,
+                'payload': <String, Object?>{
+                  'stock_unit_id': id,
+                  'group_id': targetGroupId,
+                  'operator_id': operatorId?.trim() ?? '',
+                },
+              });
+              groupCount++;
+              pendingGroupIds[id] = targetGroupId;
+            }
+          }
+          continue;
+        }
+
+        final String? occupiedByOtherGroup = _firstMemberWithGroup(
+          mappedMembers,
+          pendingGroupIds,
+        );
+        if (occupiedByOtherGroup != null) {
+          final String otherGroupId = pendingGroupIds[occupiedByOtherGroup]!;
+          throw ProductPackageRelationConflictException(
+            '同款组冲突：条码 ${_barcodeForStockUnit(stockUnits, occupiedByOtherGroup)} '
+            '已属于其它同款组（目标 groupId：$otherGroupId），无法加入新组 '
+            '（成员：$memberBarcodes），整批未导入',
+          );
+        }
+
+        // 无同 key 的组且待归并成员均无其它 groupId：分配新 groupId 并入组。
+        if (mappedMembers.length >= 2) {
+          final String newGroupId = newEventId();
+          for (final String id in mappedMembers) {
+            pendingGroupIds[id] = newGroupId;
+            payloads.add(<String, Object?>{
+              'type': LedgerEventType.stockUnitGroupJoined.wireName,
+              'payload': <String, Object?>{
+                'stock_unit_id': id,
+                'group_id': newGroupId,
+                'operator_id': operatorId?.trim() ?? '',
+              },
+            });
+          }
+          groupCount++;
+        }
+      }
+
+      // 拆箱搭配：按 source→target 排序，前置状态只看本批内存待提交状态。
+      final List<ProductPackagePair> sortedPairs = relations.pairs.toList()
+        ..sort((ProductPackagePair a, ProductPackagePair b) {
+          final int bySource = a.sourceSku.compareTo(b.sourceSku);
+          return bySource != 0 ? bySource : a.targetSku.compareTo(b.targetSku);
+        });
+      final Set<String> seenDirections = <String>{};
+      final Set<String> queuedPairEdges = <String>{};
+      final Set<String> existingActivePairEdges = <String>{
+        for (final StockUnitPairRecord pair
+            in _ledger().stockUnits.pairs.values)
+          if (pair.active)
+            '${pair.sourceStockUnitId}\u0000${pair.targetStockUnitId}',
+      };
+
+      for (final ProductPackagePair pair in sortedPairs) {
+        final String sourceSku = pair.sourceSku.trim();
+        final String targetSku = pair.targetSku.trim();
+        if (!seenDirections.add('$sourceSku\u0000$targetSku')) {
+          continue;
+        }
+        final String? sourceId = resolvePairStockUnitId(sourceSku);
+        final String? targetId = resolvePairStockUnitId(targetSku);
+        String? skipReason;
+        if (sourceId == null || targetId == null) {
+          skipReason = '源或目标条码未在本批导入范围或目标侧唯一匹配中';
+        } else if (sourceId == targetId) {
+          skipReason = '源规格与目标规格相同';
+        } else {
+          final String? sourceGroupId = pendingGroupIds[sourceId];
+          final String? targetGroupId = pendingGroupIds[targetId];
+          if (pendingActive[sourceId] != true) {
+            skipReason = '源规格为停用状态';
+          } else if (pendingActive[targetId] != true) {
+            skipReason = '目标规格为停用状态';
+          } else if (sourceGroupId == null && targetGroupId == null) {
+            skipReason = '两端均未加入同款组';
+          } else if (sourceGroupId == null) {
+            skipReason = '源规格未加入同款组';
+          } else if (targetGroupId == null) {
+            skipReason = '目标规格未加入同款组';
+          } else if (sourceGroupId != targetGroupId) {
+            skipReason = '两端不在同一同款组';
+          } else {
+            final String edge = '$sourceId\u0000$targetId';
+            if (queuedPairEdges.contains(edge) ||
+                existingActivePairEdges.contains(edge)) {
+              skipReason = '该方向的可拆搭配已存在';
+            } else {
+              queuedPairEdges.add(edge);
+              payloads.add(<String, Object?>{
+                'type': LedgerEventType.stockUnitPairCreated.wireName,
+                'payload': <String, Object?>{
+                  'pair_id': newEventId(),
+                  'source_stock_unit_id': sourceId,
+                  'target_stock_unit_id': targetId,
+                  'operator_id': operatorId?.trim() ?? '',
+                },
+              });
+              pairCount++;
+            }
+          }
+        }
+        if (skipReason != null) {
+          skippedPairCount++;
+          warnings.add('跳过拆箱搭配 $sourceSku → $targetSku：$skipReason');
+        }
+      }
+    }
+
     if (payloads.isEmpty) {
-      return const ProductPackageImportWriteResult(
-        createdCount: 0,
-        updatedCount: 0,
+      return ProductPackageImportWriteResult(
+        createdCount: createList.length,
+        updatedCount: updateList.length,
         eventCount: 0,
+        groupCount: groupCount,
+        pairCount: pairCount,
+        skippedPairCount: skippedPairCount,
+        warnings: List<String>.unmodifiable(warnings),
       );
     }
 
@@ -436,7 +801,58 @@ class ProductRepository {
       createdCount: createList.length,
       updatedCount: updateList.length,
       eventCount: inserted,
+      groupCount: groupCount,
+      pairCount: pairCount,
+      skippedPairCount: skippedPairCount,
+      warnings: List<String>.unmodifiable(warnings),
     );
+  }
+
+  static String _barcodeForStockUnit(
+    List<StockUnitRecord> stockUnits,
+    String stockUnitId,
+  ) {
+    for (final StockUnitRecord record in stockUnits) {
+      if (record.stockUnitId == stockUnitId) {
+        return record.barcode;
+      }
+    }
+    return stockUnitId;
+  }
+
+  static String? _firstMemberWithGroup(
+    List<String> mappedMembers,
+    Map<String, String?> pendingGroupIds,
+  ) {
+    String? conflict;
+    for (final String id in mappedMembers) {
+      if (pendingGroupIds[id] != null) {
+        if (conflict == null || id.compareTo(conflict) < 0) {
+          conflict = id;
+        }
+      }
+    }
+    return conflict;
+  }
+
+  static String _firstOtherGroupMember(
+    List<String> mappedMembers,
+    Map<String, String?> pendingGroupIds,
+    String targetGroupId,
+  ) {
+    final List<String> conflicts = <String>[
+      for (final String id in mappedMembers)
+        if (pendingGroupIds[id] != null && pendingGroupIds[id] != targetGroupId)
+          id,
+    ]..sort();
+    return conflicts.isEmpty ? '' : conflicts.first;
+  }
+
+  static bool _setEquals(Set<String> a, Set<String> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    return a.containsAll(b);
   }
 
   LedgerProjection _ledger() {

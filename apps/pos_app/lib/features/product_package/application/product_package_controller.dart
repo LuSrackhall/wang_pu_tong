@@ -11,6 +11,7 @@ import '../../backup/data/backup_file_service.dart';
 import '../../products/application/product_catalog_controller.dart';
 import '../../products/data/product_repository.dart';
 import '../../products/data/product_repository_provider.dart';
+import '../../stock/application/stock_controller.dart';
 import '../data/product_package_export_service.dart';
 import '../data/product_package_import_service.dart';
 import '../domain/product_package_models.dart';
@@ -134,7 +135,12 @@ class ProductPackageImportController
         fileName: fileName,
         bytes: utf8.encode(text),
       );
-      final ProductPackagePreview preview = service.buildPreview(parse.rows);
+      final ProductPackagePreview preview = service.buildPreview(
+        parse.rows,
+        formatVersion: parse.formatVersion,
+        groups: parse.groups,
+        pairs: parse.pairs,
+      );
       state = AsyncData(
         ProductPackageImportState(
           phase: ProductPackageImportPhase.preview,
@@ -199,8 +205,11 @@ class ProductPackageImportController
         preview,
         fileName: current.fileName,
       );
+      ref.invalidate(allStockUnitPairsProvider);
+      ref.invalidate(stockUnitPairsProvider);
       ref.invalidate(productCatalogProvider);
       ref.invalidate(importBatchesProvider);
+      ref.invalidate(stockProvider);
       state = AsyncData(
         ProductPackageImportState(
           phase: ProductPackageImportPhase.result,
@@ -210,13 +219,24 @@ class ProductPackageImportController
           warnings: current.warnings,
         ),
       );
+    } on ProductPackageRelationConflictException catch (error) {
+      // 确定性组冲突/复合键歧义：文件与目标侧组结构矛盾，重预检不会化解。
+      state = AsyncData(
+        current.copyWith(
+          phase: ProductPackageImportPhase.preview,
+          errorMessage: error.message,
+        ),
+      );
     } on ProductValidationException catch (error) {
-      // 预检后数据变化：按最新投影重新预检，让用户确认后再导入。
+      // 预检后数据变化：按最新投影重新预检，让用户确认后再导入（保留 v2 关联元数据）。
       final ProductPackagePreview refreshed = service.buildPreview(
         <ProductPackageRow>[
           for (final ProductPackagePreviewRow row in preview.rows) row.row,
         ],
         existingAction: preview.existingAction,
+        formatVersion: preview.formatVersion,
+        groups: preview.groups,
+        pairs: preview.pairs,
       );
       state = AsyncData(
         ProductPackageImportState(

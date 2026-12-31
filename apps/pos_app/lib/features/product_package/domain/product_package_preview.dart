@@ -27,9 +27,15 @@ enum ProductPackagePreviewOutcome { added, existing, duplicate, error }
 ///
 /// 与账本 `ProductRecord` 解耦：导入服务负责把投影记录映射成该快照。
 class ProductPackageExistingProduct {
-  const ProductPackageExistingProduct({required this.sku});
+  const ProductPackageExistingProduct({
+    required this.sku,
+    this.groupId,
+    this.active = true,
+  });
 
   final String sku;
+  final String? groupId;
+  final bool active;
 
   /// 去重键：sku.trim，区分大小写。
   String get dedupeKey => sku.trim();
@@ -74,20 +80,27 @@ class ProductPackagePreview {
     required this.existingCount,
     required this.duplicateCount,
     required this.errorCount,
+    required this.formatVersion,
+    required this.groups,
+    required this.pairs,
     required bool batchAlreadyImported,
     required List<ProductPackageProduct> productsToCreate,
     required List<ProductPackageProduct> productsToUpdate,
     required List<ProductPackageIssue> issues,
+    required Map<String, ProductPackageExistingProduct> existingBySku,
   }) : _batchAlreadyImported = batchAlreadyImported,
        _productsToCreate = productsToCreate,
        _productsToUpdate = productsToUpdate,
-       _issues = issues;
+       _issues = issues,
+       _existingBySku = existingBySku;
 
   /// 对解析结果做预检。
   ///
   /// [existingProducts] 为当前店铺商品快照；[existingAction] 决定已存在行的处理；
   /// [importedBatchHashes] 为已导入批次的内容哈希集合，命中则整批判为重复
   /// （content_hash 批次去重，与条码业务去重双保险）。
+  /// [formatVersion] / [groups] / [pairs] 来自解析结果；未显式传 [formatVersion] 时
+  /// 按行是否携带 v2 列推断，v1 六键行的哈希保持原口径不变。
   factory ProductPackagePreview.build({
     required Iterable<ProductPackageRow> rows,
     Iterable<ProductPackageExistingProduct> existingProducts =
@@ -95,6 +108,9 @@ class ProductPackagePreview {
     ProductPackageExistingAction existingAction =
         ProductPackageExistingAction.skip,
     Iterable<String> importedBatchHashes = const <String>[],
+    int? formatVersion,
+    List<ProductPackageGroup>? groups,
+    List<ProductPackagePair>? pairs,
   }) {
     final List<ProductPackageRow> rowList = rows.toList(growable: false);
     final Map<String, ProductPackageExistingProduct> existingBySku =
@@ -102,12 +118,25 @@ class ProductPackagePreview {
           for (final ProductPackageExistingProduct product in existingProducts)
             product.dedupeKey: product,
         };
+    final int resolvedFormatVersion =
+        formatVersion ?? _inferFormatVersion(rowList);
+    final List<ProductPackageGroup> resolvedGroups =
+        List<ProductPackageGroup>.unmodifiable(
+          groups ?? const <ProductPackageGroup>[],
+        );
+    final List<ProductPackagePair> resolvedPairs =
+        List<ProductPackagePair>.unmodifiable(
+          pairs ?? const <ProductPackagePair>[],
+        );
 
     // 内容哈希只取决于文件内容：所有字段合法的规范化商品行，按文件行序。
     final List<ProductPackageProduct> canonicalRows = <ProductPackageProduct>[
       for (final ProductPackageRow row in rowList)
         if (validateProductPackageRow(row).product != null)
-          validateProductPackageRow(row).product!,
+          _canonicalProduct(
+            validateProductPackageRow(row),
+            resolvedFormatVersion,
+          ),
     ];
     final String contentHash = computeProductPackageContentHash(canonicalRows);
     final String batchId = productPackageBatchId(contentHash);
@@ -120,6 +149,9 @@ class ProductPackagePreview {
       contentHash: contentHash,
       batchId: batchId,
       batchAlreadyImported: batchAlreadyImported,
+      formatVersion: resolvedFormatVersion,
+      groups: resolvedGroups,
+      pairs: resolvedPairs,
     );
   }
 
@@ -137,10 +169,24 @@ class ProductPackagePreview {
   final int duplicateCount;
   final int errorCount;
 
+  /// 预检对应档案包的格式版本（1 或 2）。
+  final int formatVersion;
+
+  /// v2 规范化同款组（由 parser 产出后透传）。
+  final List<ProductPackageGroup> groups;
+
+  /// v2 规范化拆箱搭配方向（由 parser 产出后透传）。
+  final List<ProductPackagePair> pairs;
+
   final bool _batchAlreadyImported;
   final List<ProductPackageProduct> _productsToCreate;
   final List<ProductPackageProduct> _productsToUpdate;
   final List<ProductPackageIssue> _issues;
+  final Map<String, ProductPackageExistingProduct> _existingBySku;
+
+  /// 现有商品快照（key 为 sku），含 groupId/active 供预检提示使用。
+  Map<String, ProductPackageExistingProduct> get existingBySku =>
+      Map<String, ProductPackageExistingProduct>.unmodifiable(_existingBySku);
 
   /// 该文件内容是否已作为某个批次导入过。
   bool get batchAlreadyImported => _batchAlreadyImported;
@@ -174,23 +220,16 @@ class ProductPackagePreview {
     if (action == existingAction) {
       return this;
     }
-    final Map<String, ProductPackageExistingProduct> existingBySku =
-        <String, ProductPackageExistingProduct>{};
-    for (final ProductPackagePreviewRow previewRow in rows) {
-      final ProductPackageProduct? product = previewRow.product;
-      if (previewRow.isExisting && product != null) {
-        existingBySku[product.sku] = ProductPackageExistingProduct(
-          sku: product.sku,
-        );
-      }
-    }
     return _classify(
       rows: rows.map((ProductPackagePreviewRow previewRow) => previewRow.row),
-      existingBySku: existingBySku,
+      existingBySku: _existingBySku,
       existingAction: action,
       contentHash: contentHash,
       batchId: batchId,
       batchAlreadyImported: _batchAlreadyImported,
+      formatVersion: formatVersion,
+      groups: groups,
+      pairs: pairs,
     );
   }
 
@@ -201,6 +240,9 @@ class ProductPackagePreview {
     required String contentHash,
     required String batchId,
     required bool batchAlreadyImported,
+    required int formatVersion,
+    required List<ProductPackageGroup> groups,
+    required List<ProductPackagePair> pairs,
   }) {
     final List<ProductPackagePreviewRow> previewRows =
         <ProductPackagePreviewRow>[];
@@ -232,7 +274,10 @@ class ProductPackagePreview {
         continue;
       }
 
-      final ProductPackageProduct product = validation.product!;
+      final ProductPackageProduct product = _canonicalProduct(
+        validation,
+        formatVersion,
+      );
       final int? firstLine = firstValidLineBySku[product.sku];
       if (firstLine != null) {
         duplicateCount++;
@@ -330,6 +375,41 @@ class ProductPackagePreview {
         productsToUpdate,
       ),
       issues: List<ProductPackageIssue>.unmodifiable(issues),
+      formatVersion: formatVersion,
+      groups: groups,
+      pairs: pairs,
+      existingBySku: Map<String, ProductPackageExistingProduct>.unmodifiable(
+        existingBySku,
+      ),
+    );
+  }
+
+  static int _inferFormatVersion(List<ProductPackageRow> rows) {
+    for (final ProductPackageRow row in rows) {
+      if (row.values.containsKey(ProductPackageColumn.groupKey.key) ||
+          row.values.containsKey(ProductPackageColumn.pairTargets.key)) {
+        return 2;
+      }
+    }
+    return 1;
+  }
+
+  static ProductPackageProduct _canonicalProduct(
+    ProductPackageRowValidation validation,
+    int formatVersion,
+  ) {
+    final ProductPackageProduct base = validation.product!;
+    final bool isV2 = formatVersion == 2;
+    return ProductPackageProduct(
+      sku: base.sku,
+      name: base.name,
+      category: base.category,
+      unit: base.unit,
+      initialPrice: base.initialPrice,
+      active: base.active,
+      formatVersion: formatVersion,
+      groupKey: isV2 ? validation.groupKey : null,
+      pairTargets: isV2 ? validation.pairTargets : const <String>[],
     );
   }
 

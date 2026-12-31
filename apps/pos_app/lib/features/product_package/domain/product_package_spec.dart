@@ -1,11 +1,15 @@
-/// 商品档案包 v1 的格式常量与固定列定义。
+/// 商品档案包格式常量与固定列定义。
 library;
+
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 
 /// 商品档案包 JSON 信封的 `format` 标识。
 const String productPackageFormat = 'wang_pu_tong.product_package';
 
 /// 商品档案包当前支持的 `format_version`。
-const int productPackageFormatVersion = 1;
+const int productPackageFormatVersion = 2;
 
 /// 内容哈希的算法前缀。
 const String productPackageContentHashPrefix = 'sha256:';
@@ -22,18 +26,26 @@ const String productPackageDefaultCategory = '未分类';
 const String productPackageDefaultUnit = '件';
 const bool productPackageDefaultActive = true;
 
-/// CSV 主格式的固定表头（6 列固定列序，中文列名 + 英文 key 并列）。
-const String productPackageCsvHeader =
-    '条码(sku),商品名称(name),分类(category),单位(unit),初始售价(initial_price),状态(active)';
+/// 同款组标识的前缀。
+const String productPackageGroupKeyPrefix = 'g:';
 
-/// 商品档案包固定 6 列；枚举声明顺序即列序。
+/// 拆箱搭配目标条码列表的分隔符。
+const String productPackagePairSeparator = '|';
+
+/// CSV 主格式的固定表头（8 列固定列序，中文列名 + 英文 key 并列）。
+const String productPackageCsvHeader =
+    '条码(sku),商品名称(name),分类(category),单位(unit),初始售价(initial_price),状态(active),同款组(group_key),拆箱搭配(pair_targets)';
+
+/// 商品档案包固定 8 列；枚举声明顺序即列序。
 enum ProductPackageColumn {
   sku(label: '条码', key: 'sku'),
   name(label: '商品名称', key: 'name'),
   category(label: '分类', key: 'category'),
   unit(label: '单位', key: 'unit'),
   initialPrice(label: '初始售价', key: 'initial_price'),
-  active(label: '状态', key: 'active');
+  active(label: '状态', key: 'active'),
+  groupKey(label: '同款组', key: 'group_key'),
+  pairTargets(label: '拆箱搭配', key: 'pair_targets');
 
   const ProductPackageColumn({required this.label, required this.key});
 
@@ -72,6 +84,15 @@ String _normalizeColumnHeader(String raw) {
       .replaceAll('）', ')')
       .replaceAll(RegExp(r'\s+'), '')
       .toLowerCase();
+}
+
+/// 由同款组成员条码集合派生稳定的跨设备 group_key：`g:<16hex>`。
+///
+/// 条码按字典序排序后以 U+001F 连接，取 UTF-8 SHA-256 十六进制摘要前 16 位。
+String productPackageGroupKeyFor(Iterable<String> skus) {
+  final List<String> sorted = skus.toSet().toList()..sort();
+  final Digest digest = sha256.convert(utf8.encode(sorted.join('\u001F')));
+  return '$productPackageGroupKeyPrefix${digest.toString().substring(0, 16)}';
 }
 
 /// 商品档案包文件名：`商品档案包_<店铺>_<yyyyMMdd-HHmmss>.csv`。

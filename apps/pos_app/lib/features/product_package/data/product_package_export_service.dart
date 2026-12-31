@@ -13,6 +13,8 @@ class ProductPackageExportResult {
     required this.fileName,
     required this.path,
     required this.count,
+    this.groupCount = 0,
+    this.pairCount = 0,
   });
 
   /// 导出的文件名（`商品档案包_<店铺>_<yyyyMMdd-HHmmss>.csv`）。
@@ -23,6 +25,12 @@ class ProductPackageExportResult {
 
   /// 导出的商品数量。
   final int count;
+
+  /// 导出范围内完整保留的同款组数量。
+  final int groupCount;
+
+  /// 导出范围内完整保留的拆箱搭配方向数量。
+  final int pairCount;
 }
 
 /// 把商品档案包保存为文件并可选调用系统分享。
@@ -45,6 +53,7 @@ class ProductPackageExportService {
     ProductPackageExportScope scope = ProductPackageExportScope.all,
     bool Function(StockUnitRecord product)? filter,
     Set<String> selectedStockUnitIds = const <String>{},
+    List<StockUnitPairRecord> pairs = const <StockUnitPairRecord>[],
     String? storeId,
     bool share = true,
   }) async {
@@ -53,6 +62,7 @@ class ProductPackageExportService {
       scope: scope,
       filter: filter,
       selectedStockUnitIds: selectedStockUnitIds,
+      pairs: pairs,
       now: _clock(),
     );
     final String fileName = productPackageFileName(
@@ -67,6 +77,8 @@ class ProductPackageExportService {
       fileName: fileName,
       path: path,
       count: export.count,
+      groupCount: export.groups.length,
+      pairCount: export.pairs.length,
     );
   }
 }

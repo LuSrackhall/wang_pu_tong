@@ -7,6 +7,7 @@ import '../../backup/data/backup_file_service.dart';
 import '../../products/data/product_repository.dart';
 import '../domain/product_package_models.dart';
 import '../domain/product_package_preview.dart';
+import '../domain/product_package_spec.dart';
 
 /// 导入批次来源前缀（`商品档案包:<文件名>`）。
 const String productPackageImportSourcePrefix = '商品档案包';
@@ -30,6 +31,11 @@ class ProductPackageImportResult {
     required this.contentHash,
     required this.batchAlreadyImported,
     this.errorLines = const <ProductPackageIssue>[],
+    this.formatVersion = 1,
+    this.groupCount = 0,
+    this.pairCount = 0,
+    this.skippedPairCount = 0,
+    this.warnings = const <String>[],
   });
 
   /// 新增商品数。
@@ -59,9 +65,30 @@ class ProductPackageImportResult {
   /// 错误明细（供错误明细 CSV）。
   final List<ProductPackageIssue> errorLines;
 
-  /// 面向用户的结果报告文本。
-  String get report =>
-      '新增 $createdCount、更新 $updatedCount、重复跳过 $duplicateSkipCount、错误 $errorCount';
+  /// 导入档案包的格式版本（1 或 2）。
+  final int formatVersion;
+
+  /// 本批写入成员关联的同款组数量（成员集合一致复用既有组时不重复计数）。
+  final int groupCount;
+
+  /// 本批实际写入 `stock.unit.pair.created` 的拆箱搭配条数。
+  final int pairCount;
+
+  /// 因端点未映射、停用或未同组而跳过的拆箱搭配方向条数。
+  final int skippedPairCount;
+
+  /// 跳过搭配的逐条原因说明。
+  final List<String> warnings;
+
+  /// 面向用户的结果报告文本（v1 保持原 4 段文案，v2 追加关联计数）。
+  String get report {
+    final String base =
+        '新增 $createdCount、更新 $updatedCount、重复跳过 $duplicateSkipCount、错误 $errorCount';
+    if (formatVersion < 2) {
+      return base;
+    }
+    return '$base\n关联同款组 $groupCount 组、拆箱搭配 $pairCount 条';
+  }
 }
 
 /// 商品档案包确认导入服务。
@@ -87,15 +114,26 @@ class ProductPackageImportService {
     Iterable<ProductPackageRow> rows, {
     ProductPackageExistingAction existingAction =
         ProductPackageExistingAction.skip,
+    int? formatVersion,
+    List<ProductPackageGroup> groups = const <ProductPackageGroup>[],
+    List<ProductPackagePair> pairs = const <ProductPackagePair>[],
   }) {
+    final List<StockUnitRecord> existingUnits = _repository.listStockUnits();
     return ProductPackagePreview.build(
       rows: rows,
       existingProducts: <ProductPackageExistingProduct>[
-        for (final StockUnitRecord unit in _repository.listStockUnits())
-          ProductPackageExistingProduct(sku: unit.barcode),
+        for (final StockUnitRecord unit in existingUnits)
+          ProductPackageExistingProduct(
+            sku: unit.barcode,
+            groupId: unit.groupId,
+            active: unit.active,
+          ),
       ],
       existingAction: existingAction,
       importedBatchHashes: _importedContentHashes(),
+      formatVersion: formatVersion,
+      groups: groups,
+      pairs: pairs,
     );
   }
 
@@ -121,6 +159,7 @@ class ProductPackageImportService {
     DateTime? importedAt,
   }) {
     final ProductPackagePreview fresh = _revalidate(preview);
+    final int formatVersion = fresh.formatVersion;
     if (fresh.batchAlreadyImported) {
       return ProductPackageImportResult(
         createdCount: 0,
@@ -132,6 +171,7 @@ class ProductPackageImportService {
         contentHash: fresh.contentHash,
         batchAlreadyImported: true,
         errorLines: fresh.issues,
+        formatVersion: formatVersion,
       );
     }
 
@@ -140,6 +180,23 @@ class ProductPackageImportService {
           creates: fresh.productsToCreate,
           updates: fresh.productsToUpdate,
           operatorId: operatorId,
+          relations: ProductPackageRelationImport(
+            formatVersion: formatVersion,
+            groups: fresh.groups,
+            pairs: fresh.pairs,
+            rowUnits: <(String sku, String unit)>[
+              for (final ProductPackagePreviewRow row in fresh.rows)
+                if (!row.isError)
+                  (
+                    row.product?.sku ??
+                        row.row.value(ProductPackageColumn.sku) ??
+                        '',
+                    row.product?.unit ??
+                        row.row.value(ProductPackageColumn.unit) ??
+                        '',
+                  ),
+            ],
+          ),
         );
 
     _eventStore.recordImportBatch(
@@ -165,6 +222,11 @@ class ProductPackageImportService {
       contentHash: fresh.contentHash,
       batchAlreadyImported: false,
       errorLines: fresh.issues,
+      formatVersion: formatVersion,
+      groupCount: write.groupCount,
+      pairCount: write.pairCount,
+      skippedPairCount: write.skippedPairCount,
+      warnings: write.warnings,
     );
   }
 
@@ -181,14 +243,22 @@ class ProductPackageImportService {
 
   /// 用最新投影与已导入批次重新预检，防止预览后数据变化。
   ProductPackagePreview _revalidate(ProductPackagePreview preview) {
+    final List<StockUnitRecord> existingUnits = _repository.listStockUnits();
     return ProductPackagePreview.build(
       rows: preview.rows.map((ProductPackagePreviewRow row) => row.row),
       existingProducts: <ProductPackageExistingProduct>[
-        for (final StockUnitRecord unit in _repository.listStockUnits())
-          ProductPackageExistingProduct(sku: unit.barcode),
+        for (final StockUnitRecord unit in existingUnits)
+          ProductPackageExistingProduct(
+            sku: unit.barcode,
+            groupId: unit.groupId,
+            active: unit.active,
+          ),
       ],
       existingAction: preview.existingAction,
       importedBatchHashes: _importedContentHashes(),
+      formatVersion: preview.formatVersion,
+      groups: preview.groups,
+      pairs: preview.pairs,
     );
   }
 }

@@ -26,6 +26,32 @@ ProductPackageRow _row(
   );
 }
 
+ProductPackageRow _v2Row(
+  int lineNumber, {
+  required String sku,
+  required String name,
+  String category = '饮料',
+  String unit = '瓶',
+  String initialPrice = '3.50',
+  String active = '在售',
+  String groupKey = '',
+  String pairTargets = '',
+}) {
+  return ProductPackageRow(
+    lineNumber: lineNumber,
+    values: <String, String>{
+      'sku': sku,
+      'name': name,
+      'category': category,
+      'unit': unit,
+      'initial_price': initialPrice,
+      'active': active,
+      'group_key': groupKey,
+      'pair_targets': pairTargets,
+    },
+  );
+}
+
 void main() {
   group('ProductPackagePreview 四类计数（TS-005、AC-003、EX-016）', () {
     test('新增/已存在/重复/错误四类计数与逐行原因', () {
@@ -327,6 +353,110 @@ void main() {
       expect(records, <List<String>>[
         <String>['行号', '原因'],
       ]);
+    });
+  });
+
+  group('手工 6 键 v1 兼容与 v2 8 键传递链', () {
+    test('手工 6 键行 formatVersion=1 且 contentHash 保持 v1 精确值', () {
+      final ProductPackagePreview preview = ProductPackagePreview.build(
+        rows: <ProductPackageRow>[_row(1, sku: 'A', name: '可乐')],
+      );
+      expect(preview.formatVersion, 1);
+      expect(preview.groups, isEmpty);
+      expect(preview.pairs, isEmpty);
+      expect(
+        preview.contentHash,
+        'sha256:cfee24e28edfa5477eaa693997be171413a71ef73fd85ac04c0dc8240ecc90ef',
+      );
+      expect(preview.batchId, productPackageBatchId(preview.contentHash));
+      expect(preview.productsToCreate.single.formatVersion, 1);
+      expect(
+        preview.productsToCreate.single.toCanonicalJson().keys.toList(),
+        <String>['sku', 'name', 'category', 'unit', 'initial_price', 'active'],
+      );
+    });
+
+    test('v2 8 键行在 build/productsToCreate/withExistingAction 全链保留关联字段', () {
+      const String groupKey = 'g:74bc9fd587728928';
+      const List<ProductPackageGroup> groups = <ProductPackageGroup>[
+        ProductPackageGroup(groupKey: groupKey, skus: <String>['A', 'B']),
+      ];
+      const List<ProductPackagePair> pairs = <ProductPackagePair>[
+        ProductPackagePair(sourceSku: 'A', targetSku: 'B'),
+      ];
+      final List<ProductPackageRow> rows = <ProductPackageRow>[
+        _v2Row(1, sku: 'A', name: '可乐', groupKey: groupKey, pairTargets: 'B'),
+        _v2Row(2, sku: 'B', name: '雪碧', groupKey: groupKey),
+      ];
+
+      final ProductPackagePreview preview = ProductPackagePreview.build(
+        rows: rows,
+        existingProducts: const <ProductPackageExistingProduct>[
+          ProductPackageExistingProduct(
+            sku: 'A',
+            groupId: 'target-local-group',
+            active: true,
+          ),
+        ],
+        formatVersion: 2,
+        groups: groups,
+        pairs: pairs,
+      );
+
+      expect(preview.formatVersion, 2);
+      expect(preview.groups, groups);
+      expect(preview.pairs, pairs);
+      expect(preview.newCount, 1);
+      expect(preview.existingCount, 1);
+      expect(
+        preview.contentHash,
+        'sha256:79ea8868665ea30e2ec3e893ef773380c50092d11fe83f43a48a6ffb38612d98',
+      );
+      final ProductPackageProduct create = preview.productsToCreate.single;
+      expect(create.sku, 'B');
+      expect(create.formatVersion, 2);
+      expect(create.groupKey, groupKey);
+      expect(create.pairTargets, isEmpty);
+      expect(create.toCanonicalJson().keys, hasLength(8));
+
+      final ProductPackagePreview updated = preview.withExistingAction(
+        ProductPackageExistingAction.update,
+      );
+      expect(updated.formatVersion, 2);
+      expect(updated.groups, groups);
+      expect(updated.pairs, pairs);
+      expect(updated.contentHash, preview.contentHash);
+      expect(updated.batchId, preview.batchId);
+      expect(updated.productsToUpdate, hasLength(1));
+      final ProductPackageProduct update = updated.productsToUpdate.single;
+      expect(update.sku, 'A');
+      expect(update.formatVersion, 2);
+      expect(update.groupKey, groupKey);
+      expect(update.pairTargets, <String>['B']);
+      expect(updated.existingBySku['A']!.groupId, 'target-local-group');
+    });
+
+    test('未显式传 formatVersion 时按 8 键行推断为 v2 且哈希不同于 v1', () {
+      final List<ProductPackageRow> v2Rows = <ProductPackageRow>[
+        _v2Row(1, sku: 'A', name: '可乐'),
+      ];
+      final ProductPackagePreview inferred = ProductPackagePreview.build(
+        rows: v2Rows,
+      );
+      final ProductPackagePreview v1 = ProductPackagePreview.build(
+        rows: <ProductPackageRow>[_row(1, sku: 'A', name: '可乐')],
+      );
+      expect(inferred.formatVersion, 2);
+      expect(inferred.productsToCreate.single.formatVersion, 2);
+      expect(
+        inferred.productsToCreate.single.toCanonicalJson().keys,
+        hasLength(8),
+      );
+      expect(inferred.contentHash, isNot(v1.contentHash));
+      expect(
+        inferred.contentHash,
+        'sha256:e1bed492185bc36c9035f75a47d687a69012f2a63c69ef5fa9e0aee1ed1ee408',
+      );
     });
   });
 }

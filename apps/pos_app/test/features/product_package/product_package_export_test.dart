@@ -11,6 +11,94 @@ import 'package:pos_app/features/product_package/domain/product_package_spec.dar
 import 'package:pos_app/features/products/data/product_repository.dart';
 import 'package:pos_app/features/stock/data/stock_repository.dart';
 
+/// 与真实 ProductRepository / StockRepository 共享同一内存 SqliteEventStore 的测试宿主。
+class _PackageHost {
+  _PackageHost()
+    : store = SqliteEventStore(openInMemoryLedgerDatabase()),
+      clock = (() => DateTime.utc(2026, 1, 2, 3, 4)) {
+    final SqliteProjectionStore projectionStore = SqliteProjectionStore(store);
+    products = ProductRepository(
+      eventStore: store,
+      projectionStore: projectionStore,
+      storeId: 'store-test',
+      deviceId: 'device-test',
+      clock: clock,
+    );
+    stock = StockRepository(
+      eventStore: store,
+      projectionStore: projectionStore,
+      storeId: 'store-test',
+      deviceId: 'device-test',
+      clock: clock,
+    );
+  }
+
+  final SqliteEventStore store;
+  final DateTime Function() clock;
+  late final ProductRepository products;
+  late final StockRepository stock;
+
+  StockUnitRecord create(
+    String sku, {
+    String name = '商品',
+    String category = '饮料',
+    String unit = '瓶',
+    double price = 3.5,
+    bool active = true,
+  }) {
+    final StockUnitRecord unitRecord = products.createProduct(
+      sku: sku,
+      name: name,
+      category: category,
+      unit: unit,
+      initialPrice: Money.fromYuan(price),
+    );
+    if (!active) {
+      stock.deactivateStockUnit(unitRecord.stockUnitId);
+    }
+    return products.listStockUnits().firstWhere(
+      (StockUnitRecord u) => u.stockUnitId == unitRecord.stockUnitId,
+    );
+  }
+
+  void group(List<String> skus) {
+    stock.createStockUnitGroup([
+      for (final String sku in skus)
+        products
+            .listStockUnits()
+            .firstWhere((StockUnitRecord u) => u.barcode == sku)
+            .stockUnitId,
+    ]);
+  }
+
+  void pair(String sourceSku, String targetSku) {
+    stock.createStockUnitPair(
+      sourceStockUnitId: products
+          .listStockUnits()
+          .firstWhere((StockUnitRecord u) => u.barcode == sourceSku)
+          .stockUnitId,
+      targetStockUnitId: products
+          .listStockUnits()
+          .firstWhere((StockUnitRecord u) => u.barcode == targetSku)
+          .stockUnitId,
+    );
+  }
+
+  ProductPackageExport export({
+    ProductPackageExportScope scope = ProductPackageExportScope.all,
+    bool Function(StockUnitRecord unit)? filter,
+    Set<String> selectedStockUnitIds = const <String>{},
+  }) {
+    return buildProductPackageExport(
+      products.listStockUnits(),
+      scope: scope,
+      filter: filter,
+      selectedStockUnitIds: selectedStockUnitIds,
+      pairs: stock.listStockUnitPairs(),
+    );
+  }
+}
+
 ProductRepository _repositoryFor(SqliteEventStore store) {
   return ProductRepository(
     eventStore: store,
@@ -178,12 +266,13 @@ void main() {
   });
 
   group('导出内容边界', () {
-    test('导出只含公开字段，不含内部字段或经营数据', () {
+    test('导出只含 6 公开键 + v2 group_key/pair_targets，不含内部字段或经营数据', () {
       final repository = _repositoryWithProducts();
       final export = buildProductPackageExport(repository.listStockUnits());
 
       final Map<String, Object?> envelope =
           jsonDecode(export.json) as Map<String, Object?>;
+      expect(envelope['format_version'], 2);
       final List<Object?> products = envelope['products'] as List<Object?>;
       for (final Object? item in products) {
         final Map<String, Object?> product = item as Map<String, Object?>;
@@ -194,11 +283,14 @@ void main() {
           'unit',
           'initial_price',
           'active',
+          'group_key',
+          'pair_targets',
         });
       }
       final String serialized = export.json;
       for (final String forbidden in <String>[
         'stock_unit_id',
+        'group_id',
         'event_id',
         'hlc',
         'created_at',
@@ -294,6 +386,277 @@ void main() {
 
       expect(fileService.savedName, startsWith('商品档案包_店铺_'));
       expect(fileService.sharedPath, isNull);
+    });
+
+    test('groupCount/pairCount 反映完整保留的组与 active 搭配', () async {
+      final store = SqliteEventStore(openInMemoryLedgerDatabase());
+      final repository = _repositoryFor(store);
+      final stock = _stockRepositoryFor(store);
+      final List<String> ids = <String>[
+        for (final String sku in <String>['G1-A', 'G1-B', 'G2-A', 'G2-B'])
+          repository
+              .createProduct(
+                sku: sku,
+                name: '商品$sku',
+                category: '饮料',
+                unit: '件',
+                initialPrice: Money.fromYuan(1),
+              )
+              .stockUnitId,
+      ];
+      stock.createStockUnitGroup(<String>[ids[0], ids[1]]);
+      stock.createStockUnitGroup(<String>[ids[2], ids[3]]);
+      stock.createStockUnitPair(
+        sourceStockUnitId: ids[0],
+        targetStockUnitId: ids[1],
+      );
+      final inactivePair = stock.createStockUnitPair(
+        sourceStockUnitId: ids[2],
+        targetStockUnitId: ids[3],
+      );
+      stock.removeStockUnitPair(pairId: inactivePair.pairId);
+
+      final List<StockUnitPairRecord> allPairs = stock.listStockUnitPairs();
+      final ProductPackageExport full = buildProductPackageExport(
+        repository.listStockUnits(),
+        pairs: allPairs,
+      );
+      expect(full.groups, hasLength(2));
+      expect(full.pairs, <ProductPackagePair>[
+        const ProductPackagePair(sourceSku: 'G1-A', targetSku: 'G1-B'),
+      ]);
+      final ProductPackageParseResult jsonParsed = parseProductPackageJson(
+        full.json,
+      );
+      expect(jsonParsed.formatVersion, 2);
+      expect(jsonParsed.groups, full.groups);
+      expect(jsonParsed.pairs, full.pairs);
+
+      final fileService = _RecordingFileService();
+      final service = ProductPackageExportService(
+        fileService: fileService,
+        clock: () => DateTime(2026, 12, 16, 2, 3, 4),
+      );
+      final ProductPackageExportResult fullResult = await service.export(
+        products: repository.listStockUnits(),
+        pairs: allPairs,
+        share: false,
+      );
+      expect(fullResult.count, 4);
+      expect(fullResult.groupCount, 2);
+      expect(fullResult.pairCount, 1);
+
+      final String g1aId = ids[0];
+      final ProductPackageExport halfGroup = buildProductPackageExport(
+        repository.listStockUnits(),
+        scope: ProductPackageExportScope.selected,
+        selectedStockUnitIds: <String>{g1aId},
+        pairs: allPairs,
+      );
+      expect(halfGroup.groups, isEmpty);
+      expect(halfGroup.pairs, isEmpty);
+      expect(halfGroup.products.single.groupKey, isNull);
+
+      final ProductPackageExportResult halfResult = await service.export(
+        products: repository.listStockUnits(),
+        scope: ProductPackageExportScope.selected,
+        selectedStockUnitIds: <String>{g1aId},
+        pairs: allPairs,
+        share: false,
+      );
+      expect(halfResult.groupCount, 0);
+      expect(halfResult.pairCount, 0);
+
+      final ProductPackageExport fullGroup = buildProductPackageExport(
+        repository.listStockUnits(),
+        scope: ProductPackageExportScope.selected,
+        selectedStockUnitIds: <String>{ids[0], ids[1]},
+        pairs: allPairs,
+      );
+      expect(fullGroup.groups, hasLength(1));
+      expect(
+        fullGroup.groups.single.groupKey,
+        productPackageGroupKeyFor(<String>['G1-A', 'G1-B']),
+      );
+      expect(fullGroup.pairs, hasLength(1));
+    });
+  });
+
+  group('v2 关联导出与范围裁剪', () {
+    _PackageHost fourProductsTwoGroupsOnePair() {
+      final _PackageHost host = _PackageHost();
+      host.create('A-01', name: '大瓶可乐', category: '饮料', unit: '瓶', price: 3.5);
+      host.create('A-02', name: '小瓶可乐', category: '饮料', unit: '瓶', price: 2.0);
+      host.create('B-01', name: '大瓶雪碧', category: '饮料', unit: '瓶', price: 3.5);
+      host.create('B-02', name: '小瓶雪碧', category: '饮料', unit: '瓶', price: 2.0);
+      host.group(<String>['A-01', 'A-02']);
+      host.group(<String>['B-01', 'B-02']);
+      host.pair('A-01', 'A-02');
+      return host;
+    }
+
+    String expectedGroupKey(Iterable<String> skus) =>
+        productPackageGroupKeyFor(skus);
+
+    test('四商品、两条同款组与一条拆箱搭配的 CSV/JSON v2 导出计数与内容', () {
+      for (final bool asJson in <bool>[false, true]) {
+        final _PackageHost host = fourProductsTwoGroupsOnePair();
+        final ProductPackageExport export = host.export();
+        final String groupA = expectedGroupKey(<String>['A-01', 'A-02']);
+        final String groupB = expectedGroupKey(<String>['B-01', 'B-02']);
+
+        expect(export.groups, hasLength(2));
+        expect(export.pairs, <ProductPackagePair>[
+          const ProductPackagePair(sourceSku: 'A-01', targetSku: 'A-02'),
+        ]);
+
+        final List<ProductPackageRow> rows;
+        if (asJson) {
+          final ProductPackageParseResult parsed = parseProductPackageJson(
+            export.json,
+          );
+          rows = parsed.rows;
+          expect(parsed.formatVersion, 2);
+          expect(parsed.groups, export.groups);
+          expect(parsed.pairs, export.pairs);
+          expect(
+            (jsonDecode(export.json) as Map<String, Object?>)['format_version'],
+            productPackageFormatVersion,
+          );
+        } else {
+          final ProductPackageParseResult parsed = parseProductPackageCsv(
+            export.csv,
+          );
+          rows = parsed.rows;
+          expect(parsed.formatVersion, 2);
+          expect(parsed.groups, export.groups);
+          expect(parsed.pairs, export.pairs);
+        }
+
+        final ProductPackageParseResult parsedRows = ProductPackageParseResult(
+          rows: rows,
+        );
+        expect(_rowBySku(parsedRows, 'A-01')['group_key'], groupA);
+        expect(_rowBySku(parsedRows, 'A-02')['group_key'], groupA);
+        expect(_rowBySku(parsedRows, 'A-01')['pair_targets'], 'A-02');
+        expect(_rowBySku(parsedRows, 'A-02')['pair_targets'], '');
+        expect(_rowBySku(parsedRows, 'B-01')['group_key'], groupB);
+      }
+    });
+
+    test('CSV 与 JSON 筛选范围全成员组保留、半组裁剪、双端搭配保留、单端裁剪', () {
+      for (final bool asJson in <bool>[false, true]) {
+        final _PackageHost host = fourProductsTwoGroupsOnePair();
+        final String groupA = expectedGroupKey(<String>['A-01', 'A-02']);
+
+        // 筛选仅保留 A-01/A-02（完整组 + 双端搭配）与 B-01（半组 + 单端搭配）。
+        final ProductPackageExport clipped = host.export(
+          scope: ProductPackageExportScope.currentFilter,
+          filter: (StockUnitRecord unit) =>
+              unit.barcode == 'A-01' ||
+              unit.barcode == 'A-02' ||
+              unit.barcode == 'B-01',
+        );
+        expect(clipped.count, 3);
+        expect(clipped.groups, hasLength(1));
+        expect(clipped.groups.single.groupKey, groupA);
+        expect(clipped.groups.single.skus, <String>['A-01', 'A-02']);
+        expect(clipped.pairs, <ProductPackagePair>[
+          const ProductPackagePair(sourceSku: 'A-01', targetSku: 'A-02'),
+        ]);
+
+        final ProductPackageParseResult parsed = asJson
+            ? parseProductPackageJson(clipped.json)
+            : parseProductPackageCsv(clipped.csv);
+        expect(parsed.formatVersion, 2);
+        expect(parsed.groups, clipped.groups);
+        expect(parsed.pairs, clipped.pairs);
+        expect(_rowBySku(parsed, 'B-01')['group_key'], '');
+        expect(_rowBySku(parsed, 'A-01')['pair_targets'], 'A-02');
+        expect(_rowBySku(parsed, 'B-01')['pair_targets'], '');
+
+        // 选中只含 A-01：半组裁剪、单端搭配裁剪。
+        final String a01Id = host.products
+            .listStockUnits()
+            .firstWhere((StockUnitRecord u) => u.barcode == 'A-01')
+            .stockUnitId;
+        final ProductPackageExport selected = host.export(
+          scope: ProductPackageExportScope.selected,
+          selectedStockUnitIds: <String>{a01Id},
+        );
+        expect(selected.count, 1);
+        expect(selected.groups, isEmpty);
+        expect(selected.pairs, isEmpty);
+        final ProductPackageParseResult selectedParsed = asJson
+            ? parseProductPackageJson(selected.json)
+            : parseProductPackageCsv(selected.csv);
+        expect(_rowBySku(selectedParsed, 'A-01')['group_key'], '');
+        expect(_rowBySku(selectedParsed, 'A-01')['pair_targets'], '');
+      }
+    });
+
+    test('导出服务 groupCount/pairCount 与 CSV/JSON 双格式一致', () async {
+      final _PackageHost host = fourProductsTwoGroupsOnePair();
+      final _RecordingFileService csvFiles = _RecordingFileService();
+      final csvResult = await ProductPackageExportService(fileService: csvFiles)
+          .export(
+            products: host.products.listStockUnits(),
+            pairs: host.stock.listStockUnitPairs(),
+            storeId: 'abcdef1234567890',
+            share: false,
+          );
+      expect(csvResult.groupCount, 2);
+      expect(csvResult.pairCount, 1);
+
+      final ProductPackageExport jsonExport = host.export();
+      final Map<String, Object?> envelope =
+          jsonDecode(jsonExport.json) as Map<String, Object?>;
+      expect(
+        (envelope['groups'] as List<Object?>).length,
+        csvResult.groupCount,
+      );
+      expect((envelope['pairs'] as List<Object?>).length, csvResult.pairCount);
+    });
+
+    test('停用搭配与单端停用规格不进入 v2 导出 groups/pairs', () {
+      final _PackageHost host = _PackageHost();
+      host.create('C-01', name: '甲', active: true);
+      host.create('C-02', name: '乙', active: false);
+      host.group(<String>['C-01', 'C-02']);
+      final String sourceId = host.products
+          .listStockUnits()
+          .firstWhere((StockUnitRecord u) => u.barcode == 'C-01')
+          .stockUnitId;
+      final String targetId = host.products
+          .listStockUnits()
+          .firstWhere((StockUnitRecord u) => u.barcode == 'C-02')
+          .stockUnitId;
+      host.stock.createStockUnitPair(
+        sourceStockUnitId: sourceId,
+        targetStockUnitId: targetId,
+      );
+      host.stock.removeStockUnitPair(
+        pairId: host.stock.listStockUnitPairs().single.pairId,
+      );
+
+      final ProductPackageExport export = host.export();
+      // 组仍完整导出，停用搭配 active=false 被裁剪。
+      expect(export.groups, hasLength(1));
+      expect(export.pairs, isEmpty);
+      final ProductPackageParseResult csv = parseProductPackageCsv(export.csv);
+      final ProductPackageParseResult json = parseProductPackageJson(
+        export.json,
+      );
+      for (final ProductPackageParseResult parsed
+          in <ProductPackageParseResult>[csv, json]) {
+        expect(parsed.groups, export.groups);
+        expect(parsed.pairs, isEmpty);
+        expect(_rowBySku(parsed, 'C-01')['pair_targets'], '');
+        expect(
+          _rowBySku(parsed, 'C-02')['active'],
+          productPackageStatusInactive,
+        );
+      }
     });
   });
 }

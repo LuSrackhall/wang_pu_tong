@@ -22,12 +22,16 @@ class ProductPackageRowValidation {
     required this.row,
     this.product,
     this.initialPriceProvided = false,
+    this.groupKey,
+    this.pairTargets = const <String>[],
     this.issues = const <ProductPackageIssue>[],
   });
 
   final ProductPackageRow row;
   final ProductPackageProduct? product;
   final bool initialPriceProvided;
+  final String? groupKey;
+  final List<String> pairTargets;
   final List<ProductPackageIssue> issues;
 
   /// 字段是否全部通过校验。
@@ -98,6 +102,19 @@ ProductPackageRowValidation validateProductPackageRow(ProductPackageRow row) {
     row.value(ProductPackageColumn.unit),
   );
 
+  // 手工构造的 6 键行不含 v2 列 key，按 v1 兼容处理；v2 行保留关联字段。
+  final bool isV2Row =
+      row.values.containsKey(ProductPackageColumn.groupKey.key) ||
+      row.values.containsKey(ProductPackageColumn.pairTargets.key);
+  final String groupKeyText = isV2Row
+      ? (row.value(ProductPackageColumn.groupKey) ?? '').trim()
+      : '';
+  final String? groupKey = groupKeyText.isEmpty ? null : groupKeyText;
+  final List<String> pairTargets = isV2Row
+      ? _parsePairTargets(row.value(ProductPackageColumn.pairTargets))
+      : const <String>[];
+  final int formatVersion = isV2Row ? 2 : 1;
+
   final ProductPackageProduct? product = issues.isEmpty
       ? ProductPackageProduct(
           sku: sku,
@@ -106,6 +123,9 @@ ProductPackageRowValidation validateProductPackageRow(ProductPackageRow row) {
           unit: unit,
           initialPrice: initialPrice,
           active: active ?? productPackageDefaultActive,
+          formatVersion: formatVersion,
+          groupKey: groupKey,
+          pairTargets: pairTargets,
         )
       : null;
 
@@ -113,6 +133,23 @@ ProductPackageRowValidation validateProductPackageRow(ProductPackageRow row) {
     row: row,
     product: product,
     initialPriceProvided: initialPriceProvided,
+    groupKey: groupKey,
+    pairTargets: pairTargets,
     issues: List<ProductPackageIssue>.unmodifiable(issues),
   );
+}
+
+List<String> _parsePairTargets(String? raw) {
+  final String value = (raw ?? '').trim();
+  if (value.isEmpty) {
+    return const <String>[];
+  }
+  final Set<String> targets = <String>{};
+  for (final String part in value.split(productPackagePairSeparator)) {
+    final String target = part.trim();
+    if (target.isNotEmpty) {
+      targets.add(target);
+    }
+  }
+  return List<String>.unmodifiable(targets.toList()..sort());
 }
