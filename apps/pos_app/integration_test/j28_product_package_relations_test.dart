@@ -174,8 +174,10 @@ class _J28FileBridge {
 
     if (Platform.isAndroid) {
       expect(selector.getSaveLocationCalls, 0);
-      expect(safCalls, hasLength(1));
-      expect(safCalls.single.method, 'saveExport');
+      expect(safCalls.map((MethodCall call) => call.method), <String>[
+        'saveExport',
+        'cacheExportUri',
+      ]);
       expect(safSavedUri, startsWith('content://e2e-saf/'));
       expect(safBackingPath, isNotNull);
       expect(File(safBackingPath!).existsSync(), isTrue);
