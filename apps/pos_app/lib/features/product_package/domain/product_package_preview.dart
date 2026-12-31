@@ -246,7 +246,7 @@ class ProductPackagePreview {
   }) {
     final List<ProductPackagePreviewRow> previewRows =
         <ProductPackagePreviewRow>[];
-    final Map<String, int> firstValidLineBySku = <String, int>{};
+    final Map<String, int> firstValidLineBySkuUnit = <String, int>{};
     final List<ProductPackageProduct> productsToCreate =
         <ProductPackageProduct>[];
     final List<ProductPackageProduct> productsToUpdate =
@@ -278,7 +278,8 @@ class ProductPackagePreview {
         validation,
         formatVersion,
       );
-      final int? firstLine = firstValidLineBySku[product.sku];
+      final String duplicateKey = '${product.sku}\u0000${product.unit}';
+      final int? firstLine = firstValidLineBySkuUnit[duplicateKey];
       if (firstLine != null) {
         duplicateCount++;
         previewRows.add(
@@ -312,7 +313,7 @@ class ProductPackagePreview {
         continue;
       }
 
-      firstValidLineBySku[product.sku] = row.lineNumber;
+      firstValidLineBySkuUnit[duplicateKey] = row.lineNumber;
 
       if (batchAlreadyImported) {
         duplicateCount++;

@@ -183,7 +183,7 @@ ProductPackageParseResult parseProductPackageCsv(String source) {
       values[column.key] = index < record.length ? record[index] : '';
     }
     if (record.length > header.length) {
-      warnings.add(ProductPackageParseWarning('第 ${i + 1} 条记录：列数多于表头，多余列已忽略'));
+      throw ProductPackageFileError('第 ${i + 1} 条记录：列数多于表头');
     }
     rows.add(ProductPackageRow(lineNumber: i + 1, values: values));
   }

@@ -868,6 +868,7 @@ void main() {
 
         final ProductPackageImportResult result = target.importContent(
           asJson ? export.json : export.csv,
+          fileName: asJson ? '商品档案包.json' : '商品档案包.csv',
         );
 
         expect(result.createdCount, 3);
@@ -907,6 +908,7 @@ void main() {
 
         final ProductPackageImportResult result = target.importContent(
           asJson ? export.json : export.csv,
+          fileName: asJson ? '商品档案包.json' : '商品档案包.csv',
         );
 
         expect(result.groupCount, 1); // 仅新建 B 组，A 组复用不计
@@ -1033,14 +1035,14 @@ void main() {
 
     test('停用规格参与的同款组不生成配对并计入 skippedPairCount/warnings', () {
       final _ImportHost source = _sourceHostWithRelations();
-      final ProductPackageExport export = _exportOf(source);
-      // 导出后停用 A-02（parsed 中仍声明 A-01→A-02 搭配）。
+      // 先停用 A-02 再导出：导出行 active=停用，但文件仍声明 A-01→A-02 搭配。
       source.stock.deactivateStockUnit(
         source.products
             .listStockUnits()
             .firstWhere((StockUnitRecord u) => u.barcode == 'A-02')
             .stockUnitId,
       );
+      final ProductPackageExport export = _exportOf(source);
       final _ImportHost target = _ImportHost();
       final ProductPackageImportResult result = target.importContent(
         export.csv,
@@ -1265,11 +1267,13 @@ void main() {
           groups: parsed.groups,
           pairs: parsed.pairs,
         );
-        // 预览后、确认前，用户另建了 00123：触发 ProductValidationException 重预检。
+        // 预览后、确认前，用户另建了 00123：按旧预检写入会触发 ProductValidationException。
         host.create('00123', name: '并发建档');
 
         expect(
-          () => host.importService.confirmImport(preview),
+          () => host.products.importProductPackageRows(
+            creates: preview.productsToCreate,
+          ),
           throwsA(isA<ProductValidationException>()),
         );
         final ProductPackagePreview refreshed = host.importService.buildPreview(
@@ -1301,7 +1305,8 @@ void main() {
       ]);
       final String csv =
           '${_v2CsvHeader()}\r\n'
-          '00123,可乐,饮料,瓶,3.50,在售,$groupKey,00124\r\n';
+          '00123,可乐,饮料,瓶,3.50,在售,$groupKey,00124\r\n'
+          '00124,雪碧,饮料,瓶,2.00,在售,$groupKey,\r\n';
       final ProductPackageParseResult parsed = parseProductPackageCsv(csv);
 
       // v2 解码失败（JSON 信封损坏）由 parser 层整包拒绝且给出可读原因。
@@ -1322,8 +1327,18 @@ void main() {
         groups: parsed.groups,
         pairs: parsed.pairs,
       );
+      final List<ProductPackageRow> driftedRows = <ProductPackageRow>[
+        for (final ProductPackageRow row in parsed.rows)
+          ProductPackageRow(
+            lineNumber: row.lineNumber,
+            values: <String, String>{
+              ...row.values,
+              ProductPackageColumn.pairTargets.key: '',
+            },
+          ),
+      ];
       final ProductPackagePreview drifted = host.importService.buildPreview(
-        parsed.rows,
+        driftedRows,
         formatVersion: parsed.formatVersion,
         groups: parsed.groups,
         pairs: const <ProductPackagePair>[],
