@@ -35,7 +35,7 @@ import 'package:pos_app/features/backup/data/backup_file_service.dart';
 import 'package:pos_app/features/product_package/domain/product_package_parser.dart';
 // ignore: depend_on_referenced_packages
 import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
-import 'package:sqlite3/sqlite3.dart' show Database, ResultSet, Row as SqliteRow;
+import 'package:sqlite3/sqlite3.dart' as sqlite show Database, ResultSet;
 
 import 'helpers/e2e_harness.dart';
 import 'helpers/journey_driver.dart';
@@ -293,13 +293,15 @@ Future<void> _clearLedgerInPlace(WidgetTester tester) async {
   final ProviderContainer container = ProviderScope.containerOf(
     tester.element(find.byType(MaterialApp)),
   );
-  final Database db = await container.read(ledgerDatabaseProvider.future);
-  final ResultSet tables = db.select(
+  final sqlite.Database db = await container.read(
+    ledgerDatabaseProvider.future,
+  );
+  final sqlite.ResultSet tables = db.select(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
   );
   db.execute('BEGIN IMMEDIATE');
   try {
-    for (final SqliteRow row in tables) {
+    for (final sqlite.Row row in tables) {
       final String name = row['name'] as String;
       if (name.startsWith('projection_')) {
         db.execute('DROP TABLE "$name"');
