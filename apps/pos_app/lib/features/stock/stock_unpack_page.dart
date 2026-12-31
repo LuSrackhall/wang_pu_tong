@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,7 @@ import 'package:ledger_core/ledger_core.dart';
 import '../products/product_editor_page.dart';
 import 'application/stock_controller.dart';
 import 'data/stock_repository.dart';
+import 'data/stock_unpack_preference_store.dart';
 import 'stock_formatters.dart';
 import 'stock_unit_page.dart';
 import 'widgets/stock_empty_action_view.dart';
@@ -32,6 +35,10 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
   String? _targetStockUnitId;
   bool _submitting = false;
   bool _targetCleanupScheduled = false;
+  bool _preferenceChecked = false;
+  bool _autoFillChecked = false;
+  StockUnpackPreference? _initialPreferenceRecord;
+  bool _userChangedSelection = false;
 
   @override
   void initState() {
@@ -43,7 +50,28 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
   void didUpdateWidget(StockUnpackPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.sourceStockUnitId != widget.sourceStockUnitId) {
+      final StockUnpackPreference? oldPref = _initialPreferenceRecord;
+      if (oldPref != null &&
+          (widget.sourceStockUnitId == null ||
+              oldPref.sourceStockUnitId != widget.sourceStockUnitId)) {
+        _clearPreferenceStoreQuietly();
+      }
       _sourceStockUnitId = widget.sourceStockUnitId;
+      _targetStockUnitId = null;
+      _userChangedSelection = false;
+      _autoFillChecked = false;
+      _initialPreferenceRecord = null;
+    }
+  }
+
+  void _clearPreferenceStoreQuietly() {
+    try {
+      final StockUnpackPreferenceStore store = ref.read(
+        stockUnpackPreferenceStoreProvider,
+      );
+      unawaited(store.clear().then<void>((_) {}, onError: (Object _) {}));
+    } on Object {
+      // 清理失败忽略
     }
   }
 
@@ -94,17 +122,21 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
     }
 
     final List<StockUnitPairRecord> pairs = pairsAsync.asData!.value;
-    final Set<String> activeUnitIds = loaded
-        .where((StockItem item) => item.stockUnit.active)
-        .map((StockItem item) => item.stockUnit.stockUnitId)
-        .toSet();
-    final Set<String> activePairDirections = <String>{
-      for (final StockUnitPairRecord pair in pairs)
-        if (pair.active &&
-            activeUnitIds.contains(pair.sourceStockUnitId) &&
-            activeUnitIds.contains(pair.targetStockUnitId))
-          '${pair.sourceStockUnitId}>${pair.targetStockUnitId}',
-    };
+
+    if (!_preferenceChecked) {
+      _preferenceChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_restorePreference());
+      });
+    }
+    if (!_autoFillChecked) {
+      _autoFillChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _applyInitialSingleTargetAutoFill();
+      });
+    }
+
+    final Set<String> activePairDirections = _activeDirections(loaded, pairs);
     final List<StockItem> sourceOptions = loaded
         .where((StockItem item) => item.stockUnit.active)
         .toList(growable: false);
@@ -165,6 +197,7 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
           : _buildForm(
               context,
               items: loaded,
+              pairs: pairs,
               sourceOptions: sourceOptions,
               effectiveSourceId: effectiveSourceId,
               targetCandidates: targetCandidates,
@@ -210,13 +243,10 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
           .where((StockItem item) => item.stockUnit.active)
           .map((StockItem item) => item.stockUnit.stockUnitId)
           .toSet();
-      final Set<String> directions = <String>{
-        for (final StockUnitPairRecord pair in latestPairs)
-          if (pair.active &&
-              activeIds.contains(pair.sourceStockUnitId) &&
-              activeIds.contains(pair.targetStockUnitId))
-            '${pair.sourceStockUnitId}>${pair.targetStockUnitId}',
-      };
+      final Set<String> directions = _activeDirections(
+        latestItems,
+        latestPairs,
+      );
       final String? source = _sourceStockUnitId;
       final bool stillValid =
           source != null &&
@@ -224,9 +254,242 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
           source != target &&
           directions.contains('$source>$target');
       if (!stillValid) {
-        setState(() => _targetStockUnitId = null);
+        final StockUnpackPreference? oldPref = _initialPreferenceRecord;
+        final bool sourceStillActive =
+            source != null && activeIds.contains(source);
+        final ({String source, String target})? unique = _uniqueDirection(
+          directions,
+        );
+        setState(() {
+          _targetStockUnitId = null;
+          _initialPreferenceRecord = null;
+          if (widget.sourceStockUnitId == null && !sourceStillActive) {
+            _sourceStockUnitId = null;
+          }
+          if (widget.sourceStockUnitId == null &&
+              !_userChangedSelection &&
+              _sourceStockUnitId == null) {
+            if (unique != null) {
+              _sourceStockUnitId = unique.source;
+              _targetStockUnitId = unique.target;
+            }
+          }
+        });
+        if (oldPref != null &&
+            (!directions.contains(
+                  '${oldPref.sourceStockUnitId}>${oldPref.targetStockUnitId}',
+                ) ||
+                '$source>$target' ==
+                    '${oldPref.sourceStockUnitId}>${oldPref.targetStockUnitId}')) {
+          _clearPreferenceStoreQuietly();
+        }
       }
     });
+  }
+
+  Set<String> _activeDirections(
+    List<StockItem> items,
+    List<StockUnitPairRecord> pairs,
+  ) {
+    final Set<String> activeIds = items
+        .where((StockItem item) => item.stockUnit.active)
+        .map((StockItem item) => item.stockUnit.stockUnitId)
+        .toSet();
+    return <String>{
+      for (final StockUnitPairRecord pair in pairs)
+        if (pair.active &&
+            activeIds.contains(pair.sourceStockUnitId) &&
+            activeIds.contains(pair.targetStockUnitId))
+          '${pair.sourceStockUnitId}>${pair.targetStockUnitId}',
+    };
+  }
+
+  String? _singleTargetFor(
+    String? sourceId,
+    List<StockItem> items,
+    Set<String> directions,
+  ) {
+    if (sourceId == null) {
+      return null;
+    }
+    final Set<String> targets = <String>{
+      for (final String direction in directions)
+        if (direction.startsWith('$sourceId>'))
+          direction.substring(sourceId.length + 1),
+    };
+    if (targets.length != 1) {
+      return null;
+    }
+    final String target = targets.single;
+    final StockItem? targetItem = items
+        .where((StockItem item) => item.stockUnit.stockUnitId == target)
+        .firstOrNull;
+    if (targetItem == null ||
+        !targetItem.stockUnit.active ||
+        target == sourceId) {
+      return null;
+    }
+    return target;
+  }
+
+  ({String source, String target})? _uniqueDirection(Set<String> directions) {
+    if (directions.length != 1) {
+      return null;
+    }
+    final String key = directions.single;
+    final int index = key.indexOf('>');
+    return (source: key.substring(0, index), target: key.substring(index + 1));
+  }
+
+  Future<void> _restorePreference() async {
+    if (!mounted || _userChangedSelection) {
+      return;
+    }
+    StockUnpackPreference? pref;
+    try {
+      final StockUnpackPreferenceStore store = ref.read(
+        stockUnpackPreferenceStoreProvider,
+      );
+      pref = await store.read();
+    } catch (_) {
+      pref = null;
+    }
+    if (!mounted || _userChangedSelection) {
+      return;
+    }
+    final List<StockItem>? latestItems = ref.read(stockProvider).asData?.value;
+    final List<StockUnitPairRecord>? latestPairs = ref
+        .read(allStockUnitPairsProvider)
+        .asData
+        ?.value;
+    if (latestItems == null || latestPairs == null) {
+      return;
+    }
+    final Set<String> activeIds = latestItems
+        .where((StockItem item) => item.stockUnit.active)
+        .map((StockItem item) => item.stockUnit.stockUnitId)
+        .toSet();
+    final Set<String> directions = _activeDirections(latestItems, latestPairs);
+
+    if (widget.sourceStockUnitId != null) {
+      final StockItem? srcItem = latestItems
+          .where(
+            (StockItem item) =>
+                item.stockUnit.stockUnitId == widget.sourceStockUnitId,
+          )
+          .firstOrNull;
+      if (srcItem == null) {
+        if (_sourceStockUnitId != null || _targetStockUnitId != null) {
+          setState(() {
+            _sourceStockUnitId = null;
+            _targetStockUnitId = null;
+          });
+        }
+        return;
+      }
+      if (!srcItem.stockUnit.active) {
+        if (_sourceStockUnitId != widget.sourceStockUnitId ||
+            _targetStockUnitId != null) {
+          setState(() {
+            _sourceStockUnitId = widget.sourceStockUnitId;
+            _targetStockUnitId = null;
+          });
+        }
+        return;
+      }
+      if (pref != null &&
+          pref.sourceStockUnitId == widget.sourceStockUnitId &&
+          directions.contains(
+            '${pref.sourceStockUnitId}>${pref.targetStockUnitId}',
+          ) &&
+          activeIds.contains(pref.targetStockUnitId)) {
+        final StockUnpackPreference savedPref = pref;
+        setState(() {
+          _sourceStockUnitId = widget.sourceStockUnitId;
+          _targetStockUnitId = savedPref.targetStockUnitId;
+          _initialPreferenceRecord = savedPref;
+        });
+      } else if (_sourceStockUnitId != widget.sourceStockUnitId) {
+        setState(() {
+          _sourceStockUnitId = widget.sourceStockUnitId;
+        });
+      }
+      return;
+    }
+
+    if (pref != null &&
+        activeIds.contains(pref.sourceStockUnitId) &&
+        activeIds.contains(pref.targetStockUnitId) &&
+        pref.sourceStockUnitId != pref.targetStockUnitId &&
+        directions.contains(
+          '${pref.sourceStockUnitId}>${pref.targetStockUnitId}',
+        )) {
+      final StockUnpackPreference savedPref = pref;
+      setState(() {
+        _sourceStockUnitId = savedPref.sourceStockUnitId;
+        _targetStockUnitId = savedPref.targetStockUnitId;
+        _initialPreferenceRecord = savedPref;
+      });
+      return;
+    }
+
+    if (pref != null) {
+      _clearPreferenceStoreQuietly();
+    }
+    final ({String source, String target})? unique = _uniqueDirection(
+      directions,
+    );
+    String? nextSrc;
+    String? nextTgt;
+    if (pref != null) {
+      nextSrc = unique?.source;
+      nextTgt = unique?.target;
+    } else if (_sourceStockUnitId == null) {
+      nextSrc = unique?.source;
+      nextTgt = unique?.target;
+    } else {
+      nextSrc = _sourceStockUnitId;
+      nextTgt = _targetStockUnitId;
+    }
+    setState(() {
+      _sourceStockUnitId = nextSrc;
+      _targetStockUnitId = nextTgt;
+      _initialPreferenceRecord = null;
+    });
+  }
+
+  void _applyInitialSingleTargetAutoFill() {
+    if (!mounted || _userChangedSelection) {
+      return;
+    }
+    final List<StockItem>? latestItems = ref.read(stockProvider).asData?.value;
+    final List<StockUnitPairRecord>? latestPairs = ref
+        .read(allStockUnitPairsProvider)
+        .asData
+        ?.value;
+    if (latestItems == null || latestPairs == null) {
+      return;
+    }
+    final Set<String> directions = _activeDirections(latestItems, latestPairs);
+    if (_sourceStockUnitId == null || _targetStockUnitId != null) {
+      return;
+    }
+    final StockItem? sourceItem = latestItems
+        .where(
+          (StockItem item) => item.stockUnit.stockUnitId == _sourceStockUnitId,
+        )
+        .firstOrNull;
+    if (sourceItem != null && !sourceItem.stockUnit.active) {
+      return;
+    }
+    final String? target = _singleTargetFor(
+      _sourceStockUnitId,
+      latestItems,
+      directions,
+    );
+    if (target != null) {
+      setState(() => _targetStockUnitId = target);
+    }
   }
 
   ({String? reason, bool showPairSettingsAction}) _submitBlockReason({
@@ -436,12 +699,55 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
   Widget _buildForm(
     BuildContext context, {
     required List<StockItem> items,
+    required List<StockUnitPairRecord> pairs,
     required List<StockItem> sourceOptions,
     required String? effectiveSourceId,
     required List<StockItem> targetCandidates,
     required String? effectiveTargetId,
     required Set<String> activePairDirections,
   }) {
+    final Set<String> activeUnitIds = items
+        .where((StockItem item) => item.stockUnit.active)
+        .map((StockItem item) => item.stockUnit.stockUnitId)
+        .toSet();
+    final Set<String> configuredPairKeySet = <String>{
+      for (final StockUnitPairRecord pair in pairs)
+        if (pair.active &&
+            activeUnitIds.contains(pair.sourceStockUnitId) &&
+            activeUnitIds.contains(pair.targetStockUnitId) &&
+            activePairDirections.contains(
+              '${pair.sourceStockUnitId}>${pair.targetStockUnitId}',
+            ))
+          '${pair.sourceStockUnitId}>${pair.targetStockUnitId}',
+    };
+    final List<String> configuredPairKeys = configuredPairKeySet.toList()
+      ..sort();
+    final List<({String sourceId, String targetId, String label})>
+    configuredPairs = <({String sourceId, String targetId, String label})>[];
+    for (final String key in configuredPairKeys) {
+      final int separator = key.indexOf('>');
+      final String sourceId = key.substring(0, separator);
+      final String targetId = key.substring(separator + 1);
+      final String sourceUnit =
+          items
+              .where((StockItem item) => item.stockUnit.stockUnitId == sourceId)
+              .firstOrNull
+              ?.stockUnit
+              .unit ??
+          sourceId;
+      final String targetUnit =
+          items
+              .where((StockItem item) => item.stockUnit.stockUnitId == targetId)
+              .firstOrNull
+              ?.stockUnit
+              .unit ??
+          targetId;
+      configuredPairs.add((
+        sourceId: sourceId,
+        targetId: targetId,
+        label: '$sourceUnit → $targetUnit',
+      ));
+    }
     final StockItem? sourceItem = effectiveSourceId == null
         ? null
         : sourceOptions
@@ -492,8 +798,12 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
             ],
             validator: (String? value) => value == null ? '请选择从：的规格' : null,
             onChanged: (String? value) => setState(() {
+              _userChangedSelection = true;
               _sourceStockUnitId = value;
-              _targetStockUnitId = null;
+              _targetStockUnitId = value == null
+                  ? null
+                  : _singleTargetFor(value, items, activePairDirections);
+              _initialPreferenceRecord = null;
             }),
           ),
           const SizedBox(height: 16),
@@ -517,9 +827,49 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
                 ),
             ],
             validator: (String? value) => value == null ? '请选择拆成：的规格' : null,
-            onChanged: (String? value) =>
-                setState(() => _targetStockUnitId = value),
+            onChanged: (String? value) => setState(() {
+              _userChangedSelection = true;
+              _targetStockUnitId = value;
+              _initialPreferenceRecord = null;
+            }),
           ),
+          if (configuredPairs.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 12),
+            SizedBox(
+              key: const ValueKey<String>('stock-unpack-configured-pairs'),
+              height: 56,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                physics: const ClampingScrollPhysics(),
+                children: [
+                  for (final p in configuredPairs)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 240),
+                        child: OutlinedButton(
+                          key: ValueKey<String>(
+                            'stock-unpack-configured-pair-${p.sourceId}>${p.targetId}',
+                          ),
+                          onPressed: () => setState(() {
+                            _userChangedSelection = true;
+                            _sourceStockUnitId = p.sourceId;
+                            _targetStockUnitId = p.targetId;
+                            _initialPreferenceRecord = null;
+                          }),
+                          child: Text(
+                            p.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
           if (sourceItem != null) ...<Widget>[
             const SizedBox(height: 12),
             Text(
@@ -619,6 +969,22 @@ class _StockUnpackPageState extends ConsumerState<StockUnpackPage> {
             operatorId: _operatorController.text,
             note: _noteController.text,
           );
+      if (!mounted) {
+        return;
+      }
+      try {
+        final StockUnpackPreferenceStore preferenceStore = ref.read(
+          stockUnpackPreferenceStoreProvider,
+        );
+        await preferenceStore.write(
+          StockUnpackPreference(
+            sourceStockUnitId: sourceStockUnitId,
+            targetStockUnitId: targetStockUnitId,
+          ),
+        );
+      } on Object {
+        // 记忆写入失败不影响已成功提交的拆箱
+      }
       if (!mounted) {
         return;
       }
