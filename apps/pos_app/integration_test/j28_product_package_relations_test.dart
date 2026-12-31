@@ -35,7 +35,7 @@ import 'package:pos_app/features/backup/data/backup_file_service.dart';
 import 'package:pos_app/features/product_package/domain/product_package_parser.dart';
 // ignore: depend_on_referenced_packages
 import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
-import 'package:sqlite3/sqlite3.dart' as sqlite show Database, ResultSet;
+import 'package:sqlite3/sqlite3.dart' as sqlite show Database, ResultSet, Row;
 
 import 'helpers/e2e_harness.dart';
 import 'helpers/journey_driver.dart';
