@@ -202,12 +202,28 @@ class _J28FileBridge {
   }
 }
 
-Future<void> _openPackageMenu(WidgetTester tester) async {
+/// 商品详情/规格页由 MaterialPageRoute 推入，底部切 tab 不会 pop，
+/// 先切到商品分支再逐级返回直到商品列表可见。
+Future<void> _openProductsListPage(WidgetTester tester) async {
   await tapByKey(tester, 'nav-products');
+  for (int i = 0; i < 5; i++) {
+    if (find
+        .byKey(const ValueKey<String>('product-package-menu'))
+        .evaluate()
+        .isNotEmpty) {
+      return;
+    }
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+  }
   await pumpUntilVisible(
     tester,
     find.byKey(const ValueKey<String>('product-package-menu')),
   );
+}
+
+Future<void> _openPackageMenu(WidgetTester tester) async {
+  await _openProductsListPage(tester);
   await tapByKey(tester, 'product-package-menu');
   await tester.pumpAndSettle();
 }
@@ -269,8 +285,8 @@ Future<void> _linkGroupAndPair(
   required String targetBarcode,
   bool addPair = false,
 }) async {
-  await tapByKey(tester, 'nav-products');
-  await pumpUntilVisible(tester, find.text(productName));
+  await _openProductsListPage(tester);
+  await revealFinder(tester, find.text(productName));
   await openStockUnitPageViaUi(tester, productName);
   await tapByKey(tester, 'stock-unit-group-link-button');
   await pumpUntilVisible(
