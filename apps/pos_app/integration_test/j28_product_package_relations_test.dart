@@ -35,7 +35,7 @@ import 'package:pos_app/features/backup/data/backup_file_service.dart';
 import 'package:pos_app/features/product_package/domain/product_package_parser.dart';
 // ignore: depend_on_referenced_packages
 import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
-import 'package:sqlite3/sqlite3.dart' show Database, ResultSet, Row;
+import 'package:sqlite3/sqlite3.dart' show Database, ResultSet, Row as SqliteRow;
 
 import 'helpers/e2e_harness.dart';
 import 'helpers/journey_driver.dart';
@@ -299,7 +299,7 @@ Future<void> _clearLedgerInPlace(WidgetTester tester) async {
   );
   db.execute('BEGIN IMMEDIATE');
   try {
-    for (final Row row in tables) {
+    for (final SqliteRow row in tables) {
       final String name = row['name'] as String;
       if (name.startsWith('projection_')) {
         db.execute('DROP TABLE "$name"');
