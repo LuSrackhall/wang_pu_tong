@@ -60,6 +60,12 @@ Future<void> resetLedger({bool seedDeviceId = true}) async {
     '${directory.path}/e2e_feedback_picked',
   );
   await _deleteDirectoryWithRetry(pickedSourceDir);
+  final File unpackPreferenceFile = File(
+    '${directory.path}/stock/unpack_preference.json',
+  );
+  if (await unpackPreferenceFile.exists()) {
+    await _deleteFileWithRetry(unpackPreferenceFile);
+  }
   final Database database = openLedgerDatabase(
     '${directory.path}/$ledgerDatabaseFileName',
   );
