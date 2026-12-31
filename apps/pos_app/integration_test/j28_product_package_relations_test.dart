@@ -8,12 +8,10 @@
 //
 // 文件往返边界按平台写死替身矩阵（对齐 J24）：
 // - Android 装 wangputong/backup_saf MethodChannel 替身返回 content:// URI；
-// - Windows 走应用内导出保存路径与导入路径输入框（backup-save-path-input /
-//   backup-import-path-input）；
 // - 其它平台用 FileSelectorPlatform 记录型替身让 getSaveLocation 抛
 //   UnimplementedError 触发应用文档目录 wang_pu_tong_backups 回退；
 // 三平台均断言导出文件在 resetLedger() 后仍存在、导入经 pickImportFile/readFile
-// 读回（不直接喂字节）。
+// 读回（不直接喂字节），并在 share_plus 边界用记录型替身承接系统分享。
 //
 // 断言锚定 product-package-export-result 与 product-package-result-report，
 // 避免相同子串误判。
@@ -29,9 +27,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_core/ledger_core.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:pos_app/features/backup/data/backup_file_service.dart';
 import 'package:pos_app/features/product_package/domain/product_package_parser.dart';
+// ignore: depend_on_referenced_packages
+import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
 
 import 'helpers/e2e_harness.dart';
 import 'helpers/journey_driver.dart';
@@ -73,12 +72,25 @@ class _RecordingFileSelectorPlatform extends FileSelectorPlatform {
   }
 }
 
-/// 安装三平台文件替身并记录导出入口/读取来源。
+class _RecordingSharePlatform extends SharePlatform {
+  _RecordingSharePlatform(this.calls);
+
+  final List<ShareParams> calls;
+
+  @override
+  Future<ShareResult> share(ShareParams params) async {
+    calls.add(params);
+    return const ShareResult('', ShareResultStatus.success);
+  }
+}
+
+/// 商品档案包边界替身：记录文件选择、Android SAF 与 share_plus 调用。
 class _J28FileBridge {
   final _RecordingFileSelectorPlatform selector =
       _RecordingFileSelectorPlatform();
   final Map<String, String> safBackingByUri = <String, String>{};
   final List<MethodCall> safCalls = <MethodCall>[];
+  final List<ShareParams> shareCalls = <ShareParams>[];
 
   String exportPath = '';
   String? safBackingPath;
@@ -92,6 +104,10 @@ class _J28FileBridge {
     final FileSelectorPlatform original = FileSelectorPlatform.instance;
     FileSelectorPlatform.instance = selector;
     addTearDown(() => FileSelectorPlatform.instance = original);
+
+    final SharePlatform originalShare = SharePlatform.instance;
+    SharePlatform.instance = _RecordingSharePlatform(shareCalls);
+    addTearDown(() => SharePlatform.instance = originalShare);
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemBackupFileService.androidSafChannel, (
@@ -152,12 +168,9 @@ class _J28FileBridge {
       tester,
       find.byKey(const ValueKey<String>('product-package-export-result')),
     );
+    expect(shareCalls, hasLength(1));
 
-    if (Platform.isWindows) {
-      expect(selector.getSaveLocationCalls, 0);
-      expect(exportPath, endsWith('.csv'));
-      expect(File(exportPath).existsSync(), isTrue);
-    } else if (Platform.isAndroid) {
+    if (Platform.isAndroid) {
       expect(selector.getSaveLocationCalls, 0);
       expect(safCalls, hasLength(1));
       expect(safCalls.single.method, 'saveExport');
@@ -179,18 +192,8 @@ class _J28FileBridge {
 
   /// 按平台走 pickImportFile/readFile 读回导出文件。
   Future<void> importPackage(WidgetTester tester) async {
-    if (Platform.isWindows) {
-      await tapByKey(tester, 'product-package-pick-file');
-      await pumpUntilVisible(
-        tester,
-        find.byKey(const ValueKey<String>('backup-import-path-input')),
-      );
-      await enterTextByKey(tester, 'backup-import-path-input', exportPath);
-      await tapByKey(tester, 'backup-import-path-confirm');
-    } else {
-      selector.openFilePath = exportPath;
-      await tapByKey(tester, 'product-package-pick-file');
-    }
+    selector.openFilePath = exportPath;
+    await tapByKey(tester, 'product-package-pick-file');
     await pumpUntilVisible(
       tester,
       find.byKey(const ValueKey<String>('product-package-confirm')),
