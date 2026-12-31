@@ -76,19 +76,21 @@ ProductPackageRow _row(
   String? groupKey,
   String? pairTargets,
 }) {
-  return ProductPackageRow(
-    lineNumber: lineNumber,
-    values: <String, String>{
-      ProductPackageColumn.sku.key: sku,
-      ProductPackageColumn.name.key: name,
-      ProductPackageColumn.category.key: category,
-      ProductPackageColumn.unit.key: unit,
-      ProductPackageColumn.initialPrice.key: price,
-      ProductPackageColumn.active.key: active,
-      ProductPackageColumn.groupKey.key: groupKey ?? '',
-      ProductPackageColumn.pairTargets.key: pairTargets ?? '',
-    },
-  );
+  final Map<String, String> values = <String, String>{
+    ProductPackageColumn.sku.key: sku,
+    ProductPackageColumn.name.key: name,
+    ProductPackageColumn.category.key: category,
+    ProductPackageColumn.unit.key: unit,
+    ProductPackageColumn.initialPrice.key: price,
+    ProductPackageColumn.active.key: active,
+  };
+  if (groupKey != null) {
+    values[ProductPackageColumn.groupKey.key] = groupKey;
+  }
+  if (pairTargets != null) {
+    values[ProductPackageColumn.pairTargets.key] = pairTargets;
+  }
+  return ProductPackageRow(lineNumber: lineNumber, values: values);
 }
 
 ProductPackageRow _v2Row(
@@ -203,7 +205,7 @@ class _ImportHost {
   }) {
     final ProductPackageParseResult parsed = parseProductPackageFile(
       fileName: fileName,
-      bytes: content.codeUnits,
+      bytes: utf8.encode(content),
     );
     final ProductPackagePreview preview = importService.buildPreview(
       parsed.rows,
@@ -967,7 +969,8 @@ void main() {
 
         // v1 导入仍严格 4 段报告、不写关联事件。
         final _ImportHost v1Target = _ImportHost();
-        final String v1Content = '$_v1CsvHeader()\r\n00123,可乐,饮料,瓶,3.50,在售\r\n';
+        final String v1Content =
+            '${_v1CsvHeader()}\r\n00123,可乐,饮料,瓶,3.50,在售\r\n';
         final ProductPackageImportResult v1Result = v1Target.importContent(
           v1Content,
         );
@@ -1079,7 +1082,7 @@ void main() {
       final _ImportHost target = _ImportHost();
       final String groupKey = productPackageGroupKeyFor(<String>['M-01']);
       final String csv =
-          '$_v2CsvHeader()\r\n'
+          '${_v2CsvHeader()}\r\n'
           'M-01,大瓶,饮料,瓶,3.50,在售,$groupKey,\r\n'
           'M-01,整箱,饮料,箱,30.00,在售,$groupKey,\r\n';
       final ProductPackageImportResult result = target.importContent(csv);
@@ -1097,11 +1100,19 @@ void main() {
     test('v2 导出 → v1 导入兼容负向：v1 仍成功但丢失同款组与搭配', () {
       final _ImportHost source = _sourceHostWithRelations();
       final ProductPackageExport export = _exportOf(source);
-      final String v1Csv =
-          '${_v1CsvHeader()}\r\n${export.csv.replaceFirst('﻿', '').split('\r\n').skip(1).map((String line) {
-            final List<List<String>> cells = ProductPackageCsvCodec.decode(line);
+      final List<String> v1Lines = export.csv
+          .replaceFirst('﻿', '')
+          .split('\r\n')
+          .skip(1)
+          .where((String line) => line.isNotEmpty)
+          .map((String line) {
+            final List<List<String>> cells = ProductPackageCsvCodec.decode(
+              line,
+            );
             return cells.first.take(6).join(',');
-          }).join('\r\n')}\r\n';
+          })
+          .toList();
+      final String v1Csv = '${_v1CsvHeader()}\r\n${v1Lines.join('\r\n')}\r\n';
       final _ImportHost target = _ImportHost();
       final ProductPackageImportResult result = target.importContent(v1Csv);
 
@@ -1121,13 +1132,13 @@ void main() {
   group('v2 负向输入与拒绝层', () {
     test('CSV 半 v2 表头与缺列行内填关联列由 parser 层整包拒绝', () {
       final String halfGroupHeader =
-          '$_v1CsvHeader(),同款组(group_key)\r\n'
+          '${_v1CsvHeader()},同款组(group_key)\r\n'
           '00123,可乐,饮料,瓶,3.50,在售,g:0123456789abcdef\r\n';
       final String halfPairsHeader =
-          '$_v1CsvHeader(),拆箱搭配(pair_targets)\r\n'
+          '${_v1CsvHeader()},拆箱搭配(pair_targets)\r\n'
           '00123,可乐,饮料,瓶,3.50,在售,00124\r\n';
       final String v1HeaderWithValues =
-          '$_v1CsvHeader()\r\n'
+          '${_v1CsvHeader()}\r\n'
           '00123,可乐,饮料,瓶,3.50,在售,g:0123456789abcdef,00124\r\n';
       for (final String content in <String>[
         halfGroupHeader,
@@ -1166,13 +1177,13 @@ void main() {
       final String barcode65 = 'X' * 65;
       expect(
         parseProductPackageCsv(
-          '$_v2CsvHeader()\r\n$barcode64,合法条码,饮料,瓶,3.50,在售,,\r\n',
+          '${_v2CsvHeader()}\r\n$barcode64,合法条码,饮料,瓶,3.50,在售,,\r\n',
         ).rows,
         hasLength(1),
       );
       final _ImportHost host = _ImportHost();
       final ProductPackageParseResult longBarcode = parseProductPackageCsv(
-        '$_v2CsvHeader()\r\n$barcode65,超长条码,饮料,瓶,3.50,在售,,\r\n',
+        '${_v2CsvHeader()}\r\n$barcode65,超长条码,饮料,瓶,3.50,在售,,\r\n',
       );
       // 65 字符条码由 preview 层拒绝，不写任何事件。
       expect(host.importService.buildPreview(longBarcode.rows).errorCount, 1);
@@ -1243,7 +1254,7 @@ void main() {
           '00124',
         ]);
         final String csv =
-            '$_v2CsvHeader()\r\n'
+            '${_v2CsvHeader()}\r\n'
             '00123,可乐,饮料,瓶,3.50,在售,$groupKey,00124\r\n'
             '00124,雪碧,饮料,瓶,2.00,在售,$groupKey,\r\n';
         final _ImportHost host = _ImportHost();
@@ -1289,7 +1300,7 @@ void main() {
         '00124',
       ]);
       final String csv =
-          '$_v2CsvHeader()\r\n'
+          '${_v2CsvHeader()}\r\n'
           '00123,可乐,饮料,瓶,3.50,在售,$groupKey,00124\r\n';
       final ProductPackageParseResult parsed = parseProductPackageCsv(csv);
 

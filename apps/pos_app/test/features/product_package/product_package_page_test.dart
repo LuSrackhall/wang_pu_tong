@@ -247,7 +247,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('已导出 1 个商品'), findsOneWidget);
-    expect(find.text('关联同款组 0 组、拆箱搭配 0 条'), findsOneWidget);
+    expect(find.textContaining('关联同款组 0 组、拆箱搭配 0 条'), findsOneWidget);
   });
 
   group('v2 结果可观测与确定性冲突', () {
@@ -437,7 +437,7 @@ void main() {
         find.byKey(const ValueKey<String>('product-package-export-start')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('关联同款组 1 组、拆箱搭配 0 条'), findsOneWidget);
+      expect(find.textContaining('关联同款组 1 组、拆箱搭配 0 条'), findsOneWidget);
       final ProductPackageParseResult parsed = parseProductPackageCsv(
         fileService.savedContent,
       );

@@ -621,7 +621,7 @@ void main() {
     test('停用搭配与单端停用规格不进入 v2 导出 groups/pairs', () {
       final _PackageHost host = _PackageHost();
       host.create('C-01', name: '甲', active: true);
-      host.create('C-02', name: '乙', active: false);
+      host.create('C-02', name: '乙');
       host.group(<String>['C-01', 'C-02']);
       final String sourceId = host.products
           .listStockUnits()
@@ -635,6 +635,7 @@ void main() {
         sourceStockUnitId: sourceId,
         targetStockUnitId: targetId,
       );
+      host.stock.deactivateStockUnit(targetId);
       host.stock.removeStockUnitPair(
         pairId: host.stock.listStockUnitPairs().single.pairId,
       );
