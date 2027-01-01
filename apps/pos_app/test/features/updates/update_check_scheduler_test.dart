@@ -348,33 +348,36 @@ void main() {
       final AppLogger logger = AppLogger();
       addTearDown(logger.dispose);
 
+      bool mountBootstrap = true;
+      late StateSetter rebuildOuter;
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            updateSettingsStoreProvider.overrideWithValue(store),
-            updateCheckSchedulerProvider.overrideWithValue(scheduler),
-            appLoggerProvider.overrideWithValue(logger),
-          ],
-          child: const MaterialApp(
-            home: UpdateCheckBootstrap(
-              isAndroidOverride: false,
-              child: Scaffold(body: Text('child')),
-            ),
-          ),
+        StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            rebuildOuter = setState;
+            return ProviderScope(
+              overrides: [
+                updateSettingsStoreProvider.overrideWithValue(store),
+                updateCheckSchedulerProvider.overrideWithValue(scheduler),
+                appLoggerProvider.overrideWithValue(logger),
+              ],
+              child: MaterialApp(
+                home: mountBootstrap
+                    ? const UpdateCheckBootstrap(
+                        isAndroidOverride: false,
+                        child: Scaffold(body: Text('child')),
+                      )
+                    : const Scaffold(body: Text('unmounted')),
+              ),
+            );
+          },
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('child'), findsOneWidget);
       expect(store.settings.lastAutoCheckAt, isNull);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            updateCheckSchedulerProvider.overrideWithValue(scheduler),
-          ],
-          child: const MaterialApp(home: SizedBox.shrink()),
-        ),
-      );
+      rebuildOuter(() => mountBootstrap = false);
+      await tester.pumpAndSettle();
       await tester.pumpAndSettle();
       expect(scheduler.isStarted, isFalse);
     });

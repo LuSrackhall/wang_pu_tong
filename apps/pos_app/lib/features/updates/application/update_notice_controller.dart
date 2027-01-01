@@ -38,9 +38,12 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
 
   UpdateNoticeState? _notice;
   ReleaseInfo? _candidate;
+  bool _disposed = false;
 
   @override
   UpdateNoticeState? build() {
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
     if (!_isAndroid) {
       _notice = null;
       _candidate = null;
@@ -78,7 +81,7 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
     final UpdateSettings settings = await ref
         .read(updateSettingsStoreProvider)
         .read();
-    if (!ref.mounted) {
+    if (_disposed) {
       return;
     }
     if (_isSuppressed(settings, candidate.tagName)) {
@@ -97,7 +100,7 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
     final UpdateSettings settings = await ref
         .read(updateSettingsStoreProvider)
         .read();
-    if (!ref.mounted) {
+    if (_disposed) {
       return;
     }
     if (_isSuppressed(settings, release.tagName)) {
@@ -151,11 +154,14 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
 
   /// 「稍后」：持久化 `snoozedUntil = now + 24h` 并隐藏提醒，不弹窗。
   Future<void> snooze() async {
+    if (!_isAndroid) {
+      return;
+    }
     final DateTime until = _now().add(snoozeDuration);
     final UpdateSettingsStore store = ref.read(updateSettingsStoreProvider);
     final UpdateSettings settings = await store.read();
     await store.write(settings.copyWith(snoozedUntil: until));
-    if (!ref.mounted) {
+    if (_disposed) {
       return;
     }
     _candidate = null;
@@ -165,13 +171,16 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
 
   /// 「忽略」：持久化 `ignoredTag = tag` 并隐藏提醒，不弹窗。
   Future<void> ignore() async {
+    if (!_isAndroid) {
+      return;
+    }
     final String? tag = _notice?.tag ?? _candidate?.tagName;
     final UpdateSettingsStore store = ref.read(updateSettingsStoreProvider);
     final UpdateSettings settings = await store.read();
     if (tag != null) {
       await store.write(settings.copyWith(ignoredTag: tag));
     }
-    if (!ref.mounted) {
+    if (_disposed) {
       return;
     }
     _candidate = null;

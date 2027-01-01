@@ -523,7 +523,15 @@ void main() {
         releaseSource: releaseSource,
       );
 
-      // 设置页入口与 OQ-026 副标题。
+      // 先切到设置 Tab，核对设置页入口与 OQ-026 副标题。
+      await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey<String>('settings-update')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey<String>('settings-update')),
         findsOneWidget,
@@ -650,6 +658,12 @@ void main() {
       // 查看 _tagV2（publishedAt 更晚，selectLatest 选它）。
       await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey<String>('settings-update')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey<String>('settings-update')));
       await tester.pumpAndSettle();
       await tester.tap(
@@ -710,6 +724,14 @@ void main() {
       );
 
       // Windows 更新页手动检查入口与结果展示逻辑不变。
+      await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey<String>('settings-update')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey<String>('settings-update')));
       await tester.pumpAndSettle();
       await tester.tap(
