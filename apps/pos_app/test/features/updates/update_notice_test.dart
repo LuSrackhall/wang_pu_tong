@@ -163,7 +163,7 @@ void main() {
                 note: '',
                 createdAt: DateTime.utc(2027, 1, 2),
                 updatedAt: DateTime.utc(2027, 1, 2),
-                lines: _cartLines(true == false),
+                lines: _cartLines(true),
               ),
               heldOrders: const <CartDraft>[],
             ),
@@ -188,11 +188,7 @@ void main() {
         updateNoticeControllerProvider.notifier,
       );
       await controller.considerResult(_checkResult(_tagV1));
-      expect(
-        controller.currentNotice?.tag,
-        _tagV1,
-        reason: controller.debugLastDecision,
-      );
+      expect(controller.currentNotice?.tag, _tagV1, reason: '闲时非忙应展示提醒');
 
       // 忽略持久化后不提醒同 tag。
       await controller.ignore();
@@ -239,7 +235,7 @@ void main() {
                 note: '',
                 createdAt: DateTime.utc(2027, 1, 2),
                 updatedAt: DateTime.utc(2027, 1, 2),
-                lines: _cartLines(true == false),
+                lines: _cartLines(true),
               ),
               heldOrders: const <CartDraft>[],
             ),
@@ -263,11 +259,7 @@ void main() {
         updateNoticeControllerProvider.notifier,
       );
       await controller.considerResult(_checkResult(_tagV1));
-      expect(
-        controller.currentNotice?.tag,
-        _tagV1,
-        reason: controller.debugLastDecision,
-      );
+      expect(controller.currentNotice?.tag, _tagV1, reason: '闲时非忙应展示提醒');
     });
 
     test('忙时（购物车非空 / 结账中 / 同步中）不立即展示，回到闲时再展示', () async {
@@ -315,7 +307,7 @@ void main() {
         expect(
           controller.currentNotice?.tag,
           _tagV1,
-          reason: '$busyKind 忙态解除后闲时展示: ${controller.debugLastDecision}',
+          reason: '$busyKind 忙态解除后闲时展示',
         );
         container.dispose();
       }
@@ -342,7 +334,7 @@ void main() {
                 note: '',
                 createdAt: DateTime.utc(2027, 1, 2),
                 updatedAt: DateTime.utc(2027, 1, 2),
-                lines: _cartLines(true == false),
+                lines: _cartLines(true),
               ),
               heldOrders: const <CartDraft>[],
             ),
@@ -371,11 +363,7 @@ void main() {
       container
           .read(appForegroundProvider.notifier)
           .setLifecycleState(AppLifecycleState.resumed);
-      expect(
-        controller.currentNotice?.tag,
-        _tagV1,
-        reason: controller.debugLastDecision,
-      );
+      expect(controller.currentNotice?.tag, _tagV1, reason: '闲时非忙应展示提醒');
     });
 
     test('非 Android 不提醒且不写设置（BR-004 / AC-004）', () async {
@@ -399,7 +387,7 @@ void main() {
                 note: '',
                 createdAt: DateTime.utc(2027, 1, 2),
                 updatedAt: DateTime.utc(2027, 1, 2),
-                lines: _cartLines(true == false),
+                lines: _cartLines(true),
               ),
               heldOrders: const <CartDraft>[],
             ),
