@@ -314,6 +314,8 @@ Future<void> _clearLedgerInPlace(WidgetTester tester) async {
     db.execute('ROLLBACK');
     rethrow;
   }
+  container.invalidate(ledgerDatabaseProvider);
+  await container.read(ledgerDatabaseProvider.future);
   await tester.pumpAndSettle();
 }
 
