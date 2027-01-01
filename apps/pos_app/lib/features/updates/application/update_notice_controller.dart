@@ -40,6 +40,7 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
 
   /// 当前非模态提醒的同步快照（供调用方与单测确定性读取）。
   UpdateNoticeState? get currentNotice => _notice;
+  String debugLastDecision = 'none';
   ReleaseInfo? _candidate;
   bool _disposed = false;
 
@@ -87,6 +88,8 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
 
   /// 处理一次检查结果（自动或手动）：闲时产出提醒，忙时缓存候选待闲时展示。
   Future<void> considerResult(UpdateCheckResult result) async {
+    debugLastDecision =
+        'enter isAndroid=$_isAndroid updateAvailable=${result.updateAvailable} latest=${result.latest?.tagName}';
     if (!_isAndroid || !result.updateAvailable || result.latest == null) {
       return;
     }
@@ -94,15 +97,21 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
     final UpdateSettings settings = await ref
         .read(updateSettingsStoreProvider)
         .read();
+    debugLastDecision =
+        'after-read disposed=$_disposed sameTagIgnored=${settings.ignoredTag == release.tagName} ignoredTag=${settings.ignoredTag} snoozedUntil=${settings.snoozedUntil} now=${_now()}';
     if (_disposed) {
       return;
     }
     if (_isSuppressed(settings, release.tagName)) {
+      debugLastDecision += ' -> suppressed';
       _clearCandidateIfTag(release.tagName);
       return;
     }
     _candidate = release;
-    if (_isCurrentlyIdle()) {
+    final bool idle = _isCurrentlyIdle();
+    debugLastDecision += ' idle=$idle';
+    if (idle) {
+      debugLastDecision += ' -> published';
       _publish(release);
     }
   }

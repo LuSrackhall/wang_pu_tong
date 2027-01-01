@@ -188,7 +188,11 @@ void main() {
         updateNoticeControllerProvider.notifier,
       );
       await controller.considerResult(_checkResult(_tagV1));
-      expect(controller.currentNotice?.tag, _tagV1);
+      expect(
+        controller.currentNotice?.tag,
+        _tagV1,
+        reason: controller.debugLastDecision,
+      );
 
       // 忽略持久化后不提醒同 tag。
       await controller.ignore();
@@ -259,7 +263,11 @@ void main() {
         updateNoticeControllerProvider.notifier,
       );
       await controller.considerResult(_checkResult(_tagV1));
-      expect(controller.currentNotice?.tag, _tagV1);
+      expect(
+        controller.currentNotice?.tag,
+        _tagV1,
+        reason: controller.debugLastDecision,
+      );
     });
 
     test('忙时（购物车非空 / 结账中 / 同步中）不立即展示，回到闲时再展示', () async {
@@ -307,7 +315,7 @@ void main() {
         expect(
           controller.currentNotice?.tag,
           _tagV1,
-          reason: '$busyKind 忙态解除后闲时展示',
+          reason: '$busyKind 忙态解除后闲时展示: ${controller.debugLastDecision}',
         );
         container.dispose();
       }
@@ -363,7 +371,11 @@ void main() {
       container
           .read(appForegroundProvider.notifier)
           .setLifecycleState(AppLifecycleState.resumed);
-      expect(controller.currentNotice?.tag, _tagV1);
+      expect(
+        controller.currentNotice?.tag,
+        _tagV1,
+        reason: controller.debugLastDecision,
+      );
     });
 
     test('非 Android 不提醒且不写设置（BR-004 / AC-004）', () async {
