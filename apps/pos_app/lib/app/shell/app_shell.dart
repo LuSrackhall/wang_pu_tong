@@ -9,6 +9,8 @@ import 'package:go_router/go_router.dart';
 import '../../features/scanner/barcode_scan_session.dart';
 import '../../features/settings/application/staff_role_controller.dart';
 import '../../features/settings/domain/staff_role.dart';
+import '../../features/updates/application/update_busy_gate.dart';
+import '../../features/updates/application/update_notice_controller.dart';
 
 /// 应用外层导航壳：窄屏使用底部导航，宽屏使用侧边导航。
 class AppShell extends ConsumerWidget {
@@ -161,6 +163,24 @@ class AppShell extends ConsumerWidget {
       );
     }
 
+    final Widget contentWithNotice;
+    final bool showNotice =
+        ref.watch(updateFeatureIsAndroidProvider) &&
+        ref.watch(updateIdleEnvironmentProvider).isIdleNow;
+    if (showNotice && ref.watch(updateNoticeControllerProvider) != null) {
+      contentWithNotice = Column(
+        children: <Widget>[
+          SafeArea(
+            bottom: false,
+            child: _buildUpdateNoticeBanner(context, ref),
+          ),
+          Expanded(child: content),
+        ],
+      );
+    } else {
+      contentWithNotice = content;
+    }
+
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.f1): () =>
@@ -177,7 +197,41 @@ class AppShell extends ConsumerWidget {
         const SingleActivator(LogicalKeyboardKey.f5): () =>
             _onDestinationSelected(4),
       },
-      child: Focus(autofocus: true, child: content),
+      child: Focus(autofocus: true, child: contentWithNotice),
+    );
+  }
+
+  Widget _buildUpdateNoticeBanner(BuildContext context, WidgetRef ref) {
+    final UpdateNoticeState? notice = ref.watch(updateNoticeControllerProvider);
+    if (notice == null) {
+      return const SizedBox.shrink();
+    }
+    final UpdateNoticeController controller = ref.read(
+      updateNoticeControllerProvider.notifier,
+    );
+    return MaterialBanner(
+      key: const ValueKey<String>('update-notice-banner'),
+      content: Text('发现新版本 ${notice.tag}'),
+      actions: <Widget>[
+        TextButton(
+          key: const ValueKey<String>('update-notice-view'),
+          onPressed: () {
+            controller.dismissBanner();
+            context.go('/settings/update');
+          },
+          child: const Text('查看'),
+        ),
+        TextButton(
+          key: const ValueKey<String>('update-notice-later'),
+          onPressed: () => unawaited(controller.snooze()),
+          child: const Text('稍后'),
+        ),
+        TextButton(
+          key: const ValueKey<String>('update-notice-dismiss'),
+          onPressed: () => unawaited(controller.ignore()),
+          child: const Text('忽略'),
+        ),
+      ],
     );
   }
 

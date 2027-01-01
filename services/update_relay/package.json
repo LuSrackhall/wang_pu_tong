@@ -1,0 +1,15 @@
+{
+  "name": "wang_pu_tong-update-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Worker 更新中转：缓存 edge Android 更新清单并中转分 ABI APK 下载。",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^3.90.0"
+  }
+}
