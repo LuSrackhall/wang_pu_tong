@@ -196,15 +196,17 @@ class _J28FileBridge {
 
   /// 按平台走 pickImportFile/readFile 读回导出文件。
   Future<void> importPackage(WidgetTester tester) async {
+    final int openBefore = selector.openFileCalls;
+    final int readBefore = readFileCalls;
     selector.openFilePath = exportPath;
     await tapByKey(tester, 'product-package-pick-file');
     await pumpUntilVisible(
       tester,
       find.byKey(const ValueKey<String>('product-package-confirm')),
     );
-    expect(selector.openFileCalls, 1);
+    expect(selector.openFileCalls, openBefore + 1);
     if (Platform.isAndroid) {
-      expect(readFileCalls, 1);
+      expect(readFileCalls, readBefore + 1);
     }
   }
 }
