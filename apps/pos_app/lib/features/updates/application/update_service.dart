@@ -49,6 +49,19 @@ class UpdateInstallResult {
   final bool checksumVerified;
 }
 
+/// Android 已下载并强制校验通过的安装包。
+class AndroidDownloadResult {
+  const AndroidDownloadResult({
+    required this.installer,
+    required this.checksumVerified,
+    required this.assetName,
+  });
+
+  final File installer;
+  final bool checksumVerified;
+  final String assetName;
+}
+
 /// 更新服务异常。
 class UpdateException implements Exception {
   const UpdateException(this.message);
@@ -69,13 +82,19 @@ class UpdateService {
     DateTime? buildTimestamp,
     String? buildCommitSha,
     Future<Directory> Function()? tempDirectoryProvider,
+    List<Duration>? networkRetryBackoff,
+    Future<void> Function(Duration)? retryDelay,
   }) : _source = source,
        _settingsStore = settingsStore,
        _clock = clock ?? DateTime.now,
        _currentVersion = currentVersion ?? defaultCurrentVersion(),
        _buildTimestamp = buildTimestamp ?? defaultBuildTimestamp(),
        _buildCommitSha = buildCommitSha ?? defaultBuildCommitSha(),
-       _tempDirectoryProvider = tempDirectoryProvider ?? getTemporaryDirectory;
+       _tempDirectoryProvider = tempDirectoryProvider ?? getTemporaryDirectory,
+       _networkRetryBackoff =
+           networkRetryBackoff ??
+           const <Duration>[Duration(seconds: 2), Duration(seconds: 5)],
+       _retryDelay = retryDelay ?? Future.delayed;
 
   final ReleaseSource _source;
   final UpdateSettingsStore _settingsStore;
@@ -84,6 +103,12 @@ class UpdateService {
   final DateTime? _buildTimestamp;
   final String? _buildCommitSha;
   final Future<Directory> Function() _tempDirectoryProvider;
+  final List<Duration> _networkRetryBackoff;
+  final Future<void> Function(Duration) _retryDelay;
+
+  /// Android 网络下载自动重试间隔（默认 2s / 5s）。
+  List<Duration> get networkRetryBackoff =>
+      List<Duration>.unmodifiable(_networkRetryBackoff);
 
   /// 当前应用版本（构建时通过 `GC_APP_VERSION` 注入）。
   String get currentVersion => _currentVersion;
@@ -115,7 +140,8 @@ class UpdateService {
   Future<UpdateSettings> loadSettings() => _settingsStore.read();
 
   Future<void> setChannel(UpdateChannel channel) async {
-    await _settingsStore.write(UpdateSettings(channel: channel));
+    final UpdateSettings current = await _settingsStore.read();
+    await _settingsStore.write(current.copyWith(channel: channel));
   }
 
   Future<UpdateCheckResult> checkForUpdate({
@@ -296,6 +322,157 @@ class UpdateService {
     return null;
   }
 
+  /// 下载 Android 分 ABI APK 并强制 SHA-256 校验（BR-012 / AC-010 / F1）。
+  ///
+  /// 独立于 Windows [downloadInstaller]：先写 `.part`，校验通过后改名；
+  /// 校验和缺失/获取失败/不匹配一律抛 [UpdateException] 并清理残留文件。
+  /// 网络失败自动重试 2 次（默认 2s/5s 退避，不做断点续传）。
+  Future<AndroidDownloadResult> downloadAndroidInstaller(
+    ReleaseInfo release,
+    ReleaseAsset asset, {
+    void Function(double)? onProgress,
+  }) async {
+    final Directory directory = await _tempDirectoryProvider();
+    final File installer = File('${directory.path}/updates/${asset.name}');
+    final File partial = File('${installer.path}.part');
+    await installer.parent.create(recursive: true);
+    _cleanupAndroidFile(partial);
+    _cleanupAndroidFile(installer);
+
+    try {
+      await _downloadAndroidWithRetry(
+        asset: asset,
+        partial: partial,
+        onProgress: onProgress,
+      );
+      final Map<String, String> checksums;
+      try {
+        checksums = await _source.fetchChecksums(release);
+      } on UpdateSourceException catch (error) {
+        throw UpdateException('获取 SHA256SUMS 失败，拒绝安装：${error.message}');
+      }
+      final String? expected = checksums[asset.name]?.trim();
+      if (expected == null || expected.isEmpty) {
+        throw UpdateException('SHA256SUMS 缺少 ${asset.name} 的校验和，拒绝安装');
+      }
+      final Digest digest = sha256.convert(await partial.readAsBytes());
+      if (digest.toString().toLowerCase() != expected.toLowerCase()) {
+        throw const UpdateException('安装包 SHA-256 校验不匹配，拒绝安装');
+      }
+      await partial.rename(installer.path);
+      return AndroidDownloadResult(
+        installer: installer,
+        checksumVerified: true,
+        assetName: asset.name,
+      );
+    } catch (error) {
+      _cleanupAndroidFile(partial);
+      _cleanupAndroidFile(installer);
+      if (error is UpdateException) {
+        rethrow;
+      }
+      throw UpdateException('Android 安装包下载或校验失败：$error');
+    }
+  }
+
+  void _cleanupAndroidFile(File file) {
+    if (file.existsSync()) {
+      file.deleteSync();
+    }
+  }
+
+  Future<void> _downloadAndroidWithRetry({
+    required ReleaseAsset asset,
+    required File partial,
+    void Function(double)? onProgress,
+  }) async {
+    Object? lastError;
+    for (
+      int attempt = 0;
+      attempt <= _networkRetryBackoff.length;
+      attempt += 1
+    ) {
+      if (attempt > 0) {
+        await _retryDelay(_networkRetryBackoff[attempt - 1]);
+        _cleanupAndroidFile(partial);
+      }
+      try {
+        await _streamAndroidDownload(
+          asset: asset,
+          target: partial,
+          onProgress: onProgress,
+        );
+        return;
+      } on _AndroidNetworkFailure catch (error) {
+        lastError = error;
+      }
+    }
+    throw UpdateException(
+      '下载 ${asset.name} 失败（重试 ${_networkRetryBackoff.length} 次后仍失败）：$lastError',
+    );
+  }
+
+  Future<void> _streamAndroidDownload({
+    required ReleaseAsset asset,
+    required File target,
+    void Function(double)? onProgress,
+  }) async {
+    final HttpClient client = HttpClient();
+    try {
+      final HttpClientRequest request = await client.getUrl(
+        Uri.parse(asset.downloadUrl),
+      );
+      request.headers.set(HttpHeaders.userAgentHeader, 'wang_pu_tong-updater');
+      final HttpClientResponse response = await request.close();
+      if (response.statusCode != HttpStatus.ok) {
+        throw _AndroidNetworkFailure('下载安装包失败：HTTP ${response.statusCode}');
+      }
+      final int total = response.contentLength;
+      int received = 0;
+      final IOSink sink = target.openWrite();
+      try {
+        await for (final List<int> chunk in response) {
+          sink.add(chunk);
+          received += chunk.length;
+          onProgress?.call(total > 0 ? received / total : 0.0);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+    } on UpdateException {
+      rethrow;
+    } on Object catch (error) {
+      throw _AndroidNetworkFailure(error);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// 按设备 ABI 优先级选择分 ABI APK；不使用 aab 或未分 ABI 的通用安装包。
+  static ReleaseAsset? selectAndroidAsset(
+    ReleaseInfo release,
+    List<String> supportedAbis,
+  ) {
+    const List<String> supportedApkAbis = <String>[
+      'arm64-v8a',
+      'armeabi-v7a',
+      'x86_64',
+    ];
+    for (final String abi in supportedAbis) {
+      if (!supportedApkAbis.contains(abi)) {
+        continue;
+      }
+      final String expectedName = 'app-$abi-release.apk';
+      for (final ReleaseAsset asset in release.assets) {
+        if (asset.name == expectedName) {
+          return asset;
+        }
+      }
+    }
+    return null;
+  }
+
   /// 启动安装包（Inno Setup 静默安装并关闭正在运行的应用）。
   Future<void> launchInstaller(UpdateInstallResult result) async {
     if (!Platform.isWindows) {
@@ -306,4 +483,13 @@ class UpdateService {
       '/CLOSEAPPLICATIONS',
     ], mode: ProcessStartMode.detached);
   }
+}
+
+class _AndroidNetworkFailure implements Exception {
+  const _AndroidNetworkFailure(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => cause.toString();
 }
