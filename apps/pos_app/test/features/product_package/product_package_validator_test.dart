@@ -25,6 +25,32 @@ ProductPackageRow _row(
   );
 }
 
+ProductPackageRow _v2Row(
+  int lineNumber, {
+  required String sku,
+  required String name,
+  String category = '饮料',
+  String unit = '瓶',
+  String initialPrice = '3.50',
+  String active = '在售',
+  String groupKey = '',
+  String pairTargets = '',
+}) {
+  return ProductPackageRow(
+    lineNumber: lineNumber,
+    values: <String, String>{
+      'sku': sku,
+      'name': name,
+      'category': category,
+      'unit': unit,
+      'initial_price': initialPrice,
+      'active': active,
+      'group_key': groupKey,
+      'pair_targets': pairTargets,
+    },
+  );
+}
+
 void main() {
   group('validateProductPackageRow（AC-002、EX-002~EX-006）', () {
     test('EX-002 一行完整字段解析为规范化商品并保留前导 0', () {
@@ -48,6 +74,12 @@ void main() {
       expect(product.unit, '瓶');
       expect(product.initialPrice, 3.5);
       expect(product.active, isTrue);
+      expect(product.formatVersion, 1);
+      expect(product.groupKey, isNull);
+      expect(product.pairTargets, isEmpty);
+      expect(result.groupKey, isNull);
+      expect(result.pairTargets, isEmpty);
+      expect(result.product!.toCanonicalJson().keys, hasLength(6));
       expect(result.initialPriceProvided, isTrue);
     });
 
@@ -182,6 +214,79 @@ void main() {
       expect(result.reason, '条码 必填；商品名称 必填；初始售价 须 ≥0 且最多两位小数');
       expect(result.issues.first.lineNumber, 7);
       expect(result.issues.first.text, '第 7 行：条码 必填');
+    });
+  });
+
+  group('v2 8 键行与 v1 6 键兼容', () {
+    test('手工 6 键 values 按 v1 处理且 contentHash 保持 v1 口径', () {
+      final ProductPackageRowValidation result = validateProductPackageRow(
+        _row(
+          1,
+          sku: '00123',
+          name: '可乐',
+          category: '饮料',
+          unit: '瓶',
+          initialPrice: '3.50',
+          active: '在售',
+        ),
+      );
+      expect(result.isValid, isTrue);
+      expect(result.product!.formatVersion, 1);
+      expect(
+        computeProductPackageContentHash(<ProductPackageProduct>[
+          result.product!,
+        ]),
+        'sha256:00fa220d5118eaf303949e812477474f66a25eb3fbd77644055d155e97e70e96',
+      );
+    });
+
+    test('v2 8 键 values 解析 group_key 与排序去重后的 pair_targets', () {
+      final ProductPackageRowValidation result = validateProductPackageRow(
+        _v2Row(
+          2,
+          sku: '00123',
+          name: '可乐',
+          groupKey: '  g:0123456789abcdef  ',
+          pairTargets: ' 00125 | 00124 | 00125 ',
+        ),
+      );
+      expect(result.isValid, isTrue);
+      expect(result.groupKey, 'g:0123456789abcdef');
+      expect(result.pairTargets, <String>['00124', '00125']);
+      final ProductPackageProduct product = result.product!;
+      expect(product.formatVersion, 2);
+      expect(product.groupKey, 'g:0123456789abcdef');
+      expect(product.pairTargets, <String>['00124', '00125']);
+      expect(product.toCanonicalJson().keys.toList(), <String>[
+        'sku',
+        'name',
+        'category',
+        'unit',
+        'initial_price',
+        'active',
+        'group_key',
+        'pair_targets',
+      ]);
+      expect(
+        computeProductPackageContentHash(<ProductPackageProduct>[product]),
+        'sha256:0bb5d6ba57ce10ae515496655058477d10d7b4b108c1e8e0d6fd6bb489167247',
+      );
+    });
+
+    test('v2 8 键行关联列留空时 groupKey 为 null 且 canonical 仍为 8 键', () {
+      final ProductPackageRowValidation result = validateProductPackageRow(
+        _v2Row(3, sku: '00123', name: '可乐'),
+      );
+      expect(result.isValid, isTrue);
+      final ProductPackageProduct product = result.product!;
+      expect(product.formatVersion, 2);
+      expect(product.groupKey, isNull);
+      expect(product.pairTargets, isEmpty);
+      expect(result.groupKey, isNull);
+      expect(result.pairTargets, isEmpty);
+      expect(product.toCanonicalJson()['group_key'], isNull);
+      expect(product.toCanonicalJson()['pair_targets'], isEmpty);
+      expect(product.toCanonicalJson().keys, hasLength(8));
     });
   });
 }

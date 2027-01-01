@@ -2162,11 +2162,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('backup-export-range')));
     await tester.pumpAndSettle();
     expect(find.text('Select range'), findsOneWidget);
-    final Finder dec19 = find.bySemanticsLabel(RegExp('December 19, 2026'));
-    expect(dec19, findsOneWidget);
-    await tester.tap(dec19);
+    final Finder todayCell = find.bySemanticsLabel(RegExp(r', Today$'));
+    expect(todayCell, findsOneWidget);
+    await tester.tap(todayCell);
     await tester.pumpAndSettle();
-    await tester.tap(dec19);
+    await tester.tap(todayCell);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();

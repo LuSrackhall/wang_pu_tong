@@ -6,9 +6,9 @@ const String productPackageTemplateFileName = '商品档案包模板.csv';
 
 /// 空白模板的 2–3 行示例（列序与固定表头一致）。
 const List<List<String>> productPackageTemplateExampleRows = <List<String>>[
-  <String>['00123', '可乐', '饮料', '瓶', '3.50', '在售'],
-  <String>['00124', '雪碧', '饮料', '瓶', '3.50', '在售'],
-  <String>['00125', '矿泉水', '饮料', '瓶', '2.00', '在售'],
+  <String>['00123', '可乐', '饮料', '瓶', '3.50', '在售', '', ''],
+  <String>['00124', '雪碧', '饮料', '瓶', '3.50', '在售', '', ''],
+  <String>['00125', '矿泉水', '饮料', '瓶', '2.00', '在售', '', ''],
 ];
 
 /// 模板「填写说明」中一列的说明：含义、是否必填、长度/格式与示例。
@@ -73,6 +73,20 @@ productPackageTemplateColumnGuides = <ProductPackageTemplateColumnGuide>[
     formatRule: '在售/停用，空=在售',
     example: '在售',
   ),
+  ProductPackageTemplateColumnGuide(
+    column: ProductPackageColumn.groupKey,
+    meaning: '同款组标识（同组各行填相同 group_key）',
+    requiredRule: '选填',
+    formatRule: 'g:<16 位 hex>，同组各行一致',
+    example: 'g:0123456789abcdef',
+  ),
+  ProductPackageTemplateColumnGuide(
+    column: ProductPackageColumn.pairTargets,
+    meaning: '拆箱搭配目标条码（本行为源条码）',
+    requiredRule: '选填',
+    formatRule: '目标条码列表，多个用 | 分隔，按条码升序去重',
+    example: '00124|00125',
+  ),
 ];
 
 /// 生成可下载的商品档案包空白模板（UTF-8 带 BOM）。
@@ -99,7 +113,10 @@ String buildProductPackageTemplate() {
   buffer.writeln('1. 第一行为固定表头，请勿修改；数据从第二行开始，一行一个商品。');
   buffer.writeln('2. 条码 与 商品名称 为必填；分类留空默认「未分类」，单位留空默认「件」，状态留空默认「在售」。');
   buffer.writeln('3. 初始售价为新增行必填，须 ≥0 且最多两位小数（如 3.50）。');
-  buffer.writeln('4. 请按示例行格式填写后，删除示例行与「填写说明」再导入。');
+  buffer.writeln(
+    '4. 同款组(group_key) 与 拆箱搭配(pair_targets) 为选填；同组各行填相同 group_key，多个目标条码用 | 分隔。',
+  );
+  buffer.writeln('5. 请按示例行格式填写后，删除示例行与「填写说明」再导入。');
   return buffer.toString();
 }
 

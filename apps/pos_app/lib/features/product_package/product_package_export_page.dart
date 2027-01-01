@@ -5,6 +5,7 @@ import 'package:ledger_core/ledger_core.dart';
 
 import '../backup/data/backup_file_service.dart';
 import '../products/application/product_catalog_controller.dart';
+import '../stock/application/stock_controller.dart';
 import '../store_identity/application/store_identity_providers.dart';
 import 'application/product_package_controller.dart';
 import 'data/product_package_export_service.dart';
@@ -35,10 +36,19 @@ class _ProductPackageExportPageState
       final List<StockUnitRecord> products = await ref.read(
         productCatalogProvider.future,
       );
+      final List<StockUnitPairRecord> pairs =
+          (await ref.read(allStockUnitPairsProvider.future))
+              .where((StockUnitPairRecord pair) => pair.active)
+              .toList(growable: false);
       final String? storeId = await _storeId();
       final ProductPackageExportResult result = await ref
           .read(productPackageExportServiceProvider)
-          .export(products: products, scope: _scope, storeId: storeId);
+          .export(
+            products: products,
+            scope: _scope,
+            pairs: pairs,
+            storeId: storeId,
+          );
       if (mounted) {
         setState(() => _lastExport = result);
       }
@@ -118,6 +128,14 @@ class _ProductPackageExportPageState
                     '默认导出全量商品（含停用，状态列标明）。',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '导出范围外成员不随包带出：仅成员全在范围内的同款组与双端都在范围内的拆箱搭配会保留；当前筛选/选中导出可能丢失部分关联。',
+                    key: const ValueKey<String>(
+                      'product-package-export-scope-hint',
+                    ),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                   const SizedBox(height: 12),
                   Container(
                     key: const ValueKey<String>(
@@ -158,7 +176,8 @@ class _ProductPackageExportPageState
                     const SizedBox(height: 12),
                     Text(
                       '已导出 ${_lastExport!.count} 个商品\n'
-                      '文件：${_lastExport!.path}',
+                      '文件：${_lastExport!.path}\n'
+                      '关联同款组 ${_lastExport!.groupCount} 组、拆箱搭配 ${_lastExport!.pairCount} 条',
                       key: const ValueKey<String>(
                         'product-package-export-result',
                       ),

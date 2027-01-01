@@ -70,7 +70,10 @@ class ProductPackageImportPage extends ConsumerWidget {
             ),
           if (state.phase == ProductPackageImportPhase.result &&
               state.result != null)
-            _ResultSection(result: state.result!),
+            _ResultSection(
+              result: state.result!,
+              resultWarnings: state.warnings,
+            ),
         ],
       ),
     );
@@ -285,12 +288,20 @@ class _CountChip extends StatelessWidget {
 }
 
 class _ResultSection extends StatelessWidget {
-  const _ResultSection({required this.result});
+  const _ResultSection({
+    required this.result,
+    this.resultWarnings = const <String>[],
+  });
 
   final ProductPackageImportResult result;
+  final List<String> resultWarnings;
 
   @override
   Widget build(BuildContext context) {
+    final List<String> parseWarnings = <String>[
+      for (final String warning in resultWarnings)
+        if (!warning.startsWith('跳过拆箱搭配 ')) warning,
+    ];
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -309,6 +320,38 @@ class _ResultSection extends StatelessWidget {
               '批次：${result.batchId} · 写入事件 ${result.eventCount} 条',
               style: Theme.of(context).textTheme.bodySmall,
             ),
+            if (result.formatVersion >= 2) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(
+                '关联同款组 ${result.groupCount} 组、拆箱搭配 ${result.pairCount} 条',
+                key: const ValueKey<String>('product-package-result-relations'),
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              Text(
+                '跳过拆箱搭配 ${result.skippedPairCount} 条',
+                key: const ValueKey<String>(
+                  'product-package-result-skipped-pairs',
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (result.warnings.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 12),
+              Text('跳过搭配提醒', style: Theme.of(context).textTheme.titleSmall),
+              for (final String warning in result.warnings)
+                Text(
+                  warning,
+                  key: const ValueKey<String>(
+                    'product-package-skipped-pair-warning',
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+            ],
+            if (parseWarnings.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 8),
+              for (final String warning in parseWarnings)
+                Text(warning, style: Theme.of(context).textTheme.bodySmall),
+            ],
             if (result.batchAlreadyImported) ...<Widget>[
               const SizedBox(height: 4),
               Text(
