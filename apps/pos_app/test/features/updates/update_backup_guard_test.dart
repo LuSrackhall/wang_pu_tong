@@ -235,8 +235,12 @@ void main() {
         ),
       );
 
+      final Directory missingDir = Directory.systemTemp.createTempSync(
+        'wpt_backup_guard_missing_',
+      );
+      addTearDown(() => missingDir.deleteSync(recursive: true));
       final UpdateBackupGuard missingGuard = UpdateBackupGuard(
-        directoryProvider: () async => dir,
+        directoryProvider: () async => missingDir,
         exportBackup: (String savePath) async => _exportResult(savePath),
       );
       await expectLater(
