@@ -283,6 +283,10 @@ void main() {
             updateFeatureIsAndroidProvider.overrideWithValue(true),
             updateNoticeClockProvider.overrideWithValue(_fixedNow),
             checkoutControllerProvider.overrideWith(() => checkoutNotifier),
+            checkoutInProgressProvider.overrideWithBuild(
+              (Ref ref, CheckoutInProgressNotifier notifier) =>
+                  busyKind == 'checkout',
+            ),
             syncStatusControllerProvider.overrideWith(() => syncNotifier),
           ],
         );
