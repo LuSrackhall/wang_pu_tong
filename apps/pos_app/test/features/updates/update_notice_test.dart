@@ -182,6 +182,7 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      container.listen(updateNoticeControllerProvider, (previous, next) {});
 
       final UpdateNoticeController controller = container.read(
         updateNoticeControllerProvider.notifier,
@@ -253,6 +254,7 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      container.listen(updateNoticeControllerProvider, (previous, next) {});
       final UpdateNoticeController controller = container.read(
         updateNoticeControllerProvider.notifier,
       );
@@ -351,6 +353,7 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      container.listen(updateNoticeControllerProvider, (previous, next) {});
       final UpdateNoticeController controller = container.read(
         updateNoticeControllerProvider.notifier,
       );
@@ -403,6 +406,7 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      container.listen(updateNoticeControllerProvider, (previous, next) {});
       final UpdateNoticeController controller = container.read(
         updateNoticeControllerProvider.notifier,
       );
