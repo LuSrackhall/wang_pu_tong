@@ -12,7 +12,7 @@ enum UpdateChannel {
   final String label;
   final String description;
 
-  static const UpdateChannel fallback = UpdateChannel.stable;
+  static const UpdateChannel fallback = UpdateChannel.edge;
 
   /// 构建时指定的默认渠道。
   static UpdateChannel get buildDefault {

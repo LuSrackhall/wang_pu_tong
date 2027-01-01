@@ -82,6 +82,12 @@ jobs:
       - name: Check app version parsing
         run: bash tools/ci/check-version-parse.sh
 
+      - name: Check update relay and Android edge build config
+        run: bash tools/ci/check-update-relay.sh
+
+      - name: Test edge build number script
+        run: bash tools/release/test_edge_build_number.sh
+
       - name: Check backup restore UI copy
         run: bash tools/ci/check-ui-copy.sh
 
@@ -103,12 +109,26 @@ jobs:
             echo "services/feedback_relay not present yet; skipped"
           fi
 
+      - name: Test update relay worker
+        run: |
+          if [ -f services/update_relay/package.json ]; then
+            cd services/update_relay
+            npm install --no-audit --no-fund
+            npm test
+          else
+            echo "services/update_relay not present yet; skipped"
+          fi
+
       - name: Test feedback issue filing script
         run: bash tools/feedback/test_file_issue.sh
 
       - name: Analyze
         if: steps.detect.outputs.workspace == 'true'
         run: flutter analyze
+
+      - name: Test update channel override
+        if: steps.detect.outputs.workspace == 'true'
+        run: cd apps/pos_app && flutter test --dart-define=GC_UPDATE_CHANNEL=stable test/features/updates/update_channel_test.dart
 
       - name: Install SQLite dev library
         if: steps.detect.outputs.workspace == 'true'
