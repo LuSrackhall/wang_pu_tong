@@ -6,9 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../checkout/application/checkout_controller.dart';
 import '../../sync/application/sync_status_controller.dart';
 
-/// 当前平台是否启用 Android 自动更新（测试可覆写为 true 模拟 Android）。
-final updateFeatureIsAndroidProvider = Provider<bool>(
+/// 平台判定单一注入点（测试可覆写为 true / false 模拟 Android 或非 Android）。
+final isAndroidPlatformProvider = Provider<bool>(
   (Ref ref) => Platform.isAndroid,
+);
+
+/// 当前平台是否启用 Android 自动更新（测试可覆写；默认跟随 [isAndroidPlatformProvider]）。
+final updateFeatureIsAndroidProvider = Provider<bool>(
+  (Ref ref) => ref.watch(isAndroidPlatformProvider),
 );
 
 /// 前台闲时判定纯函数：应用在前台且三忙态均为否才算闲时（plan-review F2 / OQ-022）。

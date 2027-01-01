@@ -85,6 +85,9 @@ jobs:
       - name: Check update relay and Android edge build config
         run: bash tools/ci/check-update-relay.sh
 
+      - name: Check Android update constraints
+        run: bash tools/ci/check-android-update-constraints.sh
+
       - name: Test edge build number script
         run: bash tools/release/test_edge_build_number.sh
 

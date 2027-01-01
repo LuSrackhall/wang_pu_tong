@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/github_release_source.dart';
@@ -17,17 +15,17 @@ final updateSettingsStoreProvider = Provider<UpdateSettingsStore>(
 
 /// 更新 Release 数据源：Android 配置了中转地址时走中转，否则直连 GitHub。
 final releaseSourceProvider = Provider<ReleaseSource>(
-  (Ref ref) => createReleaseSource(),
+  (Ref ref) =>
+      createReleaseSource(isAndroid: ref.watch(updateFeatureIsAndroidProvider)),
 );
 
 /// 按平台与构建注入的中转地址选择数据源（支持测试注入参数）。
 ReleaseSource createReleaseSource({
   String relayBaseUrl = const String.fromEnvironment('GC_UPDATE_RELAY_URL'),
-  bool? isAndroid,
+  required bool isAndroid,
 }) {
   final String trimmedRelayUrl = relayBaseUrl.trim();
-  final bool android = isAndroid ?? Platform.isAndroid;
-  if (android && trimmedRelayUrl.isNotEmpty) {
+  if (isAndroid && trimmedRelayUrl.isNotEmpty) {
     return RelayReleaseSource(baseUrl: trimmedRelayUrl);
   }
   return GitHubReleaseSource();

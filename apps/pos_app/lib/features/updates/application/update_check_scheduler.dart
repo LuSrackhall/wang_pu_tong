@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/logging/app_logger.dart';
 import '../data/update_settings_store.dart';
+import 'update_busy_gate.dart';
 import 'update_controller.dart';
 import 'update_service.dart';
 
@@ -23,12 +23,12 @@ class UpdateCheckScheduler {
   UpdateCheckScheduler({
     required UpdateSettingsStore settingsStore,
     required UpdateAutoCheckRunner checkForUpdate,
-    bool? isAndroid,
+    required bool isAndroid,
     DateTime Function()? clock,
     void Function(String message, [Object? error])? onLog,
   }) : _settingsStore = settingsStore,
        _checkForUpdate = checkForUpdate,
-       _isAndroid = isAndroid ?? Platform.isAndroid,
+       _isAndroid = isAndroid,
        _clock = clock ?? DateTime.now,
        _onLog = onLog;
 
@@ -177,6 +177,7 @@ final updateCheckSchedulerProvider = Provider<UpdateCheckScheduler>((Ref ref) {
   final UpdateCheckScheduler scheduler = UpdateCheckScheduler(
     settingsStore: ref.watch(updateSettingsStoreProvider),
     checkForUpdate: () => ref.read(updateServiceProvider).checkForUpdate(),
+    isAndroid: ref.watch(updateFeatureIsAndroidProvider),
     onLog: (String message, [Object? error]) {
       logger.warning(error == null ? message : '$message：$error');
     },

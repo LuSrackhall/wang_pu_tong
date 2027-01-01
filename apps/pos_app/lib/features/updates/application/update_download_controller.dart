@@ -23,6 +23,7 @@ class UpdateDownloadState {
     this.errorMessage,
     this.tag,
     this.assetName,
+    this.release,
     this.checksumVerified = false,
     this.signatureVerified = false,
   });
@@ -33,6 +34,7 @@ class UpdateDownloadState {
   final String? errorMessage;
   final String? tag;
   final String? assetName;
+  final ReleaseInfo? release;
   final bool checksumVerified;
   final bool signatureVerified;
 
@@ -47,6 +49,7 @@ class UpdateDownloadState {
     String? errorMessage,
     String? tag,
     String? assetName,
+    ReleaseInfo? release,
     bool? checksumVerified,
     bool? signatureVerified,
     bool clearFilePath = false,
@@ -65,6 +68,7 @@ class UpdateDownloadState {
           : (errorMessage ?? this.errorMessage),
       tag: clearTag ? null : (tag ?? this.tag),
       assetName: clearAssetName ? null : (assetName ?? this.assetName),
+      release: release ?? this.release,
       checksumVerified: checksumVerified ?? this.checksumVerified,
       signatureVerified: signatureVerified ?? this.signatureVerified,
     );
@@ -132,6 +136,9 @@ class UpdateDownloadController extends Notifier<UpdateDownloadState> {
 
   /// 使用 [UpdateCheckScheduler] 的当前结果重试候选；供忙时/非 Wi-Fi 恢复后调用。
   Future<void> retryFromScheduler() async {
+    if (!_isAndroid) {
+      return;
+    }
     final UpdateCheckScheduler scheduler =
         checkScheduler ?? ref.read(updateCheckSchedulerProvider);
     final UpdateCheckResult? result = scheduler.lastResult;
@@ -165,6 +172,13 @@ class UpdateDownloadController extends Notifier<UpdateDownloadState> {
     if (pending == null || !_isAndroid || state.isInstalling) {
       return;
     }
+    if (state.status == UpdateDownloadStatus.ready &&
+        state.tag == pending.release.tagName &&
+        state.downloadedFilePath != null &&
+        state.downloadedFilePath!.isNotEmpty) {
+      _candidate = null;
+      return;
+    }
     UpdateNetworkStatus? status;
     try {
       final AndroidUpdateBridge effectiveBridge =
@@ -194,6 +208,7 @@ class UpdateDownloadController extends Notifier<UpdateDownloadState> {
       progress: 0.0,
       tag: pending.release.tagName,
       assetName: asset.name,
+      release: pending.release,
     );
 
     try {
@@ -283,6 +298,7 @@ class UpdateDownloadController extends Notifier<UpdateDownloadState> {
       progress: 0.0,
       tag: release.tagName,
       assetName: asset.name,
+      release: release,
     );
     try {
       final AndroidDownloadResult result = await service

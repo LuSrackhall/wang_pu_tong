@@ -6,6 +6,7 @@ import '../data/update_settings_store.dart';
 import '../domain/release_info.dart';
 import '../platform/android_update_bridge.dart';
 import 'update_backup_guard.dart';
+import 'update_busy_gate.dart';
 import 'update_controller.dart';
 import 'update_download_controller.dart';
 import 'update_service.dart';
@@ -139,9 +140,14 @@ class UpdateInstallerController extends AsyncNotifier<UpdateInstallState> {
   UpdateBackupGuard get _effectiveBackupGuard =>
       _backupGuard ?? ref.read(updateBackupGuardProvider);
 
+  bool get _isAndroid => ref.read(updateFeatureIsAndroidProvider);
+
   @override
   Future<UpdateInstallState> build() async {
     _disposed = false;
+    if (!_isAndroid) {
+      return const UpdateInstallState();
+    }
     final UpdateSettings settings = await _effectiveSettingsStore.read();
     _installResultSubscription = _effectiveBridge.onInstallResult.listen((
       AndroidInstallResult result,
@@ -163,7 +169,7 @@ class UpdateInstallerController extends AsyncNotifier<UpdateInstallState> {
 
   /// 从更新页的「下载并安装」进入 Android 安装链路。
   Future<void> installLatest(ReleaseInfo release) async {
-    if (_disposed) {
+    if (_disposed || !_isAndroid) {
       return;
     }
     final UpdateInstallState current =
@@ -294,6 +300,9 @@ class UpdateInstallerController extends AsyncNotifier<UpdateInstallState> {
 
   /// 用户点击「去授权」：打开系统「允许安装未知应用」设置页。
   Future<void> openPermissionSettings() async {
+    if (_disposed || !_isAndroid) {
+      return;
+    }
     try {
       await _effectiveBridge.openInstallPermissionSettings();
     } on AndroidUpdateBridgeException catch (error) {
@@ -307,7 +316,7 @@ class UpdateInstallerController extends AsyncNotifier<UpdateInstallState> {
 
   /// 应用回到前台（AppLifecycleState.resumed）后复检授权并继续安装。
   Future<void> onAppResumed() async {
-    if (_disposed) {
+    if (_disposed || !_isAndroid) {
       return;
     }
     bool granted;
@@ -392,7 +401,7 @@ class UpdateInstallerController extends AsyncNotifier<UpdateInstallState> {
 
   /// 处理 Kotlin `onInstallResult` 回调：终态写 lastInstallResult 并生成 SnackBar 提示。
   Future<void> handleInstallResult(AndroidInstallResult result) async {
-    if (_disposed) {
+    if (_disposed || !_isAndroid) {
       return;
     }
     final UpdateInstallState current =

@@ -7,9 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/updates/application/update_busy_gate.dart';
 import '../features/updates/application/update_check_scheduler.dart';
 import '../features/updates/application/update_download_controller.dart';
+import '../features/updates/application/update_install_controller.dart';
 import '../features/updates/application/update_notice_controller.dart';
 import '../features/updates/application/update_controller.dart';
 import '../features/updates/application/update_service.dart';
+import '../features/updates/domain/release_info.dart';
 
 /// 自动更新检查挂载点（RK-06）：在 `ProviderScope` 内启动调度器、桥接提醒、
 /// 监听应用前后台生命周期；仅 Android 启动 Timer，非 Android 不启动自动检查，
@@ -33,6 +35,7 @@ class _UpdateCheckBootstrapState extends ConsumerState<UpdateCheckBootstrap>
     with WidgetsBindingObserver {
   StreamSubscription<UpdateCheckResult>? _resultsSubscription;
   UpdateCheckScheduler? _scheduler;
+  String? _autoInstallKey;
 
   bool get _isAndroid =>
       widget.isAndroidOverride ?? ref.read(updateFeatureIsAndroidProvider);
@@ -79,7 +82,42 @@ class _UpdateCheckBootstrapState extends ConsumerState<UpdateCheckBootstrap>
             .read(updateDownloadControllerProvider.notifier)
             .tryStartAutoDownload(),
       );
+      unawaited(_maybeAutoInstall());
     }
+  }
+
+  /// 自动下载校验通过（ready）且当前闲时，自动接续防降级 → 授权引导 → 备份 → 安装链。
+  /// 非 Android 不触发；忙时延后到下一次回到闲时再触发；同一份下载只自动触发一次。
+  Future<void> _maybeAutoInstall() async {
+    if (!_isAndroid || !mounted) {
+      return;
+    }
+    final UpdateDownloadState download = ref.read(
+      updateDownloadControllerProvider,
+    );
+    if (download.status != UpdateDownloadStatus.ready) {
+      return;
+    }
+    final String? path = download.downloadedFilePath;
+    final ReleaseInfo? release = download.release;
+    if (path == null || path.isEmpty || release == null) {
+      return;
+    }
+    final String key = '${release.tagName}|$path';
+    if (_autoInstallKey == key) {
+      return;
+    }
+    if (!ref.read(updateBusyGateProvider).isIdleNow()) {
+      return;
+    }
+    _autoInstallKey = key;
+    await ref.read(updateInstallerControllerProvider.future);
+    if (!mounted) {
+      return;
+    }
+    await ref
+        .read(updateInstallerControllerProvider.notifier)
+        .installLatest(release);
   }
 
   void _syncForegroundFromBinding() {
@@ -121,6 +159,16 @@ class _UpdateCheckBootstrapState extends ConsumerState<UpdateCheckBootstrap>
                 .read(updateDownloadControllerProvider.notifier)
                 .tryStartAutoDownload(),
           );
+          unawaited(_maybeAutoInstall());
+        }
+      });
+      ref.listen<UpdateDownloadState>(updateDownloadControllerProvider, (
+        UpdateDownloadState? previous,
+        UpdateDownloadState next,
+      ) {
+        if (next.status == UpdateDownloadStatus.ready &&
+            previous?.status != UpdateDownloadStatus.ready) {
+          unawaited(_maybeAutoInstall());
         }
       });
       ref.listen<AsyncValue<UpdateViewState>>(updateControllerProvider, (
