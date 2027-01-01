@@ -100,12 +100,8 @@ class UpdateController extends AsyncNotifier<UpdateViewState> {
         channelOverride: channel,
       );
       await service.setChannel(channel);
-      state = AsyncData(
-        UpdateViewState(
-          settings: UpdateSettings(channel: channel),
-          result: result,
-        ),
-      );
+      final UpdateSettings saved = await service.loadSettings();
+      state = AsyncData(UpdateViewState(settings: saved, result: result));
     } catch (error) {
       state = AsyncData(
         current.copyWith(busy: false, message: '切换渠道失败：$error'),

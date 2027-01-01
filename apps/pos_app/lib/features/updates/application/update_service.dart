@@ -115,7 +115,8 @@ class UpdateService {
   Future<UpdateSettings> loadSettings() => _settingsStore.read();
 
   Future<void> setChannel(UpdateChannel channel) async {
-    await _settingsStore.write(UpdateSettings(channel: channel));
+    final UpdateSettings current = await _settingsStore.read();
+    await _settingsStore.write(current.copyWith(channel: channel));
   }
 
   Future<UpdateCheckResult> checkForUpdate({
