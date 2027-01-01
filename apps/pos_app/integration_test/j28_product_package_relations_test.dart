@@ -487,8 +487,6 @@ void main() {
         unit: '瓶',
         qty: '1',
       );
-      await tester.pageBack();
-      await tester.pumpAndSettle();
       final List<LedgerEvent> events = await readLedgerEvents();
       final String sourceId = stockUnitIdByBarcode(events, _skuA1);
       final String targetId = stockUnitIdByBarcode(events, _skuA2);
