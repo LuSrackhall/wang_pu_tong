@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +8,7 @@ import '../../app/app_info.dart';
 import 'application/update_busy_gate.dart';
 import 'application/update_controller.dart';
 import 'application/update_download_controller.dart';
+import 'application/update_install_controller.dart';
 import 'application/update_service.dart';
 import 'domain/release_info.dart';
 import 'domain/update_channel.dart';
@@ -48,13 +51,44 @@ class UpdatePage extends ConsumerWidget {
   }
 }
 
-class _UpdateBody extends ConsumerWidget {
+class _UpdateBody extends ConsumerStatefulWidget {
   const _UpdateBody({required this.state});
 
   final UpdateViewState state;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_UpdateBody> createState() => _UpdateBodyState();
+}
+
+class _UpdateBodyState extends ConsumerState<_UpdateBody>
+    with WidgetsBindingObserver {
+  int _lastNoticeSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        ref.read(updateFeatureIsAndroidProvider)) {
+      unawaited(
+        ref.read(updateInstallerControllerProvider.notifier).onAppResumed(),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final UpdateViewState state = widget.state;
     final UpdateController controller = ref.read(
       updateControllerProvider.notifier,
     );
@@ -63,6 +97,32 @@ class _UpdateBody extends ConsumerWidget {
     final UpdateDownloadState download = isAndroid
         ? ref.watch(updateDownloadControllerProvider)
         : const UpdateDownloadState();
+    final UpdateInstallState installState = isAndroid
+        ? (ref.watch(updateInstallerControllerProvider).value ??
+              const UpdateInstallState())
+        : const UpdateInstallState();
+    if (isAndroid) {
+      ref.listen<AsyncValue<UpdateInstallState>>(
+        updateInstallerControllerProvider,
+        (
+          AsyncValue<UpdateInstallState>? previous,
+          AsyncValue<UpdateInstallState> next,
+        ) {
+          final UpdateInstallNotice? notice = next.value?.notice;
+          if (notice != null && notice.seq != _lastNoticeSeq) {
+            _lastNoticeSeq = notice.seq;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                key: const ValueKey<String>('update-install-result'),
+                content: Text(notice.text),
+              ),
+            );
+          }
+        },
+      );
+    }
+    final Map<String, dynamic>? lastInstallResult =
+        installState.lastInstallResult ?? state.settings.lastInstallResult;
     return Column(
       children: <Widget>[
         if (state.busy)
@@ -74,6 +134,10 @@ class _UpdateBody extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: <Widget>[
+              if (lastInstallResult != null) ...<Widget>[
+                _LastInstallResultCard(result: lastInstallResult),
+                const SizedBox(height: 12),
+              ],
               _VersionCard(
                 state: state,
                 currentVersion: ref.watch(updateServiceProvider).currentVersion,
@@ -81,6 +145,10 @@ class _UpdateBody extends ConsumerWidget {
               const SizedBox(height: 12),
               _ChannelCard(state: state, controller: controller),
               const SizedBox(height: 12),
+              if (isAndroid) ...<Widget>[
+                const _AndroidBoundaryNotice(),
+                const SizedBox(height: 12),
+              ],
               Card(
                 key: const ValueKey<String>('update-check-card'),
                 child: Padding(
@@ -110,19 +178,32 @@ class _UpdateBody extends ConsumerWidget {
                   ),
                 ),
               ),
+              if (isAndroid && installState.guideVisible) ...<Widget>[
+                const SizedBox(height: 12),
+                _UpdatePermissionGuide(
+                  onOpenSettings: () {
+                    unawaited(
+                      ref
+                          .read(updateInstallerControllerProvider.notifier)
+                          .openPermissionSettings(),
+                    );
+                  },
+                ),
+              ],
               if (isAndroid &&
                   download.status != UpdateDownloadStatus.idle) ...<Widget>[
                 const SizedBox(height: 12),
                 _AndroidDownloadCard(download: download),
               ],
-              if (state.message != null) ...<Widget>[
+              if (state.message != null ||
+                  installState.message != null) ...<Widget>[
                 const SizedBox(height: 12),
                 Card(
                   color: Theme.of(context).colorScheme.errorContainer,
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Text(
-                      state.message!,
+                      state.message ?? installState.message!,
                       key: const ValueKey<String>('update-message'),
                     ),
                   ),
@@ -132,6 +213,83 @@ class _UpdateBody extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _LastInstallResultCard extends StatelessWidget {
+  const _LastInstallResultCard({required this.result});
+
+  final Map<String, dynamic> result;
+
+  String get _text {
+    final String status = result['status'] as String? ?? '';
+    final String message = result['message'] as String? ?? '';
+    switch (status) {
+      case 'success':
+        return '最近一次安装结果：安装成功';
+      case 'failure':
+        return '最近一次安装结果：安装失败：${message.isEmpty ? '未知原因' : message}';
+      case 'canceled':
+        return '最近一次安装结果：已取消安装';
+      default:
+        return '最近一次安装结果：$status';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      key: const ValueKey<String>('update-last-install-result'),
+      child: Padding(padding: const EdgeInsets.all(16), child: Text(_text)),
+    );
+  }
+}
+
+class _UpdatePermissionGuide extends StatelessWidget {
+  const _UpdatePermissionGuide({required this.onOpenSettings});
+
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      key: const ValueKey<String>('update-permission-guide'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text('允许安装未知应用', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            const Text('首次安装需要「允许安装未知应用」授权：Android 系统会弹一次安装确认，普通应用无法完全静默安装。'),
+            const SizedBox(height: 8),
+            TextButton(
+              key: const ValueKey<String>('update-permission-open-settings'),
+              onPressed: onOpenSettings,
+              child: const Text('去授权'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AndroidBoundaryNotice extends StatelessWidget {
+  const _AndroidBoundaryNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Card(
+      key: ValueKey<String>('update-platform-boundary'),
+      child: Padding(
+        padding: EdgeInsets.all(16),
+        child: Text(
+          '平台说明：Android 系统会弹一次安装确认，普通应用无法完全静默安装。本应用不提供 Device Owner 等企业托管方案。',
+          key: ValueKey<String>('update-boundary-copy'),
+        ),
+      ),
     );
   }
 }

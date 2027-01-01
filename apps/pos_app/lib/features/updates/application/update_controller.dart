@@ -6,6 +6,8 @@ import '../data/github_release_source.dart';
 import '../data/update_relay_source.dart';
 import '../data/update_settings_store.dart';
 import '../domain/update_channel.dart';
+import 'update_busy_gate.dart';
+import 'update_install_controller.dart';
 import 'update_service.dart';
 
 /// 更新偏好存储。
@@ -133,6 +135,12 @@ class UpdateController extends AsyncNotifier<UpdateViewState> {
     final UpdateViewState? current = state.value;
     final UpdateCheckResult? result = current?.result;
     if (current == null || result == null || result.latest == null) {
+      return;
+    }
+    if (ref.read(updateFeatureIsAndroidProvider)) {
+      await ref
+          .read(updateInstallerControllerProvider.notifier)
+          .installLatest(result.latest!);
       return;
     }
     state = AsyncData(
