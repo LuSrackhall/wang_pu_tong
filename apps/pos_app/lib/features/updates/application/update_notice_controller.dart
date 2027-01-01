@@ -76,7 +76,7 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
       return;
     }
     _publish(candidate);
-    await _triggerAutoDownload(candidate);
+    unawaited(_triggerAutoDownload(candidate));
   }
 
   /// 处理一次检查结果（自动或手动）：闲时产出提醒，忙时缓存候选待闲时展示。
@@ -98,7 +98,7 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
     _candidate = release;
     if (_isCurrentlyIdle()) {
       _publish(release);
-      await _triggerAutoDownload(release);
+      unawaited(_triggerAutoDownload(release));
     }
   }
 

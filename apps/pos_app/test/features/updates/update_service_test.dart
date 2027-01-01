@@ -606,11 +606,15 @@ void main() {
     test('网络失败重试 2 次、退避 2s/5s，且不保留 .part 残留', () async {
       final Directory tempDir = await freshTemp();
       addTearDown(() => tempDir.delete(recursive: true));
-      final HttpServer server = await startServer(<int>[], fail: true);
+      int requests = 0;
+      final HttpServer server = await startServer(
+        <int>[],
+        fail: true,
+        onRequest: () => requests += 1,
+      );
       addTearDown(() => server.close(force: true));
       const String assetName = 'app-arm64-v8a-release.apk';
       final ReleaseInfo release = releaseFor(server, assetName);
-      int requests = 0;
       final List<Duration> delays = <Duration>[];
       final UpdateService service = serviceFor(
         tempDir,
@@ -619,14 +623,12 @@ void main() {
         backoff: const <Duration>[Duration(seconds: 2), Duration(seconds: 5)],
         delays: delays,
       );
-      final int initialRequests = requests;
-      final int retryCount = service.networkRetryBackoff.length;
 
       await expectLater(
         service.downloadAndroidInstaller(release, release.assets.single),
         throwsA(isA<UpdateException>()),
       );
-      expect(requests - initialRequests, retryCount + 1);
+      expect(requests, 3);
       expect(delays, const <Duration>[
         Duration(seconds: 2),
         Duration(seconds: 5),

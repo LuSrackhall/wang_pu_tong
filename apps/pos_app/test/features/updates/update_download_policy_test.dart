@@ -5,6 +5,8 @@ import 'package:pos_app/features/updates/application/update_busy_gate.dart';
 import 'package:pos_app/features/updates/platform/android_update_bridge.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('UpdateDownloadPolicy（BR-010 / AC-007 / OQ-022 / F2）', () {
     const UpdateDownloadPolicy policy = UpdateDownloadPolicy();
     const UpdateNetworkStatus wifiUnmetered = UpdateNetworkStatus(
