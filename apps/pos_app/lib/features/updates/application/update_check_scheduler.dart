@@ -49,6 +49,8 @@ class UpdateCheckScheduler {
 
   bool get isStarted => _started;
   bool get isInFlight => _inFlight;
+  UpdateCheckResult? get lastResult => _lastResult;
+  UpdateCheckResult? _lastResult;
 
   /// 自动检查成功结果流（异常不发结果、不弹错）。
   Stream<UpdateCheckResult> get results => _resultsController.stream;
@@ -124,6 +126,7 @@ class UpdateCheckScheduler {
         return null;
       }
       final UpdateCheckResult result = await _checkForUpdate();
+      _lastResult = result;
       await _recordAutoCheckAt();
       if (!_resultsController.isClosed) {
         _resultsController.add(result);

@@ -10,6 +10,7 @@ import '../../features/scanner/barcode_scan_session.dart';
 import '../../features/settings/application/staff_role_controller.dart';
 import '../../features/settings/domain/staff_role.dart';
 import '../../features/updates/application/update_busy_gate.dart';
+import '../../features/updates/application/update_download_controller.dart';
 import '../../features/updates/application/update_notice_controller.dart';
 
 /// 应用外层导航壳：窄屏使用底部导航，宽屏使用侧边导航。
@@ -211,7 +212,7 @@ class AppShell extends ConsumerWidget {
     );
     return MaterialBanner(
       key: const ValueKey<String>('update-notice-banner'),
-      content: Text('发现新版本 ${notice.tag}'),
+      content: _buildNoticeContent(context, ref, notice.tag),
       actions: <Widget>[
         TextButton(
           key: const ValueKey<String>('update-notice-view'),
@@ -233,6 +234,37 @@ class AppShell extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  Widget _buildNoticeContent(
+    BuildContext context,
+    WidgetRef ref,
+    String tag,
+  ) {
+    final UpdateDownloadState download = ref.watch(
+      updateDownloadControllerProvider,
+    );
+    if (download.status == UpdateDownloadStatus.downloading) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text('发现新版本 $tag，正在下载 ${(download.progress * 100).round()}%'),
+          const SizedBox(height: 6),
+          LinearProgressIndicator(
+            key: const ValueKey<String>('update-notice-download-progress'),
+            value: download.progress,
+          ),
+        ],
+      );
+    }
+    if (download.status == UpdateDownloadStatus.ready) {
+      return Text('发现新版本 $tag，安装包已就绪（校验通过）');
+    }
+    if (download.status == UpdateDownloadStatus.failed) {
+      return Text('发现新版本 $tag，下载/校验失败：${download.errorMessage ?? ''}');
+    }
+    return Text('发现新版本 $tag');
   }
 
   void _onDestinationSelected(int index) {

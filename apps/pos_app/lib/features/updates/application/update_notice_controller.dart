@@ -2,11 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../platform/android_update_bridge.dart';
 import '../data/update_settings_store.dart';
 import 'update_controller.dart';
 import 'update_service.dart';
 import '../domain/release_info.dart';
 import 'update_busy_gate.dart';
+import 'update_download_controller.dart';
+import 'update_service.dart';
 
 /// 非模态更新提醒内容（BR-003 / AC-003）。
 class UpdateNoticeState {
@@ -74,6 +77,7 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
       return;
     }
     _publish(candidate);
+    await _triggerAutoDownload(candidate);
   }
 
   /// 处理一次检查结果（自动或手动）：闲时产出提醒，忙时缓存候选待闲时展示。
@@ -95,7 +99,28 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
     _candidate = release;
     if (_isCurrentlyIdle()) {
       _publish(release);
+      await _triggerAutoDownload(release);
     }
+  }
+
+  Future<void> _triggerAutoDownload(ReleaseInfo release) async {
+    if (_disposed || !_isAndroid) {
+      return;
+    }
+    final AndroidUpdateBridge bridge;
+    final List<String> abis;
+    try {
+      bridge = ref.read(androidUpdateBridgeProvider);
+      abis = await bridge.getDeviceAbis();
+    } on AndroidUpdateBridgeException {
+      return;
+    }
+    if (_disposed) {
+      return;
+    }
+    await ref.read(updateDownloadControllerProvider.notifier).considerCandidate(
+      UpdateDownloadCandidate(release: release, abis: abis),
+    );
   }
 
   bool _isCurrentlyIdle() => ref.read(updateBusyGateProvider).isIdleNow();

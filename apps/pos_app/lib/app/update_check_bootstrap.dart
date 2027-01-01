@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/updates/application/update_busy_gate.dart';
 import '../features/updates/application/update_check_scheduler.dart';
+import '../features/updates/application/update_download_controller.dart';
 import '../features/updates/application/update_notice_controller.dart';
 import '../features/updates/application/update_controller.dart';
 import '../features/updates/application/update_service.dart';
@@ -73,6 +74,9 @@ class _UpdateCheckBootstrapState extends ConsumerState<UpdateCheckBootstrap>
       unawaited(
         ref.read(updateNoticeControllerProvider.notifier).reevaluateNow(),
       );
+      unawaited(
+        ref.read(updateDownloadControllerProvider.notifier).tryStartAutoDownload(),
+      );
     }
   }
 
@@ -109,6 +113,11 @@ class _UpdateCheckBootstrapState extends ConsumerState<UpdateCheckBootstrap>
         if (next.isIdleNow && previous?.isIdleNow != true) {
           unawaited(
             ref.read(updateNoticeControllerProvider.notifier).reevaluateNow(),
+          );
+          unawaited(
+            ref
+                .read(updateDownloadControllerProvider.notifier)
+                .tryStartAutoDownload(),
           );
         }
       });

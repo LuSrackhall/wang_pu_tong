@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app_info.dart';
 import 'application/update_controller.dart';
+import 'application/update_download_controller.dart';
+import 'application/update_busy_gate.dart';
+import 'application/update_download_controller.dart';
 import 'application/update_service.dart';
 import 'domain/release_info.dart';
 import 'domain/update_channel.dart';
@@ -40,8 +43,7 @@ class UpdatePage extends ConsumerWidget {
             ),
           ),
         ),
-        data: (UpdateViewState state) => _UpdateBody(state: state),
-      ),
+        data: (UpdateViewState state) => _UpdateBody(state: state),      ),
     );
   }
 }
@@ -57,6 +59,10 @@ class _UpdateBody extends ConsumerWidget {
       updateControllerProvider.notifier,
     );
     final UpdateCheckResult? result = state.result;
+    final bool isAndroid = ref.watch(updateFeatureIsAndroidProvider);
+    final UpdateDownloadState download = isAndroid
+        ? ref.watch(updateDownloadControllerProvider)
+        : const UpdateDownloadState();
     return Column(
       children: <Widget>[
         if (state.busy)
@@ -104,6 +110,10 @@ class _UpdateBody extends ConsumerWidget {
                   ),
                 ),
               ),
+              if (isAndroid && download.status != UpdateDownloadStatus.idle) ...<Widget>[
+                const SizedBox(height: 12),
+                _AndroidDownloadCard(download: download),
+              ],
               if (state.message != null) ...<Widget>[
                 const SizedBox(height: 12),
                 Card(
@@ -248,6 +258,56 @@ class _CheckResultView extends StatelessWidget {
           label: const Text('下载并安装'),
         ),
       ],
+    );
+  }
+}
+
+class _AndroidDownloadCard extends StatelessWidget {
+  const _AndroidDownloadCard({required this.download});
+
+  final UpdateDownloadState download;
+
+  @override
+  Widget build(BuildContext context) {
+    final String title;
+    switch (download.status) {
+      case UpdateDownloadStatus.downloading:
+        title = '正在下载 ${download.assetName ?? '安装包'} '
+            '${(download.progress * 100).round()}%';
+      case UpdateDownloadStatus.verifying:
+        title = '正在校验安装包（SHA-256）';
+      case UpdateDownloadStatus.ready:
+        title = '安装包已就绪：SHA-256 与签名证书指纹校验通过';
+      case UpdateDownloadStatus.failed:
+        title = '下载/校验失败：${download.errorMessage ?? '未知错误'}';
+      case UpdateDownloadStatus.idle:
+        title = '';
+    }
+    return Card(
+      key: const ValueKey<String>('update-android-download-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              title,
+              key: const ValueKey<String>('update-android-download-status'),
+            ),
+            if (download.status == UpdateDownloadStatus.downloading ||
+                download.status == UpdateDownloadStatus.verifying)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: LinearProgressIndicator(
+                  key: const ValueKey<String>(
+                    'update-android-download-progress',
+                  ),
+                  value: download.progress,
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
