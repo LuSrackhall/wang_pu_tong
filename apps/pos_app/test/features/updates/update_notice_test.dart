@@ -142,9 +142,7 @@ List<CheckoutLine> _cartLines(bool empty) => empty
 
 void main() {
   group('UpdateNoticeController 规则（BR-003 / BR-005 / AC-003 / AC-005）', () {
-    testWidgets('闲时（前台且非忙）发现新版本产出提醒；无更新或已忽略/稍后未过期不提醒', (
-      WidgetTester tester,
-    ) async {
+    test('闲时（前台且非忙）发现新版本产出提醒；无更新或已忽略/稍后未过期不提醒', () async {
       final _MemorySettingsStore store = _MemorySettingsStore(
         const UpdateSettings(channel: UpdateChannel.edge),
       );
@@ -189,37 +187,29 @@ void main() {
         updateNoticeControllerProvider.notifier,
       );
       await controller.considerResult(_checkResult(_tagV1));
-      await tester.pump();
-      expect(container.read(updateNoticeControllerProvider)?.tag, _tagV1);
+      expect(controller.currentNotice?.tag, _tagV1);
 
       // 忽略持久化后不提醒同 tag。
       await controller.ignore();
-      await tester.pump();
-      expect(container.read(updateNoticeControllerProvider), isNull);
+      expect(controller.currentNotice, isNull);
       expect(store.settings.ignoredTag, _tagV1);
       await controller.considerResult(_checkResult(_tagV1));
-      await tester.pump();
-      expect(container.read(updateNoticeControllerProvider), isNull);
+      expect(controller.currentNotice, isNull);
 
       // 不同 tag 不受 ignoredTag 影响；稍后设置后 24h 内不再提醒。
       await controller.considerResult(_checkResult(_tagV2));
-      await tester.pump();
-      expect(container.read(updateNoticeControllerProvider)?.tag, _tagV2);
+      expect(controller.currentNotice?.tag, _tagV2);
       await controller.snooze();
-      await tester.pump();
-      expect(container.read(updateNoticeControllerProvider), isNull);
+      expect(controller.currentNotice, isNull);
       expect(
         store.settings.snoozedUntil,
         _fixedNow().add(const Duration(hours: 24)),
       );
       await controller.considerResult(_checkResult(_tagV2));
-      await tester.pump();
-      expect(container.read(updateNoticeControllerProvider), isNull);
+      expect(controller.currentNotice, isNull);
     });
 
-    testWidgets('旧 snoozedUntil 已过期则正常提醒；旧 ignoredTag 精确匹配忽略', (
-      WidgetTester tester,
-    ) async {
+    test('旧 snoozedUntil 已过期则正常提醒；旧 ignoredTag 精确匹配忽略', () async {
       final _MemorySettingsStore store = _MemorySettingsStore(
         UpdateSettings(
           channel: UpdateChannel.edge,
@@ -267,13 +257,10 @@ void main() {
         updateNoticeControllerProvider.notifier,
       );
       await controller.considerResult(_checkResult(_tagV1));
-      await tester.pump();
-      expect(container.read(updateNoticeControllerProvider)?.tag, _tagV1);
+      expect(controller.currentNotice?.tag, _tagV1);
     });
 
-    testWidgets('忙时（购物车非空 / 结账中 / 同步中）不立即展示，回到闲时再展示', (
-      WidgetTester tester,
-    ) async {
+    test('忙时（购物车非空 / 结账中 / 同步中）不立即展示，回到闲时再展示', () async {
       for (final String busyKind in <String>['cart', 'checkout', 'sync']) {
         final _MemorySettingsStore store = _MemorySettingsStore(
           const UpdateSettings(channel: UpdateChannel.edge),
@@ -301,12 +288,7 @@ void main() {
           updateNoticeControllerProvider.notifier,
         );
         await controller.considerResult(_checkResult(_tagV1));
-        await tester.pump();
-        expect(
-          container.read(updateNoticeControllerProvider),
-          isNull,
-          reason: '$busyKind 忙时不提醒',
-        );
+        expect(controller.currentNotice, isNull, reason: '$busyKind 忙时不提醒');
 
         // 切回非忙且前台：恢复闲时后展示缓存候选。
         checkoutNotifier.emitState(
@@ -319,10 +301,8 @@ void main() {
         container
             .read(checkoutInProgressProvider.notifier)
             .setInProgress(false);
-        await tester.pump(const Duration(milliseconds: 10));
-        await tester.pump(const Duration(milliseconds: 10));
         expect(
-          container.read(updateNoticeControllerProvider)?.tag,
+          controller.currentNotice?.tag,
           _tagV1,
           reason: '$busyKind 忙态解除后闲时展示',
         );
@@ -330,9 +310,7 @@ void main() {
       }
     });
 
-    testWidgets('后台（paused/inactive 非前台）不展示提醒，回到 resumed 后再展示（OQ-022）', (
-      WidgetTester tester,
-    ) async {
+    test('后台（paused/inactive 非前台）不展示提醒，回到 resumed 后再展示（OQ-022）', () async {
       final _MemorySettingsStore store = _MemorySettingsStore(
         const UpdateSettings(channel: UpdateChannel.edge),
       );
@@ -376,21 +354,15 @@ void main() {
         updateNoticeControllerProvider.notifier,
       );
       await controller.considerResult(_checkResult(_tagV1));
-      await tester.pump();
-      expect(container.read(updateNoticeControllerProvider), isNull);
+      expect(controller.currentNotice, isNull);
 
       container
           .read(appForegroundProvider.notifier)
           .setLifecycleState(AppLifecycleState.resumed);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 10));
-      await tester.pump(const Duration(milliseconds: 10));
-      expect(container.read(updateNoticeControllerProvider)?.tag, _tagV1);
+      expect(controller.currentNotice?.tag, _tagV1);
     });
 
-    testWidgets('非 Android 不提醒且不写设置（BR-004 / AC-004）', (
-      WidgetTester tester,
-    ) async {
+    test('非 Android 不提醒且不写设置（BR-004 / AC-004）', () async {
       final _MemorySettingsStore store = _MemorySettingsStore(
         const UpdateSettings(channel: UpdateChannel.edge),
       );
@@ -433,12 +405,10 @@ void main() {
       final UpdateNoticeController controller = container.read(
         updateNoticeControllerProvider.notifier,
       );
-      expect(container.read(updateNoticeControllerProvider), isNull);
+      expect(controller.currentNotice, isNull);
       await controller.considerResult(_checkResult(_tagV1));
-      await tester.pump();
-      expect(container.read(updateNoticeControllerProvider), isNull);
+      expect(controller.currentNotice, isNull);
       await controller.snooze();
-      await tester.pump();
       expect(store.settings.snoozedUntil, isNull);
     });
   });

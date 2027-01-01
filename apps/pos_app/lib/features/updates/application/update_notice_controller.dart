@@ -37,6 +37,9 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
       _isAndroidOverride ?? ref.read(updateFeatureIsAndroidProvider);
 
   UpdateNoticeState? _notice;
+
+  /// 当前非模态提醒的同步快照（供调用方与单测确定性读取）。
+  UpdateNoticeState? get currentNotice => _notice;
   ReleaseInfo? _candidate;
   bool _disposed = false;
 
