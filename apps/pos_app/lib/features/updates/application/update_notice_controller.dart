@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/update_settings_store.dart';
-import '../domain/release_info.dart';
 import 'update_controller.dart';
 import 'update_service.dart';
+import '../domain/release_info.dart';
 import 'update_busy_gate.dart';
 
 /// 非模态更新提醒内容（BR-003 / AC-003）。
@@ -58,15 +58,6 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
     ) {
       unawaited(_onEnvironmentChanged(next));
     });
-    ref.listen<AsyncValue<UpdateViewState>>(updateControllerProvider, (
-      AsyncValue<UpdateViewState>? previous,
-      AsyncValue<UpdateViewState> next,
-    ) {
-      final UpdateCheckResult? result = next.value?.result;
-      if (result != null) {
-        unawaited(considerResult(result));
-      }
-    }, fireImmediately: true);
     return _notice;
   }
 

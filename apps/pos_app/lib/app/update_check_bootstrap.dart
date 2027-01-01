@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../features/updates/application/update_busy_gate.dart';
 import '../features/updates/application/update_check_scheduler.dart';
 import '../features/updates/application/update_notice_controller.dart';
+import '../features/updates/application/update_controller.dart';
 import '../features/updates/application/update_service.dart';
 
 /// 自动更新检查挂载点（RK-06）：在 `ProviderScope` 内启动调度器、桥接提醒、
@@ -98,6 +99,23 @@ class _UpdateCheckBootstrapState extends ConsumerState<UpdateCheckBootstrap>
   Widget build(BuildContext context) {
     // 在 ProviderScope 内 watch 调度器，确保调度器随根组件挂载而存在。
     ref.watch(updateCheckSchedulerProvider);
+    if (_isAndroid) {
+      // 手动检查（UpdateController.refresh）结果桥接到非模态提醒；放在 widget 层监听，
+      // 避免控制器 build 期间监听异步 provider 造成重建打断进行中的状态写入。
+      ref.listen<AsyncValue<UpdateViewState>>(updateControllerProvider, (
+        AsyncValue<UpdateViewState>? previous,
+        AsyncValue<UpdateViewState> next,
+      ) {
+        final UpdateCheckResult? result = next.value?.result;
+        if (result != null) {
+          unawaited(
+            ref
+                .read(updateNoticeControllerProvider.notifier)
+                .considerResult(result),
+          );
+        }
+      });
+    }
     return widget.child;
   }
 }
