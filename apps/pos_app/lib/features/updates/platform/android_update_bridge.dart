@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Android 更新平台桥接异常（含原生通道未实现的安全降级）。
 class AndroidUpdateBridgeException implements Exception {
@@ -84,4 +85,6 @@ class AndroidUpdateBridge {
   }
 }
 
-final androidUpdateBridgeProvider = AndroidUpdateBridge.new;
+final androidUpdateBridgeProvider = Provider<AndroidUpdateBridge>(
+  (Ref ref) => AndroidUpdateBridge(),
+);

@@ -2,12 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../platform/android_update_bridge.dart';
 import '../data/update_settings_store.dart';
-import 'update_controller.dart';
-import 'update_service.dart';
 import '../domain/release_info.dart';
+import '../platform/android_update_bridge.dart';
 import 'update_busy_gate.dart';
+import 'update_controller.dart';
 import 'update_download_controller.dart';
 import 'update_service.dart';
 
@@ -118,9 +117,11 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
     if (_disposed) {
       return;
     }
-    await ref.read(updateDownloadControllerProvider.notifier).considerCandidate(
-      UpdateDownloadCandidate(release: release, abis: abis),
-    );
+    await ref
+        .read(updateDownloadControllerProvider.notifier)
+        .considerCandidate(
+          UpdateDownloadCandidate(release: release, abis: abis),
+        );
   }
 
   bool _isCurrentlyIdle() => ref.read(updateBusyGateProvider).isIdleNow();

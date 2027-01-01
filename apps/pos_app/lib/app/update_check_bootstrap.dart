@@ -75,7 +75,9 @@ class _UpdateCheckBootstrapState extends ConsumerState<UpdateCheckBootstrap>
         ref.read(updateNoticeControllerProvider.notifier).reevaluateNow(),
       );
       unawaited(
-        ref.read(updateDownloadControllerProvider.notifier).tryStartAutoDownload(),
+        ref
+            .read(updateDownloadControllerProvider.notifier)
+            .tryStartAutoDownload(),
       );
     }
   }

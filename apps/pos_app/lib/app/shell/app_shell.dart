@@ -236,11 +236,7 @@ class AppShell extends ConsumerWidget {
     );
   }
 
-  Widget _buildNoticeContent(
-    BuildContext context,
-    WidgetRef ref,
-    String tag,
-  ) {
+  Widget _buildNoticeContent(BuildContext context, WidgetRef ref, String tag) {
     final UpdateDownloadState download = ref.watch(
       updateDownloadControllerProvider,
     );

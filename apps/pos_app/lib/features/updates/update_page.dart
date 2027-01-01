@@ -3,9 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app_info.dart';
-import 'application/update_controller.dart';
-import 'application/update_download_controller.dart';
 import 'application/update_busy_gate.dart';
+import 'application/update_controller.dart';
 import 'application/update_download_controller.dart';
 import 'application/update_service.dart';
 import 'domain/release_info.dart';
@@ -43,7 +42,8 @@ class UpdatePage extends ConsumerWidget {
             ),
           ),
         ),
-        data: (UpdateViewState state) => _UpdateBody(state: state),      ),
+        data: (UpdateViewState state) => _UpdateBody(state: state),
+      ),
     );
   }
 }
@@ -110,7 +110,8 @@ class _UpdateBody extends ConsumerWidget {
                   ),
                 ),
               ),
-              if (isAndroid && download.status != UpdateDownloadStatus.idle) ...<Widget>[
+              if (isAndroid &&
+                  download.status != UpdateDownloadStatus.idle) ...<Widget>[
                 const SizedBox(height: 12),
                 _AndroidDownloadCard(download: download),
               ],
@@ -272,7 +273,8 @@ class _AndroidDownloadCard extends StatelessWidget {
     final String title;
     switch (download.status) {
       case UpdateDownloadStatus.downloading:
-        title = '正在下载 ${download.assetName ?? '安装包'} '
+        title =
+            '正在下载 ${download.assetName ?? '安装包'} '
             '${(download.progress * 100).round()}%';
       case UpdateDownloadStatus.verifying:
         title = '正在校验安装包（SHA-256）';

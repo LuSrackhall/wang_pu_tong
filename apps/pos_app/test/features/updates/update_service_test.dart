@@ -530,16 +530,17 @@ void main() {
         <String, String>{assetName: digest},
       );
 
-      final AndroidDownloadResult result = await service.downloadAndroidInstaller(
-        release,
-        release.assets.single,
-      );
+      final AndroidDownloadResult result = await service
+          .downloadAndroidInstaller(release, release.assets.single);
 
       expect(result.checksumVerified, isTrue);
       expect(result.assetName, assetName);
       expect(result.installer.existsSync(), isTrue);
       expect(File('${result.installer.path}.part').existsSync(), isFalse);
-      expect(sha256.convert(result.installer.readAsBytesSync()).toString(), digest.toLowerCase());
+      expect(
+        sha256.convert(result.installer.readAsBytesSync()).toString(),
+        digest.toLowerCase(),
+      );
     });
 
     test('fetchChecksums 抛错、空表、缺条目、摘要不匹配均抛 UpdateException 且清理文件', () async {
@@ -557,7 +558,7 @@ void main() {
         'empty': const <String, String>{},
         'missing': <String, String>{'other.apk': digest},
         'mismatch': <String, String>{
-          assetName: '0' * 64,
+          assetName: List<String>.filled(64, '0').join(),
         },
       };
       for (final MapEntry<String, Object?> entry in cases.entries) {
@@ -572,7 +573,11 @@ void main() {
           reason: entry.key,
         );
         expect(target.existsSync(), isFalse, reason: '${entry.key} target');
-        expect(File('${target.path}.part').existsSync(), isFalse, reason: '${entry.key} part');
+        expect(
+          File('${target.path}.part').existsSync(),
+          isFalse,
+          reason: '${entry.key} part',
+        );
       }
 
       final UpdateService throwingService = UpdateService(
@@ -582,12 +587,17 @@ void main() {
         networkRetryBackoff: const <Duration>[],
       );
       await expectLater(
-        throwingService.downloadAndroidInstaller(release, release.assets.single),
-        throwsA(isA<UpdateException>().having(
-          (UpdateException error) => error.message,
-          'message',
-          contains('SHA256SUMS'),
-        )),
+        throwingService.downloadAndroidInstaller(
+          release,
+          release.assets.single,
+        ),
+        throwsA(
+          isA<UpdateException>().having(
+            (UpdateException error) => error.message,
+            'message',
+            contains('SHA256SUMS'),
+          ),
+        ),
       );
       expect(target.existsSync(), isFalse);
       expect(File('${target.path}.part').existsSync(), isFalse);
@@ -617,11 +627,14 @@ void main() {
         throwsA(isA<UpdateException>()),
       );
       expect(requests - initialRequests, retryCount + 1);
+      expect(delays, const <Duration>[
+        Duration(seconds: 2),
+        Duration(seconds: 5),
+      ]);
       expect(
-        delays,
-        const <Duration>[Duration(seconds: 2), Duration(seconds: 5)],
+        File('${tempDir.path}/updates/$assetName.part').existsSync(),
+        isFalse,
       );
-      expect(File('${tempDir.path}/updates/$assetName.part').existsSync(), isFalse);
     });
 
     test('onProgress 随下载分块回调 0..1 的进度', () async {
@@ -648,7 +661,10 @@ void main() {
 
       expect(progress, isNotEmpty);
       expect(progress.last, 1.0);
-      expect(progress.every((double value) => value >= 0 && value <= 1), isTrue);
+      expect(
+        progress.every((double value) => value >= 0 && value <= 1),
+        isTrue,
+      );
     });
   });
 

@@ -6,13 +6,11 @@ import 'update_service.dart';
 /// 构建期注入 `GC_ANDROID_CERT_SHA256`（固定 upload keystore 证书 DER SHA-256）。
 /// 未配置或读取指纹失败时 fail-closed，拒绝自动安装校验。
 class UpdateSignatureVerifier {
-  UpdateSignatureVerifier({
-    AndroidUpdateBridge? bridge,
-    String? expectedSha256,
-  }) : _bridge = bridge ?? AndroidUpdateBridge(),
-       _expectedSha256 =
-           expectedSha256 ??
-           const String.fromEnvironment('GC_ANDROID_CERT_SHA256');
+  UpdateSignatureVerifier({AndroidUpdateBridge? bridge, String? expectedSha256})
+    : _bridge = bridge ?? AndroidUpdateBridge(),
+      _expectedSha256 =
+          expectedSha256 ??
+          const String.fromEnvironment('GC_ANDROID_CERT_SHA256');
 
   final AndroidUpdateBridge _bridge;
   final String _expectedSha256;

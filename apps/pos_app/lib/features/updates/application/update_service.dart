@@ -92,10 +92,8 @@ class UpdateService {
        _buildCommitSha = buildCommitSha ?? defaultBuildCommitSha(),
        _tempDirectoryProvider = tempDirectoryProvider ?? getTemporaryDirectory,
        _networkRetryBackoff =
-           networkRetryBackoff ?? const <Duration>[
-             Duration(seconds: 2),
-             Duration(seconds: 5),
-           ],
+           networkRetryBackoff ??
+           const <Duration>[Duration(seconds: 2), Duration(seconds: 5)],
        _retryDelay = retryDelay ?? Future.delayed;
 
   final ReleaseSource _source;
@@ -109,9 +107,8 @@ class UpdateService {
   final Future<void> Function(Duration) _retryDelay;
 
   /// Android 网络下载自动重试间隔（默认 2s / 5s）。
-  List<Duration> get networkRetryBackoff => List<Duration>.unmodifiable(
-    _networkRetryBackoff,
-  );
+  List<Duration> get networkRetryBackoff =>
+      List<Duration>.unmodifiable(_networkRetryBackoff);
 
   /// 当前应用版本（构建时通过 `GC_APP_VERSION` 注入）。
   String get currentVersion => _currentVersion;
@@ -428,9 +425,7 @@ class UpdateService {
       request.headers.set(HttpHeaders.userAgentHeader, 'wang_pu_tong-updater');
       final HttpClientResponse response = await request.close();
       if (response.statusCode != HttpStatus.ok) {
-        throw _AndroidNetworkFailure(
-          '下载安装包失败：HTTP ${response.statusCode}',
-        );
+        throw _AndroidNetworkFailure('下载安装包失败：HTTP ${response.statusCode}');
       }
       final int total = response.contentLength;
       int received = 0;

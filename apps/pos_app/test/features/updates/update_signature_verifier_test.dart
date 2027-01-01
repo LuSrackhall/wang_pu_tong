@@ -5,8 +5,7 @@ import 'package:pos_app/features/updates/application/update_service.dart';
 import 'package:pos_app/features/updates/platform/android_update_bridge.dart';
 
 class _FakeMethodChannel extends MethodChannel {
-  _FakeMethodChannel(this.handler)
-    : super(AndroidUpdateBridge.channelName);
+  _FakeMethodChannel(this.handler) : super(AndroidUpdateBridge.channelName);
 
   final Future<Object?> Function(String method, Object? arguments) handler;
 
@@ -47,8 +46,10 @@ void main() {
 
     test('指纹不一致时拒绝并抛出 UpdateException', () async {
       final AndroidUpdateBridge bridge = AndroidUpdateBridge(
-        channel: _FakeMethodChannel((String method, Object? arguments) async =>
-            'f' * 64),
+        channel: _FakeMethodChannel(
+          (String method, Object? arguments) async =>
+              List<String>.filled(64, 'f').join(),
+        ),
       );
       final UpdateSignatureVerifier verifier = UpdateSignatureVerifier(
         bridge: bridge,
@@ -68,8 +69,9 @@ void main() {
 
     test('未配置 GC_ANDROID_CERT_SHA256 时 fail-closed', () async {
       final AndroidUpdateBridge bridge = AndroidUpdateBridge(
-        channel: _FakeMethodChannel((String method, Object? arguments) async =>
-            sha),
+        channel: _FakeMethodChannel(
+          (String method, Object? arguments) async => sha,
+        ),
       );
       final UpdateSignatureVerifier verifier = UpdateSignatureVerifier(
         bridge: bridge,

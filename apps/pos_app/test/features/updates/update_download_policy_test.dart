@@ -28,46 +28,59 @@ void main() {
     });
 
     test('后台、忙时、非 Wi-Fi、计费网络、无网络、安装中均不自动下载', () {
-      final List<(String, bool, UpdateNetworkStatus?, bool)> cases = <
-        (String, bool, UpdateNetworkStatus?, bool)
-      >[
-        (
-          '后台 paused',
-          UpdateIdlePolicy.isIdleNow(
-            isForeground: false,
-            isBusy: false,
-          ),
-          wifiUnmetered,
-          false,
-        ),
-        (
-          '前台忙时',
-          UpdateIdlePolicy.isIdleNow(
-            isForeground: true,
-            isBusy: true,
-          ),
-          wifiUnmetered,
-          false,
-        ),
-        ('蜂窝网络', true, const UpdateNetworkStatus(
-          connected: true,
-          isWifi: false,
-          isMetered: false,
-        ), false),
-        ('计费 Wi-Fi', true, const UpdateNetworkStatus(
-          connected: true,
-          isWifi: true,
-          isMetered: true,
-        ), false),
-        ('无网络', true, const UpdateNetworkStatus(
-          connected: false,
-          isWifi: false,
-          isMetered: false,
-        ), false),
-        ('未知网络', true, null, false),
-        ('安装中', true, wifiUnmetered, true),
-      ];
-      for (final (String name, bool idle, UpdateNetworkStatus? status, bool installing)
+      final List<(String, bool, UpdateNetworkStatus?, bool)> cases =
+          <(String, bool, UpdateNetworkStatus?, bool)>[
+            (
+              '后台 paused',
+              UpdateIdlePolicy.isIdleNow(isForeground: false, isBusy: false),
+              wifiUnmetered,
+              false,
+            ),
+            (
+              '前台忙时',
+              UpdateIdlePolicy.isIdleNow(isForeground: true, isBusy: true),
+              wifiUnmetered,
+              false,
+            ),
+            (
+              '蜂窝网络',
+              true,
+              const UpdateNetworkStatus(
+                connected: true,
+                isWifi: false,
+                isMetered: false,
+              ),
+              false,
+            ),
+            (
+              '计费 Wi-Fi',
+              true,
+              const UpdateNetworkStatus(
+                connected: true,
+                isWifi: true,
+                isMetered: true,
+              ),
+              false,
+            ),
+            (
+              '无网络',
+              true,
+              const UpdateNetworkStatus(
+                connected: false,
+                isWifi: false,
+                isMetered: false,
+              ),
+              false,
+            ),
+            ('未知网络', true, null, false),
+            ('安装中', true, wifiUnmetered, true),
+          ];
+      for (final (
+            String name,
+            bool idle,
+            UpdateNetworkStatus? status,
+            bool installing,
+          )
           in cases) {
         expect(
           policy.shouldAutoDownload(
@@ -97,22 +110,25 @@ void main() {
   });
 
   group('AndroidUpdateBridge 安全降级', () {
-    test('MissingPluginException 转为 AndroidUpdateBridgeException，不崩溃', () async {
-      final AndroidUpdateBridge bridge = AndroidUpdateBridge(
-        channel: const MethodChannel('wangputong/test_missing_channel'),
-      );
-      await expectLater(
-        bridge.getNetworkStatus(),
-        throwsA(isA<AndroidUpdateBridgeException>()),
-      );
-      await expectLater(
-        bridge.getDeviceAbis(),
-        throwsA(isA<AndroidUpdateBridgeException>()),
-      );
-      await expectLater(
-        bridge.getApkSignerSha256('/tmp/app.apk'),
-        throwsA(isA<AndroidUpdateBridgeException>()),
-      );
-    });
+    test(
+      'MissingPluginException 转为 AndroidUpdateBridgeException，不崩溃',
+      () async {
+        final AndroidUpdateBridge bridge = AndroidUpdateBridge(
+          channel: const MethodChannel('wangputong/test_missing_channel'),
+        );
+        await expectLater(
+          bridge.getNetworkStatus(),
+          throwsA(isA<AndroidUpdateBridgeException>()),
+        );
+        await expectLater(
+          bridge.getDeviceAbis(),
+          throwsA(isA<AndroidUpdateBridgeException>()),
+        );
+        await expectLater(
+          bridge.getApkSignerSha256('/tmp/app.apk'),
+          throwsA(isA<AndroidUpdateBridgeException>()),
+        );
+      },
+    );
   });
 }

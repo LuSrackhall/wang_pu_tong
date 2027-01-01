@@ -1,4 +1,3 @@
-import '../application/update_busy_gate.dart';
 import '../platform/android_update_bridge.dart';
 
 /// 闲时自动下载判定（BR-010 / AC-007 / OQ-022 / plan-review F2）。

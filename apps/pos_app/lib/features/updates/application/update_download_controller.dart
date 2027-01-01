@@ -2,23 +2,17 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../domain/release_info.dart';
 import '../platform/android_update_bridge.dart';
 import 'update_busy_gate.dart';
 import 'update_check_scheduler.dart';
 import 'update_controller.dart';
 import 'update_download_policy.dart';
-import 'update_notice_controller.dart';
 import 'update_service.dart';
 import 'update_signature_verifier.dart';
 
 /// Android 自动下载状态（BR-011 / AC-009）。
-enum UpdateDownloadStatus {
-  idle,
-  downloading,
-  verifying,
-  ready,
-  failed,
-}
+enum UpdateDownloadStatus { idle, downloading, verifying, ready, failed }
 
 /// 自动下载状态快照。
 class UpdateDownloadState {
@@ -79,10 +73,7 @@ class UpdateDownloadState {
 
 /// 触发闲时自动下载的候选来源（自动检查或提醒确认）。
 class UpdateDownloadCandidate {
-  const UpdateDownloadCandidate({
-    required this.release,
-    required this.abis,
-  });
+  const UpdateDownloadCandidate({required this.release, required this.abis});
 
   final ReleaseInfo release;
   final List<String> abis;
@@ -144,7 +135,11 @@ class UpdateDownloadController extends Notifier<UpdateDownloadState> {
     final UpdateCheckScheduler scheduler =
         checkScheduler ?? ref.read(updateCheckSchedulerProvider);
     final UpdateCheckResult? result = scheduler.lastResult;
-    if (result?.latest == null || !result!.updateAvailable) {
+    if (result == null) {
+      return;
+    }
+    final ReleaseInfo? latest = result.latest;
+    if (latest == null || !result.updateAvailable) {
       return;
     }
     final AndroidUpdateBridge effectiveBridge =
@@ -156,7 +151,7 @@ class UpdateDownloadController extends Notifier<UpdateDownloadState> {
       return;
     }
     await considerCandidate(
-      UpdateDownloadCandidate(release: result.latest!, abis: abis),
+      UpdateDownloadCandidate(release: latest, abis: abis),
     );
   }
 
@@ -202,18 +197,19 @@ class UpdateDownloadController extends Notifier<UpdateDownloadState> {
     );
 
     try {
-      final AndroidDownloadResult result = await service.downloadAndroidInstaller(
-        candidate.release,
-        asset,
-        onProgress: (double progress) {
-          if (!_disposed && generation == _generation) {
-            state = state.copyWith(
-              status: UpdateDownloadStatus.downloading,
-              progress: progress.clamp(0.0, 1.0),
-            );
-          }
-        },
-      );
+      final AndroidDownloadResult result = await service
+          .downloadAndroidInstaller(
+            pending.release,
+            asset,
+            onProgress: (double progress) {
+              if (!_disposed && generation == _generation) {
+                state = state.copyWith(
+                  status: UpdateDownloadStatus.downloading,
+                  progress: progress.clamp(0.0, 1.0).toDouble(),
+                );
+              }
+            },
+          );
       if (_disposed || generation != _generation) {
         return;
       }
@@ -289,20 +285,21 @@ class UpdateDownloadController extends Notifier<UpdateDownloadState> {
       assetName: asset.name,
     );
     try {
-      final AndroidDownloadResult result = await service.downloadAndroidInstaller(
-        release,
-        asset,
-        onProgress: (double progress) {
-          final double clamped = progress.clamp(0.0, 1.0);
-          if (!_disposed && generation == _generation) {
-            state = state.copyWith(
-              status: UpdateDownloadStatus.downloading,
-              progress: clamped,
-            );
-          }
-          onProgress(clamped);
-        },
-      );
+      final AndroidDownloadResult result = await service
+          .downloadAndroidInstaller(
+            release,
+            asset,
+            onProgress: (double progress) {
+              final double clamped = progress.clamp(0.0, 1.0).toDouble();
+              if (!_disposed && generation == _generation) {
+                state = state.copyWith(
+                  status: UpdateDownloadStatus.downloading,
+                  progress: clamped,
+                );
+              }
+              onProgress(clamped);
+            },
+          );
       if (_disposed || generation != _generation) {
         return;
       }
