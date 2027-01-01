@@ -81,42 +81,6 @@ class _MemorySettingsStore implements UpdateSettingsStore {
   }
 }
 
-class _FixedCheckoutController extends CheckoutController {
-  _FixedCheckoutController(this.initial);
-
-  final CheckoutState initial;
-
-  @override
-  Future<CheckoutState> build() async => initial;
-
-  void emitState(CheckoutState next) {
-    state = AsyncData<CheckoutState>(next);
-  }
-}
-
-class _FixedSyncStatusController extends SyncStatusController {
-  _FixedSyncStatusController(this.initial);
-
-  final SyncStatusState initial;
-
-  @override
-  Future<SyncStatusState> build() async => initial;
-
-  void emitState(SyncStatusState next) {
-    state = AsyncData<SyncStatusState>(next);
-  }
-}
-
-CartDraft _cartDraft(bool empty) => CartDraft(
-  draftId: 'd1',
-  saleId: 's1',
-  status: DraftStatus.active,
-  note: '',
-  createdAt: DateTime.utc(2027, 1, 2),
-  updatedAt: DateTime.utc(2027, 1, 2),
-  lines: _cartLines(empty),
-);
-
 SyncStatusState _syncStatus(bool syncing) => SyncStatusState(
   peers: const <SyncPeerView>[],
   syncingPeerIds: _peerIds(syncing),
@@ -267,49 +231,38 @@ void main() {
         final _MemorySettingsStore store = _MemorySettingsStore(
           const UpdateSettings(channel: UpdateChannel.edge),
         );
-        final _FixedCheckoutController checkoutNotifier =
-            _FixedCheckoutController(
-              CheckoutState(
-                cart: _cartDraft(busyKind != 'cart'),
-                heldOrders: const <CartDraft>[],
-              ),
-            );
-        final _FixedSyncStatusController syncNotifier =
-            _FixedSyncStatusController(_syncStatus(busyKind == 'sync'));
+        var cartBusy = busyKind == 'cart';
+        var checkoutBusy = busyKind == 'checkout';
+        var syncBusy = busyKind == 'sync';
 
         final ProviderContainer container = ProviderContainer(
           overrides: [
             updateSettingsStoreProvider.overrideWithValue(store),
             updateFeatureIsAndroidProvider.overrideWithValue(true),
             updateNoticeClockProvider.overrideWithValue(_fixedNow),
-            checkoutControllerProvider.overrideWith(() => checkoutNotifier),
-            checkoutInProgressProvider.overrideWithBuild(
-              (Ref ref, CheckoutInProgressNotifier notifier) =>
-                  busyKind == 'checkout',
+            appForegroundProvider.overrideWithBuild(
+              (Ref ref, AppForegroundNotifier notifier) => true,
             ),
-            syncStatusControllerProvider.overrideWith(() => syncNotifier),
+            updateBusyGateProvider.overrideWithValue(
+              UpdateBusyGate(
+                cartHasItems: () => cartBusy,
+                checkoutInProgress: () => checkoutBusy,
+                syncing: () => syncBusy,
+                isForeground: () => true,
+              ),
+            ),
           ],
         );
-        container.listen(updateNoticeControllerProvider, (previous, next) {});
         final UpdateNoticeController controller = container.read(
           updateNoticeControllerProvider.notifier,
         );
         await controller.considerResult(_checkResult(_tagV1));
         expect(controller.currentNotice, isNull, reason: '$busyKind 忙时不提醒');
 
-        // 切回非忙且前台：恢复闲时后展示缓存候选。
-        checkoutNotifier.emitState(
-          CheckoutState(
-            cart: _cartDraft(true),
-            heldOrders: const <CartDraft>[],
-          ),
-        );
-        syncNotifier.emitState(_syncStatus(false));
-        container
-            .read(checkoutInProgressProvider.notifier)
-            .setInProgress(false);
-        await Future<void>.delayed(Duration.zero);
-        await Future<void>.delayed(Duration.zero);
+        cartBusy = false;
+        checkoutBusy = false;
+        syncBusy = false;
+        await controller.reevaluateNow();
         expect(
           controller.currentNotice?.tag,
           _tagV1,
@@ -323,55 +276,32 @@ void main() {
       final _MemorySettingsStore store = _MemorySettingsStore(
         const UpdateSettings(channel: UpdateChannel.edge),
       );
+      var foreground = false;
       final ProviderContainer container = ProviderContainer(
         overrides: [
           updateSettingsStoreProvider.overrideWithValue(store),
           updateFeatureIsAndroidProvider.overrideWithValue(true),
           updateNoticeClockProvider.overrideWithValue(_fixedNow),
-          appForegroundProvider.overrideWithBuild(
-            (Ref ref, AppForegroundNotifier notifier) => false,
-          ),
-          checkoutControllerProvider.overrideWithBuild(
-            (Ref ref, CheckoutController notifier) => CheckoutState(
-              cart: CartDraft(
-                draftId: 'd1',
-                saleId: 's1',
-                status: DraftStatus.active,
-                note: '',
-                createdAt: DateTime.utc(2027, 1, 2),
-                updatedAt: DateTime.utc(2027, 1, 2),
-                lines: _cartLines(true),
-              ),
-              heldOrders: const <CartDraft>[],
-            ),
-          ),
-          checkoutInProgressProvider.overrideWithBuild(
-            (Ref ref, CheckoutInProgressNotifier notifier) => false,
-          ),
-          syncStatusControllerProvider.overrideWithBuild(
-            (Ref ref, SyncStatusController notifier) => SyncStatusState(
-              peers: const <SyncPeerView>[],
-              syncingPeerIds: _peerIds(false),
-              now: _fixedNow(),
-              freshFor: const Duration(minutes: 5),
+          updateBusyGateProvider.overrideWithValue(
+            UpdateBusyGate(
+              cartHasItems: () => false,
+              checkoutInProgress: () => false,
+              syncing: () => false,
+              isForeground: () => foreground,
             ),
           ),
         ],
       );
       addTearDown(container.dispose);
-      container.listen(updateNoticeControllerProvider, (previous, next) {});
       final UpdateNoticeController controller = container.read(
         updateNoticeControllerProvider.notifier,
       );
       await controller.considerResult(_checkResult(_tagV1));
-      expect(controller.currentNotice, isNull);
+      expect(controller.currentNotice, isNull, reason: '后台非闲时不提醒');
 
-      container
-          .read(appForegroundProvider.notifier)
-          .setLifecycleState(AppLifecycleState.resumed);
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
-      expect(controller.currentNotice?.tag, _tagV1, reason: '闲时非忙应展示提醒');
+      foreground = true;
+      await controller.reevaluateNow();
+      expect(controller.currentNotice?.tag, _tagV1, reason: '回到前台闲时应展示提醒');
     });
 
     test('非 Android 不提醒且不写设置（BR-004 / AC-004）', () async {

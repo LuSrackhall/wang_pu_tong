@@ -47,18 +47,9 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
   UpdateNoticeState? build() {
     _disposed = false;
     ref.onDispose(() => _disposed = true);
-    if (!_isAndroid) {
-      _notice = null;
-      _candidate = null;
-      return null;
-    }
-    ref.listen<UpdateIdleEnvironment>(updateIdleEnvironmentProvider, (
-      UpdateIdleEnvironment? previous,
-      UpdateIdleEnvironment next,
-    ) {
-      unawaited(_onEnvironmentChanged(next));
-    });
-    return _notice;
+    // 不在 build 内订阅可变 provider，避免依赖变化触发控制器重建打断在途写入。
+    // 闲时恢复重评估由 UpdateCheckBootstrap 监听 updateIdleEnvironmentProvider 驱动。
+    return _isAndroid ? _notice : null;
   }
 
   DateTime _now() => ref.read(updateNoticeClockProvider)().toUtc();
@@ -107,13 +98,7 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
     }
   }
 
-  bool _isCurrentlyIdle() {
-    try {
-      return ref.read(updateIdleEnvironmentProvider).isIdleNow;
-    } on Object {
-      return ref.read(updateBusyGateProvider).isIdleNow();
-    }
-  }
+  bool _isCurrentlyIdle() => ref.read(updateBusyGateProvider).isIdleNow();
 
   bool _isSuppressed(UpdateSettings settings, String tagName) {
     if (settings.ignoredTag == tagName) {
@@ -190,7 +175,11 @@ class UpdateNoticeController extends Notifier<UpdateNoticeState?> {
 
   /// 供测试与外部直接触发环境重评估（例如应用从后台回到前台）。
   Future<void> reevaluateNow() async {
-    await _onEnvironmentChanged(ref.read(updateIdleEnvironmentProvider));
+    await _onEnvironmentChanged((
+      isForeground: true,
+      isBusy: !ref.read(updateBusyGateProvider).isIdleNow(),
+      isIdleNow: ref.read(updateBusyGateProvider).isIdleNow(),
+    ));
   }
 }
 

@@ -102,6 +102,16 @@ class _UpdateCheckBootstrapState extends ConsumerState<UpdateCheckBootstrap>
     if (_isAndroid) {
       // 手动检查（UpdateController.refresh）结果桥接到非模态提醒；放在 widget 层监听，
       // 避免控制器 build 期间监听异步 provider 造成重建打断进行中的状态写入。
+      ref.listen<UpdateIdleEnvironment>(updateIdleEnvironmentProvider, (
+        UpdateIdleEnvironment? previous,
+        UpdateIdleEnvironment next,
+      ) {
+        if (next.isIdleNow && previous?.isIdleNow != true) {
+          unawaited(
+            ref.read(updateNoticeControllerProvider.notifier).reevaluateNow(),
+          );
+        }
+      });
       ref.listen<AsyncValue<UpdateViewState>>(updateControllerProvider, (
         AsyncValue<UpdateViewState>? previous,
         AsyncValue<UpdateViewState> next,
