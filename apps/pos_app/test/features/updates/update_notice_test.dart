@@ -304,6 +304,8 @@ void main() {
         container
             .read(checkoutInProgressProvider.notifier)
             .setInProgress(false);
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
         expect(
           controller.currentNotice?.tag,
           _tagV1,
@@ -363,6 +365,8 @@ void main() {
       container
           .read(appForegroundProvider.notifier)
           .setLifecycleState(AppLifecycleState.resumed);
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
       expect(controller.currentNotice?.tag, _tagV1, reason: '闲时非忙应展示提醒');
     });
 
