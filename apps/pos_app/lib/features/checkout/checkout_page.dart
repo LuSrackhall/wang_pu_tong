@@ -822,24 +822,33 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     if (result == null || !mounted) {
       return;
     }
-    final CheckoutController controller = ref.read(
-      checkoutControllerProvider.notifier,
+    final ProviderContainer container = ProviderScope.containerOf(
+      context,
+      listen: false,
     );
-    await _run(() async {
-      final CommitSaleResult commit = await controller.checkout(
-        operatorId: result.operatorId,
-        payments: result.payments,
+    ref.read(checkoutInProgressProvider.notifier).setInProgress(true);
+    try {
+      final CheckoutController controller = ref.read(
+        checkoutControllerProvider.notifier,
       );
-      if (mounted) {
-        setState(() => _lastCheckoutResult = commit);
-      }
-      _showMessage(
-        commit.duplicate
-            ? '该收银单已提交过，未重复计账'
-            : '结账成功：${formatMoney(commit.receipt.total)}',
-      );
-      await _applyHardwareAfterCheckout(commit, result.payments);
-    });
+      await _run(() async {
+        final CommitSaleResult commit = await controller.checkout(
+          operatorId: result.operatorId,
+          payments: result.payments,
+        );
+        if (mounted) {
+          setState(() => _lastCheckoutResult = commit);
+        }
+        _showMessage(
+          commit.duplicate
+              ? '该收银单已提交过，未重复计账'
+              : '结账成功：${formatMoney(commit.receipt.total)}',
+        );
+        await _applyHardwareAfterCheckout(commit, result.payments);
+      });
+    } finally {
+      container.read(checkoutInProgressProvider.notifier).setInProgress(false);
+    }
   }
 
   /// 结账后的外设动作：自动打印小票、现金支付开钱箱。
