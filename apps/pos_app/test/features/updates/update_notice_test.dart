@@ -284,6 +284,7 @@ void main() {
             syncStatusControllerProvider.overrideWith(() => syncNotifier),
           ],
         );
+        container.listen(updateNoticeControllerProvider, (previous, next) {});
         final UpdateNoticeController controller = container.read(
           updateNoticeControllerProvider.notifier,
         );
