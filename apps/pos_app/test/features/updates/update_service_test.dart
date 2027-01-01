@@ -42,6 +42,20 @@ class _ChecksumReleaseSource implements ReleaseSource {
   }
 }
 
+class _ThrowingChecksumReleaseSource implements ReleaseSource {
+  _ThrowingChecksumReleaseSource(this.releases);
+
+  final List<ReleaseInfo> releases;
+
+  @override
+  Future<List<ReleaseInfo>> fetchReleases() async => releases;
+
+  @override
+  Future<Map<String, String>> fetchChecksums(ReleaseInfo release) async {
+    throw const UpdateSourceException('HTTP 500');
+  }
+}
+
 class _MemorySettingsStore implements UpdateSettingsStore {
   _MemorySettingsStore([UpdateSettings? initial])
     : _settings = initial ?? UpdateSettings.defaults();
@@ -439,6 +453,220 @@ void main() {
 
       expect(result.checksumVerified, isFalse);
       expect(result.installer.existsSync(), isTrue);
+    });
+  });
+
+  group('downloadAndroidInstaller', () {
+    Future<HttpServer> startServer(
+      List<int> bytes, {
+      bool fail = false,
+      void Function()? onRequest,
+    }) async {
+      final HttpServer server = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      server.listen((HttpRequest request) async {
+        onRequest?.call();
+        if (fail) {
+          request.response.statusCode = HttpStatus.internalServerError;
+          await request.response.close();
+          return;
+        }
+        request.response.contentLength = bytes.length;
+        request.response.add(bytes);
+        await request.response.close();
+      });
+      return server;
+    }
+
+    ReleaseInfo releaseFor(HttpServer server, String assetName) {
+      return _release(
+        tag: 'edge-20270102-0800-aaaaaaa',
+        publishedAt: DateTime.utc(2027, 1, 2, 8),
+        assets: <ReleaseAsset>[
+          ReleaseAsset(
+            name: assetName,
+            downloadUrl:
+                'http://${server.address.address}:${server.port}/$assetName',
+          ),
+        ],
+      );
+    }
+
+    UpdateService serviceFor(
+      Directory tempDir,
+      ReleaseInfo release,
+      Map<String, String> checksums, {
+      List<Duration>? backoff,
+      List<Duration>? delays,
+    }) {
+      return UpdateService(
+        source: _ChecksumReleaseSource(<ReleaseInfo>[release], checksums),
+        settingsStore: _MemorySettingsStore(),
+        tempDirectoryProvider: () async => tempDir,
+        networkRetryBackoff: backoff ?? const <Duration>[],
+        retryDelay: (Duration duration) async {
+          delays?.add(duration);
+        },
+      );
+    }
+
+    Future<Directory> freshTemp() =>
+        Directory.systemTemp.createTemp('wpt-android-download-');
+
+    test('正确校验和走 .part 写入并改名为 APK，checksumVerified 恒为 true', () async {
+      final Directory tempDir = await freshTemp();
+      addTearDown(() => tempDir.delete(recursive: true));
+      final List<int> bytes = utf8.encode('apk-binary');
+      final HttpServer server = await startServer(bytes);
+      addTearDown(() => server.close(force: true));
+      const String assetName = 'app-arm64-v8a-release.apk';
+      final ReleaseInfo release = releaseFor(server, assetName);
+      final String digest = sha256.convert(bytes).toString().toUpperCase();
+      final UpdateService service = serviceFor(
+        tempDir,
+        release,
+        <String, String>{assetName: digest},
+      );
+
+      final AndroidDownloadResult result = await service
+          .downloadAndroidInstaller(release, release.assets.single);
+
+      expect(result.checksumVerified, isTrue);
+      expect(result.assetName, assetName);
+      expect(result.installer.existsSync(), isTrue);
+      expect(File('${result.installer.path}.part').existsSync(), isFalse);
+      expect(
+        sha256.convert(result.installer.readAsBytesSync()).toString(),
+        digest.toLowerCase(),
+      );
+    });
+
+    test('fetchChecksums 抛错、空表、缺条目、摘要不匹配均抛 UpdateException 且清理文件', () async {
+      final Directory tempDir = await freshTemp();
+      addTearDown(() => tempDir.delete(recursive: true));
+      final List<int> bytes = utf8.encode('apk-binary');
+      final HttpServer server = await startServer(bytes);
+      addTearDown(() => server.close(force: true));
+      const String assetName = 'app-arm64-v8a-release.apk';
+      final ReleaseInfo release = releaseFor(server, assetName);
+      final String digest = sha256.convert(bytes).toString();
+      final File target = File('${tempDir.path}/updates/$assetName');
+
+      final Map<String, Object?> cases = <String, Object?>{
+        'empty': const <String, String>{},
+        'missing': <String, String>{'other.apk': digest},
+        'mismatch': <String, String>{
+          assetName: List<String>.filled(64, '0').join(),
+        },
+      };
+      for (final MapEntry<String, Object?> entry in cases.entries) {
+        final UpdateService service = serviceFor(
+          tempDir,
+          release,
+          entry.value as Map<String, String>,
+        );
+        await expectLater(
+          service.downloadAndroidInstaller(release, release.assets.single),
+          throwsA(isA<UpdateException>()),
+          reason: entry.key,
+        );
+        expect(target.existsSync(), isFalse, reason: '${entry.key} target');
+        expect(
+          File('${target.path}.part').existsSync(),
+          isFalse,
+          reason: '${entry.key} part',
+        );
+      }
+
+      final UpdateService throwingService = UpdateService(
+        source: _ThrowingChecksumReleaseSource(<ReleaseInfo>[release]),
+        settingsStore: _MemorySettingsStore(),
+        tempDirectoryProvider: () async => tempDir,
+        networkRetryBackoff: const <Duration>[],
+      );
+      await expectLater(
+        throwingService.downloadAndroidInstaller(
+          release,
+          release.assets.single,
+        ),
+        throwsA(
+          isA<UpdateException>().having(
+            (UpdateException error) => error.message,
+            'message',
+            contains('SHA256SUMS'),
+          ),
+        ),
+      );
+      expect(target.existsSync(), isFalse);
+      expect(File('${target.path}.part').existsSync(), isFalse);
+    });
+
+    test('网络失败重试 2 次、退避 2s/5s，且不保留 .part 残留', () async {
+      final Directory tempDir = await freshTemp();
+      addTearDown(() => tempDir.delete(recursive: true));
+      int requests = 0;
+      final HttpServer server = await startServer(
+        <int>[],
+        fail: true,
+        onRequest: () => requests += 1,
+      );
+      addTearDown(() => server.close(force: true));
+      const String assetName = 'app-arm64-v8a-release.apk';
+      final ReleaseInfo release = releaseFor(server, assetName);
+      final List<Duration> delays = <Duration>[];
+      final UpdateService service = serviceFor(
+        tempDir,
+        release,
+        const <String, String>{},
+        backoff: const <Duration>[Duration(seconds: 2), Duration(seconds: 5)],
+        delays: delays,
+      );
+
+      await expectLater(
+        service.downloadAndroidInstaller(release, release.assets.single),
+        throwsA(isA<UpdateException>()),
+      );
+      expect(requests, 3);
+      expect(delays, const <Duration>[
+        Duration(seconds: 2),
+        Duration(seconds: 5),
+      ]);
+      expect(
+        File('${tempDir.path}/updates/$assetName.part').existsSync(),
+        isFalse,
+      );
+    });
+
+    test('onProgress 随下载分块回调 0..1 的进度', () async {
+      final Directory tempDir = await freshTemp();
+      addTearDown(() => tempDir.delete(recursive: true));
+      final List<int> bytes = utf8.encode('apk-binary-with-progress');
+      final HttpServer server = await startServer(bytes);
+      addTearDown(() => server.close(force: true));
+      const String assetName = 'app-arm64-v8a-release.apk';
+      final ReleaseInfo release = releaseFor(server, assetName);
+      final String digest = sha256.convert(bytes).toString();
+      final UpdateService service = serviceFor(
+        tempDir,
+        release,
+        <String, String>{assetName: digest},
+      );
+      final List<double> progress = <double>[];
+
+      await service.downloadAndroidInstaller(
+        release,
+        release.assets.single,
+        onProgress: progress.add,
+      );
+
+      expect(progress, isNotEmpty);
+      expect(progress.last, 1.0);
+      expect(
+        progress.every((double value) => value >= 0 && value <= 1),
+        isTrue,
+      );
     });
   });
 

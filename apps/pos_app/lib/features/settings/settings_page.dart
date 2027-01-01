@@ -107,7 +107,7 @@ class SettingsPage extends ConsumerWidget {
                 key: const ValueKey<String>('settings-update'),
                 leading: const Icon(Icons.system_update_alt_outlined),
                 title: const Text('应用更新'),
-                subtitle: const Text('Edge/Stable 渠道与 Windows 安装包更新'),
+                subtitle: const Text('Android 应用内自动更新'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/settings/update'),
               ),

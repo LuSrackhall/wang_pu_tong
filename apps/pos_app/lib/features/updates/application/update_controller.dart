@@ -1,8 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/github_release_source.dart';
+import '../data/update_relay_source.dart';
 import '../data/update_settings_store.dart';
 import '../domain/update_channel.dart';
+import 'update_busy_gate.dart';
+import 'update_install_controller.dart';
 import 'update_service.dart';
 
 /// 更新偏好存储。
@@ -10,10 +13,23 @@ final updateSettingsStoreProvider = Provider<UpdateSettingsStore>(
   (Ref ref) => FileUpdateSettingsStore(),
 );
 
-/// GitHub Release 数据源。
+/// 更新 Release 数据源：Android 配置了中转地址时走中转，否则直连 GitHub。
 final releaseSourceProvider = Provider<ReleaseSource>(
-  (Ref ref) => GitHubReleaseSource(),
+  (Ref ref) =>
+      createReleaseSource(isAndroid: ref.watch(updateFeatureIsAndroidProvider)),
 );
+
+/// 按平台与构建注入的中转地址选择数据源（支持测试注入参数）。
+ReleaseSource createReleaseSource({
+  String relayBaseUrl = const String.fromEnvironment('GC_UPDATE_RELAY_URL'),
+  required bool isAndroid,
+}) {
+  final String trimmedRelayUrl = relayBaseUrl.trim();
+  if (isAndroid && trimmedRelayUrl.isNotEmpty) {
+    return RelayReleaseSource(baseUrl: trimmedRelayUrl);
+  }
+  return GitHubReleaseSource();
+}
 
 /// 更新服务。
 final updateServiceProvider = Provider<UpdateService>(
@@ -84,12 +100,8 @@ class UpdateController extends AsyncNotifier<UpdateViewState> {
         channelOverride: channel,
       );
       await service.setChannel(channel);
-      state = AsyncData(
-        UpdateViewState(
-          settings: UpdateSettings(channel: channel),
-          result: result,
-        ),
-      );
+      final UpdateSettings saved = await service.loadSettings();
+      state = AsyncData(UpdateViewState(settings: saved, result: result));
     } catch (error) {
       state = AsyncData(
         current.copyWith(busy: false, message: '切换渠道失败：$error'),
@@ -121,6 +133,12 @@ class UpdateController extends AsyncNotifier<UpdateViewState> {
     final UpdateViewState? current = state.value;
     final UpdateCheckResult? result = current?.result;
     if (current == null || result == null || result.latest == null) {
+      return;
+    }
+    if (ref.read(updateFeatureIsAndroidProvider)) {
+      await ref
+          .read(updateInstallerControllerProvider.notifier)
+          .installLatest(result.latest!);
       return;
     }
     state = AsyncData(

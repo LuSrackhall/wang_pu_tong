@@ -74,6 +74,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -102,6 +103,8 @@ jobs:
           echo "flutter_version=$version" >> "$GITHUB_OUTPUT"
           app_version="$(bash tools/release/edge-version.sh "$HEAD_SHA")"
           echo "app_version=$app_version" >> "$GITHUB_OUTPUT"
+          build_number="$(bash tools/release/edge-build-number.sh "$HEAD_SHA")"
+          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
           echo "build_timestamp=$(date -u +%s)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Flutter
@@ -149,15 +152,23 @@ jobs:
         run: |
           cd apps/pos_app
           flutter build apk --release --split-per-abi \
+            --build-number=${{ steps.detect.outputs.build_number }} \
             --dart-define=GC_APP_VERSION=${{ steps.detect.outputs.app_version }} \
             --dart-define=GC_BUILD_COMMIT=${HEAD_SHA} \
             --dart-define=GC_BUILD_TIMESTAMP=${{ steps.detect.outputs.build_timestamp }} \
+            --dart-define=GC_UPDATE_CHANNEL=edge \
+            --dart-define=GC_UPDATE_RELAY_URL=${{ vars.GC_UPDATE_RELAY_URL }} \
+            --dart-define=GC_ANDROID_CERT_SHA256=${{ vars.GC_ANDROID_CERT_SHA256 }} \
             --dart-define=GC_FEEDBACK_RELAY_URL=${{ vars.GC_FEEDBACK_RELAY_URL }} \
             --dart-define=GC_FEEDBACK_RELAY_TOKEN=${{ secrets.FEEDBACK_APP_TOKEN }}
           flutter build appbundle --release \
+            --build-number=${{ steps.detect.outputs.build_number }} \
             --dart-define=GC_APP_VERSION=${{ steps.detect.outputs.app_version }} \
             --dart-define=GC_BUILD_COMMIT=${HEAD_SHA} \
             --dart-define=GC_BUILD_TIMESTAMP=${{ steps.detect.outputs.build_timestamp }} \
+            --dart-define=GC_UPDATE_CHANNEL=edge \
+            --dart-define=GC_UPDATE_RELAY_URL=${{ vars.GC_UPDATE_RELAY_URL }} \
+            --dart-define=GC_ANDROID_CERT_SHA256=${{ vars.GC_ANDROID_CERT_SHA256 }} \
             --dart-define=GC_FEEDBACK_RELAY_URL=${{ vars.GC_FEEDBACK_RELAY_URL }} \
             --dart-define=GC_FEEDBACK_RELAY_TOKEN=${{ secrets.FEEDBACK_APP_TOKEN }}
 
@@ -185,6 +196,7 @@ jobs:
           cat > dist/BUILD-INFO.txt <<EOF
           旺铺通 Edge 构建信息
           version: ${version}
+          version_code: ${{ steps.detect.outputs.build_number }}
           commit: ${HEAD_SHA}
           short_sha: $(git rev-parse --short=7 HEAD)
 

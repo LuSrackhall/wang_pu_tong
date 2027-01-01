@@ -10,6 +10,21 @@ import '../domain/checkout_models.dart';
 /// 条码加入购物车的结果。
 enum AddProductOutcome { added, notFound, inactive, multipleCandidates }
 
+/// 全局「结账中」标记：支付对话框确认后到 `CheckoutController.checkout()` 结束为 true。
+final checkoutInProgressProvider =
+    NotifierProvider<CheckoutInProgressNotifier, bool>(
+      CheckoutInProgressNotifier.new,
+    );
+
+class CheckoutInProgressNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setInProgress(bool value) {
+    state = value;
+  }
+}
+
 /// 收银界面状态：当前购物车与挂单列表。
 final class CheckoutState {
   const CheckoutState({
