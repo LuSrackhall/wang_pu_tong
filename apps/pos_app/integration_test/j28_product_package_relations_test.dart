@@ -25,17 +25,14 @@ import 'package:file_selector_platform_interface/file_selector_platform_interfac
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_core/ledger_core.dart';
 // ignore: depend_on_referenced_packages
 import 'package:path_provider/path_provider.dart';
-import 'package:pos_app/app/ledger/ledger_providers.dart';
 import 'package:pos_app/features/backup/data/backup_file_service.dart';
 import 'package:pos_app/features/product_package/domain/product_package_parser.dart';
 // ignore: depend_on_referenced_packages
 import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
-import 'package:sqlite3/sqlite3.dart' as sqlite show Database, ResultSet, Row;
 
 import 'helpers/e2e_harness.dart';
 import 'helpers/journey_driver.dart';
@@ -287,36 +284,14 @@ Future<void> _createFourProducts(WidgetTester tester) async {
   );
 }
 
-/// 在运行中 App 的真实 SQLite 连接上清空账本表，保留连接与 device_id，
-/// 避免 Windows 下删除被占用数据库文件报 errno 32。
-Future<void> _clearLedgerInPlace(WidgetTester tester) async {
-  final ProviderContainer container = ProviderScope.containerOf(
-    tester.element(find.byType(MaterialApp)),
-  );
-  final sqlite.Database db = await container.read(
-    ledgerDatabaseProvider.future,
-  );
-  final sqlite.ResultSet tables = db.select(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
-  );
-  db.execute('BEGIN IMMEDIATE');
-  try {
-    for (final sqlite.Row row in tables) {
-      final String name = row['name'] as String;
-      if (name.startsWith('projection_')) {
-        db.execute('DROP TABLE "$name"');
-      } else if (name != 'ledger_meta') {
-        db.execute('DELETE FROM "$name"');
-      }
-    }
-    db.execute('COMMIT');
-  } on Object {
-    db.execute('ROLLBACK');
-    rethrow;
-  }
-  container.invalidate(ledgerDatabaseProvider);
-  await container.read(ledgerDatabaseProvider.future);
+/// 卸载当前 App 树（触发 ProviderScope.dispose 关闭 SQLite 句柄），
+/// 再删除账本文件并启动全新 App，得到与首次启动一致的空账本。
+Future<void> _restartWithFreshLedger(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpAndSettle();
+  await resetLedger();
+  await launchApp(tester);
+  await pumpUntilVisible(tester, find.text('购物车为空'));
 }
 
 /// 通过规格管理页把两条已有规格关联为同款组，并按需添加一条拆箱搭配。
@@ -440,7 +415,7 @@ void main() {
     await driver.step(
       '清空账本 → 走 pickImportFile/readFile 导入 v2 → 断言组/配对/跳过 warning',
       () async {
-        await _clearLedgerInPlace(tester);
+        await _restartWithFreshLedger(tester);
         expect(
           Platform.isAndroid
               ? File(bridge.safBackingPath!)
@@ -466,7 +441,8 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.textContaining('跳过拆箱搭配 '), findsNothing);
+        expect(find.text('跳过拆箱搭配 0 条'), findsOneWidget);
+        expect(find.text('跳过搭配提醒'), findsNothing);
 
         final List<LedgerEvent> events = await readLedgerEvents();
         Map<String, Object?>? groupFor(String barcode) {
@@ -534,7 +510,7 @@ void main() {
     });
 
     await driver.step('前置断言场景：目标侧已手工建档部分同条码商品，再导入 v2 仍完整重建组与配对', () async {
-      await _clearLedgerInPlace(tester);
+      await _restartWithFreshLedger(tester);
       await createProductViaUi(
         tester,
         sku: _skuA1,
@@ -555,7 +531,8 @@ void main() {
       );
       expect(report.data, contains('新增 3、更新 0、重复跳过 1、错误 0'));
       expect(report.data, contains('关联同款组 2 组、拆箱搭配 1 条'));
-      expect(find.textContaining('跳过拆箱搭配 '), findsNothing);
+      expect(find.text('跳过拆箱搭配 0 条'), findsOneWidget);
+      expect(find.text('跳过搭配提醒'), findsNothing);
 
       final List<LedgerEvent> events = await readLedgerEvents();
       expect(
