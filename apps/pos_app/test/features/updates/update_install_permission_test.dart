@@ -202,6 +202,10 @@ void main() {
     testWidgets(
       '更新页显示 update-permission-guide 卡片，点按钮调 openInstallPermissionSettings',
       (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1200, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
         final _MemorySettingsStore store = _MemorySettingsStore(
           const UpdateSettings(channel: UpdateChannel.edge),
         );

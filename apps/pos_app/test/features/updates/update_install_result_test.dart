@@ -192,6 +192,10 @@ void main() {
     testWidgets(
       'UpdatePage 顶部展示 update-last-install-result 卡片且终态弹出 update-install-result SnackBar',
       (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1200, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
         final _MemorySettingsStore store = _MemorySettingsStore(
           const UpdateSettings(
             channel: UpdateChannel.edge,
