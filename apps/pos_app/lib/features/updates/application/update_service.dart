@@ -296,6 +296,30 @@ class UpdateService {
     return null;
   }
 
+  /// 按设备 ABI 优先级选择分 ABI APK；不使用 aab 或未分 ABI 的通用安装包。
+  static ReleaseAsset? selectAndroidAsset(
+    ReleaseInfo release,
+    List<String> supportedAbis,
+  ) {
+    const List<String> supportedApkAbis = <String>[
+      'arm64-v8a',
+      'armeabi-v7a',
+      'x86_64',
+    ];
+    for (final String abi in supportedAbis) {
+      if (!supportedApkAbis.contains(abi)) {
+        continue;
+      }
+      final String expectedName = 'app-$abi-release.apk';
+      for (final ReleaseAsset asset in release.assets) {
+        if (asset.name == expectedName) {
+          return asset;
+        }
+      }
+    }
+    return null;
+  }
+
   /// 启动安装包（Inno Setup 静默安装并关闭正在运行的应用）。
   Future<void> launchInstaller(UpdateInstallResult result) async {
     if (!Platform.isWindows) {
