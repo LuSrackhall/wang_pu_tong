@@ -319,8 +319,8 @@ void main() {
         container
             .read(checkoutInProgressProvider.notifier)
             .setInProgress(false);
-        await Future<void>.delayed(Duration.zero);
-        await Future<void>.delayed(Duration.zero);
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.pump(const Duration(milliseconds: 10));
         expect(
           container.read(updateNoticeControllerProvider)?.tag,
           _tagV1,
@@ -383,8 +383,8 @@ void main() {
           .read(appForegroundProvider.notifier)
           .setLifecycleState(AppLifecycleState.resumed);
       await tester.pump();
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pump(const Duration(milliseconds: 10));
       expect(container.read(updateNoticeControllerProvider)?.tag, _tagV1);
     });
 
