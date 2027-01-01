@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pos_app/features/updates/application/update_backup_guard.dart';
 import 'package:pos_app/features/updates/application/update_busy_gate.dart';
 import 'package:pos_app/features/updates/application/update_controller.dart';
 import 'package:pos_app/features/updates/application/update_download_controller.dart';
@@ -37,6 +38,12 @@ class _FakeAndroidUpdateBridge extends AndroidUpdateBridge {
   Future<List<String>> getDeviceAbis() async => const <String>['arm64-v8a'];
 
   @override
+  Future<int> getApkVersionCode(String path) async => 2;
+
+  @override
+  Future<int> getCurrentVersionCode() async => 1;
+
+  @override
   Future<void> installApk(String path) async {
     installApkCalls += 1;
     lastInstallPath = path;
@@ -46,6 +53,18 @@ class _FakeAndroidUpdateBridge extends AndroidUpdateBridge {
   Stream<AndroidInstallResult> get onInstallResult => _results.stream;
 
   Future<void> closeStream() => _results.close();
+}
+
+class _FakeBackupGuard extends UpdateBackupGuard {
+  int calls = 0;
+
+  @override
+  Future<UpdateBackupResult> ensureBackup() async {
+    calls += 1;
+    return const UpdateBackupResult(
+      filePath: '/tmp/wang_pu_tong_auto_test.json',
+    );
+  }
 }
 
 class _MemorySettingsStore implements UpdateSettingsStore {
@@ -96,6 +115,7 @@ ProviderContainer _makeContainer({
       updateDownloadControllerProvider.overrideWith(
         _ReadyDownloadController.new,
       ),
+      updateBackupGuardProvider.overrideWithValue(_FakeBackupGuard()),
     ],
   );
 }
@@ -219,6 +239,7 @@ void main() {
               updateDownloadControllerProvider.overrideWith(
                 _ReadyDownloadController.new,
               ),
+              updateBackupGuardProvider.overrideWithValue(_FakeBackupGuard()),
             ],
             child: const MaterialApp(home: UpdatePage()),
           ),

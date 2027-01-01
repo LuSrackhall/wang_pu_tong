@@ -61,7 +61,34 @@ void main() {
           isA<UpdateException>().having(
             (UpdateException error) => error.message,
             'message',
-            contains('签名证书指纹不一致'),
+            allOf(contains('签名证书指纹不一致'), contains('旧 debug 包'), contains('备份')),
+          ),
+        ),
+      );
+    });
+
+    test('指纹不一致提示旧 debug 包需备份后卸载重装、不能直接覆盖', () async {
+      final AndroidUpdateBridge bridge = AndroidUpdateBridge(
+        channel: _FakeMethodChannel(
+          (String method, Object? arguments) async =>
+              List<String>.filled(64, 'f').join(),
+        ),
+      );
+      final UpdateSignatureVerifier verifier = UpdateSignatureVerifier(
+        bridge: bridge,
+        expectedSha256: sha,
+      );
+      await expectLater(
+        verifier.verify('/tmp/app.apk'),
+        throwsA(
+          isA<UpdateException>().having(
+            (UpdateException error) => error.message,
+            'message',
+            allOf(
+              contains('当前安装包与设备签名不一致'),
+              contains('请先备份数据后卸载重装'),
+              contains('不能直接覆盖安装'),
+            ),
           ),
         ),
       );

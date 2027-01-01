@@ -31,7 +31,10 @@ class UpdateSignatureVerifier {
       throw UpdateException('读取 APK 签名证书指纹失败，拒绝安装：$error');
     }
     if (actual != expected) {
-      throw const UpdateException('APK 签名证书指纹不一致，拒绝安装');
+      throw const UpdateException(
+        '当前安装包与设备签名不一致：可能为签名不一致的旧 debug 包，请先备份数据后卸载重装，不能直接覆盖安装'
+        '（APK 签名证书指纹不一致）',
+      );
     }
   }
 }
