@@ -1,0 +1,14 @@
+name = "wang_pu_tong-update-relay"
+main = "src/index.js"
+compatibility_date = "2026-12-13"
+workers_dev = true
+
+routes = [
+  { pattern = "update.xuanhall.com", custom_domain = true }
+]
+
+# 免费计划约束：仅使用 Workers Cache API（caches.default）做只读缓存，
+# 不配置任何额外云存储、数据库或队列绑定。
+# 更新中转只读取公开 GitHub Releases，默认无需鉴权；只读 GET/HEAD 开放给 App。
+[vars]
+GITHUB_REPO = "LuSrackhall/wang_pu_tong"

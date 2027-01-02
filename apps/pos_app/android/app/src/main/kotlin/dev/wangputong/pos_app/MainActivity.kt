@@ -11,6 +11,7 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private var pendingSaveResult: MethodChannel.Result? = null
     private var pendingSaveContent: ByteArray? = null
+    private var updateBridge: UpdateBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -34,6 +35,19 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        val updateChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            UPDATE_CHANNEL,
+        )
+        val bridge = UpdateBridge(this, updateChannel)
+        updateChannel.setMethodCallHandler(bridge)
+        updateBridge = bridge
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        updateBridge?.dispose()
+        updateBridge = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun startSaveExport(
@@ -159,6 +173,7 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val BACKUP_SAF_CHANNEL = "wangputong/backup_saf"
+        private const val UPDATE_CHANNEL = "wangputong/android_update"
         private const val REQUEST_CREATE_DOCUMENT = 41021
     }
 }
