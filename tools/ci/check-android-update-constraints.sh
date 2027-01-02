@@ -7,6 +7,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 python3 - "$root" <<'PY'
 import pathlib
 import re
+import subprocess
 import sys
 
 root = pathlib.Path(sys.argv[1])
@@ -166,6 +167,9 @@ for label, text in [
 ok("Kotlin 桥 8 方法、PackageInstaller Session 与薄 Kotlin 约束通过")
 
 # ④ Android 强制 SHA-256 路径无 checksumVerified:false 放行；Windows 原路径保持
+# F1 裁决（plan-review / W7）：BR-004 / OOS-002 要求 Windows downloadInstaller 保持
+# 原样，因此不做全仓 `checksumVerified: false` 0 命中断言，只限定到 Android 专用
+# downloadAndroidInstaller 方法块内；Windows 原软校验分支保留且恰好 2 处。
 service_text = read_rel(
     "apps/pos_app/lib/features/updates/application/update_service.dart"
 )
@@ -310,6 +314,133 @@ if script_path.is_file() and not (script_path.stat().st_mode & 0o111):
     fail("check-android-update-constraints.sh 缺少可执行位")
 if not failed:
     ok("仅 Android 范围与 CI 接入断言通过")
+
+# ⑨ W7 / plan-review F1/F3/F4 口径核对与中文 commit message 断言
+if service_text:
+
+    def method_block(text, signature):
+        start = text.find(signature)
+        if start < 0:
+            return ""
+        end = text.find("\n  }\n", start)
+        return text[start : end + 5] if end > start else text[start:]
+
+    windows_methods = {
+        "findInstallerAsset": (
+            "static ReleaseAsset? findInstallerAsset(",
+            [".exe", "setup"],
+        ),
+        "downloadInstaller": (
+            "Future<UpdateInstallResult> downloadInstaller(",
+            [
+                "checksumVerified: false",
+                "installer.delete()",
+                "findInstallerAsset(release)",
+            ],
+        ),
+        "launchInstaller": (
+            "Future<void> launchInstaller(",
+            [
+                "if (!Platform.isWindows)",
+                "仅 Windows 支持自动安装更新",
+                "Process.start",
+            ],
+        ),
+    }
+    windows_ok = True
+    for name, (signature, needles) in windows_methods.items():
+        block = method_block(service_text, signature)
+        if not block:
+            windows_ok = False
+            fail(f"update_service.dart 无法定位 Windows 原方法 {name}")
+            continue
+        for needle in needles:
+            if needle not in block:
+                windows_ok = False
+                fail(f"update_service.dart {name} 原 Windows 逻辑缺少 {needle}")
+    if windows_ok:
+        ok(
+            "Windows downloadInstaller / findInstallerAsset / launchInstaller "
+            "原逻辑结构核对通过（F1）"
+        )
+
+edge_text = read_rel(".github/workflows/edge.yml")
+if edge_text:
+    android_match = re.search(
+        r"\n  android:\n(.*?)(?=\n  windows:\n)", "\n" + edge_text, re.S
+    )
+    if not android_match:
+        fail("edge.yml 找不到 android job 段落")
+    else:
+        android_job = android_match.group(1)
+        edge_ok = True
+        if "fetch-depth: 0" not in android_job:
+            edge_ok = False
+            fail("edge.yml android Checkout 缺少 fetch-depth: 0（plan-review F3）")
+        if "tools/release/edge-build-number.sh" not in android_job:
+            edge_ok = False
+            fail("edge.yml detect 未调用 tools/release/edge-build-number.sh")
+        build_number_flag = "--build-number=${{ steps.detect.outputs.build_number }}"
+        if android_job.count(build_number_flag) != 2:
+            edge_ok = False
+            fail("edge.yml android 应存在 2 处 --build-number 注入")
+        for define in [
+            "--dart-define=GC_UPDATE_CHANNEL=edge",
+            "--dart-define=GC_UPDATE_RELAY_URL=${{ vars.GC_UPDATE_RELAY_URL }}",
+            "--dart-define=GC_ANDROID_CERT_SHA256=${{ vars.GC_ANDROID_CERT_SHA256 }}",
+        ]:
+            if android_job.count(define) != 2:
+                edge_ok = False
+                fail(f"edge.yml android 应存在 2 处 {define}（plan-review F4）")
+        if edge_ok:
+            ok("edge.yml fetch-depth / build-number / 渠道与中转变量断言通过（F3 / F4）")
+
+
+def run_git(args):
+    try:
+        return subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+
+
+gc_tracked = run_git(["ls-files", ".gc"])
+if gc_tracked is not None and gc_tracked.returncode == 0:
+    tracked = [line for line in gc_tracked.stdout.splitlines() if line.strip()]
+    if tracked:
+        fail(".gc/ 不应被 git 跟踪：" + ", ".join(tracked[:3]))
+    else:
+        ok(".gc/ 未被 git 跟踪且无新增 role 定义")
+
+commit_log = run_git(["log", "-n", "10", "--format=%s", "HEAD"])
+if commit_log is None or commit_log.returncode != 0:
+    fail("无法读取 git 提交信息以核对中文 commit message")
+else:
+    subjects = [
+        line.strip() for line in commit_log.stdout.splitlines() if line.strip()
+    ]
+    candidates = [
+        subject
+        for subject in subjects
+        if not subject.startswith("Merge ")
+        and not subject.startswith('Revert "Merge ')
+    ]
+    if not candidates:
+        ok("当前浅克隆仅见 merge 提交，跳过中文 commit message 断言")
+    else:
+        non_chinese = [
+            subject
+            for subject in candidates
+            if not re.search("[\u4e00-\u9fff]", subject)
+        ]
+        if non_chinese:
+            fail("存在非中文 commit message：" + "; ".join(non_chinese[:3]))
+        else:
+            ok(f"最近 {len(candidates)} 条非 merge 提交 message 均为中文")
 
 if failed:
     sys.exit(1)

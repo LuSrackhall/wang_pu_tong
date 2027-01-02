@@ -789,5 +789,90 @@ void main() {
       expect(backupGuard.calls, 1);
       expect(bridge.installApkCalls, 0);
     });
+
+    testWidgets('设置页手动检查更新：banner 非模态 → 闲时自动下载 → 自动安装（跨模块交互）', (
+      WidgetTester tester,
+    ) async {
+      final Directory tempDirectory = Directory.systemTemp.createTempSync(
+        'wpt-update-flow-manual-',
+      );
+      addTearDown(() {
+        if (tempDirectory.existsSync()) {
+          tempDirectory.deleteSync(recursive: true);
+        }
+      });
+      final _MemorySettingsStore settingsStore = _MemorySettingsStore(
+        const UpdateSettings(
+          channel: UpdateChannel.edge,
+          autoCheckEnabled: false,
+        ),
+      );
+      final _FlowReleaseSource source = _FlowReleaseSource(
+        checksums: <String, String>{_assetName: _apkDigest},
+      );
+      final _FlowBridge bridge = _FlowBridge();
+      final _SyncBackupGuard backupGuard = _SyncBackupGuard(
+        directory: tempDirectory,
+      );
+      final _FlowUpdateService service = _FlowUpdateService(
+        source: source,
+        settingsStore: settingsStore,
+        tempDirectory: tempDirectory,
+        bytes: _apkBytes,
+      );
+      final _FlowHarness harness = await pumpFlowApp(
+        tester,
+        settingsStore: settingsStore,
+        source: source,
+        bridge: bridge,
+        backupGuard: backupGuard,
+        service: service,
+        tempDirectory: tempDirectory,
+      );
+
+      await tester.tap(find.byKey(const ValueKey<String>('nav-settings')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey<String>('settings-update')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Android 应用内自动更新'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('settings-update')));
+      await tester.pumpAndSettle();
+      expect(find.byType(UpdatePage), findsOneWidget);
+      expect(
+        source.fetchReleasesCalls,
+        0,
+        reason: 'autoCheckEnabled=false 时调度器不自动检查',
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('update-check-button')),
+      );
+      await _pumpUntil(
+        tester,
+        () =>
+            harness.container.read(updateDownloadControllerProvider).status ==
+            UpdateDownloadStatus.ready,
+      );
+      expect(source.fetchReleasesCalls, 1);
+      expect(
+        find.byKey(const ValueKey<String>('update-notice-banner')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('发现新版本 $_tag'), findsWidgets);
+
+      await _pumpUntil(tester, () => bridge.installApkCalls == 1);
+      expect(service.downloadCalls, 1);
+      expect(backupGuard.calls, 1);
+      expect(bridge.installedPath, isNotNull);
+      expect(
+        find.byKey(const ValueKey<String>('update-android-download-card')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('SHA-256 与签名证书指纹校验通过'), findsOneWidget);
+    });
   });
 }

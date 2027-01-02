@@ -1,4 +1,6 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pos_app/features/updates/application/update_download_policy.dart';
 import 'package:pos_app/features/updates/application/update_busy_gate.dart';
@@ -132,5 +134,68 @@ void main() {
         );
       },
     );
+  });
+
+  group('前台闲时条件的生命周期驱动（OQ-022 / plan-review F2）', () {
+    const UpdateNetworkStatus wifiUnmetered = UpdateNetworkStatus(
+      connected: true,
+      isWifi: true,
+      isMetered: false,
+    );
+    const UpdateDownloadPolicy policy = UpdateDownloadPolicy();
+
+    test('paused 非前台时 gate.isIdleNow 为 false 不自动下载；resumed 恢复闲时可自动下载', () {
+      final ProviderContainer container = ProviderContainer();
+      addTearDown(container.dispose);
+      final UpdateBusyGate gate = UpdateBusyGate(
+        cartHasItems: () => false,
+        checkoutInProgress: () => false,
+        syncing: () => false,
+        isForeground: () => container.read(appForegroundProvider),
+      );
+
+      expect(gate.isForeground(), isTrue, reason: '测试环境默认 resumed');
+      expect(gate.isIdleNow(), isTrue);
+      expect(
+        policy.shouldAutoDownload(
+          isIdleNow: gate.isIdleNow(),
+          networkStatus: wifiUnmetered,
+          isInstalling: false,
+        ),
+        isTrue,
+      );
+
+      container
+          .read(appForegroundProvider.notifier)
+          .setLifecycleState(AppLifecycleState.paused);
+      expect(container.read(appForegroundProvider), isFalse);
+      expect(gate.isForeground(), isFalse);
+      expect(gate.isBusy(), isFalse);
+      expect(gate.isIdleNow(), isFalse);
+      expect(
+        policy.shouldAutoDownload(
+          isIdleNow: gate.isIdleNow(),
+          networkStatus: wifiUnmetered,
+          isInstalling: false,
+        ),
+        isFalse,
+        reason: '后台 paused 非前台不自动下载',
+      );
+
+      container
+          .read(appForegroundProvider.notifier)
+          .setLifecycleState(AppLifecycleState.resumed);
+      expect(gate.isForeground(), isTrue);
+      expect(gate.isIdleNow(), isTrue);
+      expect(
+        policy.shouldAutoDownload(
+          isIdleNow: gate.isIdleNow(),
+          networkStatus: wifiUnmetered,
+          isInstalling: false,
+        ),
+        isTrue,
+        reason: '回到前台 resumed 恢复闲时可自动下载',
+      );
+    });
   });
 }
