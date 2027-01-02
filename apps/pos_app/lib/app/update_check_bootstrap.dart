@@ -44,7 +44,6 @@ class _UpdateCheckBootstrapState extends ConsumerState<UpdateCheckBootstrap>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _syncForegroundFromBinding();
     final UpdateCheckScheduler scheduler = ref.read(
       updateCheckSchedulerProvider,
     );
@@ -118,15 +117,6 @@ class _UpdateCheckBootstrapState extends ConsumerState<UpdateCheckBootstrap>
     await ref
         .read(updateInstallerControllerProvider.notifier)
         .installLatest(release);
-  }
-
-  void _syncForegroundFromBinding() {
-    final AppLifecycleState? lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (lifecycle != null) {
-      ref
-          .read(appForegroundProvider.notifier)
-          .setForeground(lifecycle == AppLifecycleState.resumed);
-    }
   }
 
   @override
